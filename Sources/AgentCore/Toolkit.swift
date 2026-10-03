@@ -16,6 +16,10 @@ public final class Toolkit {
   public let budget: ContextBudget
   /// 后台进程监管（job_*）。宿主退出前要 stopAll，否则留下孤儿进程。
   public let jobs: JobManager
+  /// 越权申请的裁决入口。为 nil 时一律拒绝（默认不越权）。
+  public var approver: Approver?
+  /// 每次裁决的通知口，TurnLoop 用它把决定写进 Context Log（可审计）。
+  public var approvalObserver: ((ApprovalRequest, ApprovalDecision) -> Void)?
 
   /// 能力表：改动这里会同时改掉注入面、schema 与投影。
   /// summary 里必须写清空集与边界，否则模型只能靠猜（真实运行中踩过 grep 哨兵串的坑）。
@@ -27,6 +31,9 @@ public final class Toolkit {
     .init("write", ["path", "content"], summary: "整文件覆写，返回写入字节数"),
     .init("edit", ["path", "find", "replace"], summary: "首次出现的文本替换；找不到 find 会失败且不修改文件"),
     .init("exec", ["command"], summary: "沙箱内执行 shell，返回 exit 码与输出"),
+    .init("request_access", ["scope", "reason"],
+          summary: "申请超出当前沙箱档位的权限。scope 取 network（允许联网）或 fullAccess（去掉沙箱）；"
+            + "需用户批准，本会话内有效，被拒绝后不再询问。reason 用一句话说明为什么需要"),
     .init("job_start", ["command"], summary: "在沙箱里后台启动一条命令，立即返回 job id；用 job_output 取增量输出"),
     .init("job_output", ["id"], summary: "取某个后台 job 自上次读取以来的输出，并附带 running/exited 状态；未知 id 报错"),
     .init("job_wait", ["id", "seconds"], summary: "最多等若干秒直到 job 结束，返回状态与增量输出"),
@@ -39,6 +46,7 @@ public final class Toolkit {
   public static let idempotency: [String: Idempotency] = [
     "read": .pure, "list": .pure, "grep": .pure,
     "write": .idempotent, "edit": .idempotent, "exec": .needsKey,
+    "request_access": .needsKey,
     "job_start": .session, "job_output": .session, "job_wait": .session, "job_stop": .session,
   ]
 
@@ -121,6 +129,7 @@ public final class Toolkit {
   /// - 其他：claim -> 执行 -> settle。命中 resolved 零执行直接返回；命中 denied 永久拒绝；
   ///   停在 running 说明上次结果未知，绝不自动重跑（write 不幂等），交给模型确认现状。
   public func invokeCapability(kind: String, arguments: [String]) -> (text: String, outcome: EffectOutcome) {
+    if kind == "request_access" { return handleAccessRequest(arguments) }
     let level = Self.idempotency[kind] ?? .needsKey
     guard level != .pure, level != .session else {
       let result = perform(kind: kind, arguments: arguments)
@@ -151,6 +160,61 @@ public final class Toolkit {
     case .uncertain:
       let text = "上次执行结果未知（进程中断）。先 read 或 exec 确认现状，再决定是否重试。"
       return (text, EffectOutcome(status: .failed, detail: text))
+    }
+  }
+
+  /// 越权申请。复用 journal 的 claim，所以「批准」会重放、「拒绝」会永久粘住 ——
+  /// 而不是每次重跑都重新问一遍。裁决通过 approvalObserver 落进 Context Log。
+  private func handleAccessRequest(_ arguments: [String]) -> (text: String, outcome: EffectOutcome) {
+    let scope = AccessScope(rawValue: arguments.first ?? "") ?? .fullAccess
+    let reason = arguments.count > 1 ? arguments[1] : ""
+
+    switch journal.claim(kind: "request_access", identity: scope.rawValue, sessionID: sessionID) {
+    case let .execute(slot):
+      let request = ApprovalRequest(requestID: slot.key, scope: scope, reason: reason)
+      let decision = approver?(request) ?? .denied
+      approvalObserver?(request, decision)
+      switch decision {
+      case .approved:
+        grant(scope)
+        try? journal.settle(slot, outcome: "approved")
+        return ("已授权：\(Self.describe(scope))（本会话有效）",
+                EffectOutcome(status: .applied, detail: "granted"))
+      case .expired:
+        try? journal.markFailed(slot, reason: "批准超时")
+        return ("未在时限内确认，未授权", EffectOutcome(status: .failed, detail: "expired"))
+      case .denied:
+        try? journal.markDenied(slot, reason: reason)
+        return ("已拒绝：\(Self.describe(scope)) 未授予，本次不再询问",
+                EffectOutcome(status: .deniedByHuman, detail: "denied"))
+      }
+    case let .replay(outcome):
+      if outcome == "approved" { grant(scope) }   // 上次批准过：恢复授权（幂等）
+      return ("此前已授权：\(Self.describe(scope))", EffectOutcome(status: .replayed, detail: outcome))
+    case .denied:
+      let text = "已拒绝：\(Self.describe(scope)) 未授予，本次不再询问"
+      return (text, EffectOutcome(status: .deniedByHuman, detail: text))
+    case let .error(reason):
+      let text = "权限记录暂时不可用，请稍后重试：\(reason)"
+      return (text, EffectOutcome(status: .failed, detail: text))
+    case .uncertain:
+      let text = "上次授权结果未知，请重试"
+      return (text, EffectOutcome(status: .failed, detail: text))
+    }
+  }
+
+  /// 放宽本会话的沙箱档位。policy 是 var，exec / job_* 每次执行都读它。
+  private func grant(_ scope: AccessScope) {
+    switch scope {
+    case .network: policy.allowNetwork = true
+    case .fullAccess: policy.level = .fullAccess
+    }
+  }
+
+  public static func describe(_ scope: AccessScope) -> String {
+    switch scope {
+    case .network: return "网络访问"
+    case .fullAccess: return "取消沙箱"
     }
   }
 
@@ -310,6 +374,7 @@ public enum SystemPrompt {
     3. 一次改动只表达一处意图，便于人读懂 diff。
     4. 不确定现状时先 read 或 exec 确认，不要凭记忆改文件。
     5. 返回值形态以能力说明为准（例如 grep 无匹配返回空串）。若某个结果看起来不可靠，用另一种方式核实后再下结论。
+    6. 需要联网或取消沙箱时，先调用 request_access 征得同意；不要在被拒后反复重试同一件事。
     """
   }
 }

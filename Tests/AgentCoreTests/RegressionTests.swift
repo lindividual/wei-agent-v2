@@ -31,7 +31,7 @@ final class RegressionTests: XCTestCase {
                                                withDestinationURL: outside)
 
     XCTAssertThrowsError(try workspace.write("escape/pwned.txt", "x")) { error in
-      XCTAssertTrue("\(error)".contains("escapes the workspace"), "实际: \(error)")
+      XCTAssertTrue("\(error)".contains("越出工作区"), "实际: \(error)")
     }
     XCTAssertFalse(FileManager.default.fileExists(atPath: outside.appendingPathComponent("pwned.txt").path),
                    "软链不能成为越界写的通道")
@@ -80,6 +80,27 @@ final class RegressionTests: XCTestCase {
                       "~/.ssh 必须读不到")
     XCTAssertEqual(try sandboxedExit("cat '\(work.path)/note.txt'", profile: profile), 0,
                    "工作区内文件必须读得到")
+    XCTAssertEqual(try sandboxedExit("echo ok", profile: profile), 0, "普通命令必须不受影响")
+  }
+
+  /// key 从钥匙串改成 0600 文件之后，文件本身成了唯一的凭据副本。
+  /// exec 的默认读权限是放开的，所以运行数据目录必须在 deny 名单里 ——
+  /// 否则模型写一句 `cat <数据目录>/credentials.json` 就把 key 灌进 context 发给模型了。
+  func testExecCannotReadTheStoredCredentialFile() throws {
+    let root = try makeRoot("credstore").resolvingSymlinksInPath()
+    let work = root.appendingPathComponent("work")
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+
+    let store = CredentialStore(runtimeRoot: root)
+    try store.save("sk-must-not-leak")
+
+    let policy = SandboxPolicy(level: .workspaceWrite, readDeniedPaths: [root.path])
+    let profile = try XCTUnwrap(policy.profile(workspace: work, home: NSHomeDirectory()))
+
+    XCTAssertNotEqual(try sandboxedExit("cat '\(store.fileURL.path)'", profile: profile), 0,
+                      "模型写的命令不能读到 key")
+    XCTAssertNotEqual(try sandboxedExit("grep -r sk-must-not-leak '\(root.path)'", profile: profile), 0,
+                      "换一种读法（递归搜索）也必须挡住")
     XCTAssertEqual(try sandboxedExit("echo ok", profile: profile), 0, "普通命令必须不受影响")
   }
 
@@ -213,8 +234,63 @@ final class RegressionTests: XCTestCase {
     XCTAssertTrue(after.contains("stopped"), "停掉之后状态必须还是 stopped: \(after)")
   }
 
-  private func makeToolkit(root: URL, budget: ContextBudget) throws -> Toolkit {
-    Toolkit(workspace: try Workspace(root: root),
+  // MARK: - 进程组：收尾必须连孙进程一起收
+
+  func testStoppingJobKillsGrandchildren() throws {
+    let toolkit = try makeToolkit(root: try makeRoot("orphans"), budget: .init(windowTokens: 65_536))
+    let (id, _) = toolkit.invokeCapability(kind: "job_start",
+                                           arguments: ["sleep 12345 & sleep 12345 & wait"])
+    XCTAssertGreaterThan(try waitUntilMatches("sleep[ ]12345", atLeast: 1), 0, "两个孙进程应当已经起来")
+
+    _ = toolkit.invokeCapability(kind: "job_stop", arguments: [id])
+    XCTAssertEqual(try waitUntilMatches("sleep[ ]12345", atLeast: 0, timeout: 5), 0,
+                   "孙进程必须随整组一起被收掉")
+  }
+
+  func testExecTimeoutKillsGrandchildren() throws {
+    let executor = Executor()
+    let result = try executor.run(argv: ["/bin/sh", "-c", "sleep 12345 & sleep 12345 & wait"],
+                                  policy: SandboxPolicy(level: .workspaceWrite),
+                                  workspace: try makeRoot("exec-timeout"),
+                                  timeoutMillis: 600, maxOutputBytes: 4_096)
+    XCTAssertTrue(result.timedOut)
+    XCTAssertEqual(try waitUntilMatches("sleep[ ]12345", atLeast: 0, timeout: 5), 0,
+                   "超时必须连孙进程一起杀")
+  }
+
+  /// 轮询等待匹配数达到目标，消除「信号传播 vs 断言」的固定 sleep 竞态。
+  private func waitUntilMatches(_ pattern: String, atLeast target: Int,
+                                timeout: TimeInterval = 3) throws -> Int {
+    let deadline = Date().addingTimeInterval(timeout)
+    var count = try runningMatches(pattern)
+    while count < target, Date() < deadline {
+      usleep(100_000)
+      count = try runningMatches(pattern)
+    }
+    if target == 0 {
+      // 目标是「清空」：继续等到 0 或超时
+      while count > 0, Date() < deadline {
+        usleep(100_000)
+        count = try runningMatches(pattern)
+      }
+    }
+    return count
+  }
+
+  /// 用能自我区分于 pgrep 自身的正则（`sleep[ ]N` 不匹配字面量 `sleep[ ]N`）。
+  private func runningMatches(_ pattern: String) throws -> Int {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", "pgrep -f '\(pattern)' | wc -l"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    return Int(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? -1
+  }
+
+  private func makeToolkit(root: URL, budget: ContextBudget) throws -> Toolkit {    Toolkit(workspace: try Workspace(root: root),
             journal: try Journal(path: root.appendingPathComponent("journal.sqlite")),
             policy: SandboxPolicy(level: .workspaceWrite), sessionID: "reg", budget: budget)
   }

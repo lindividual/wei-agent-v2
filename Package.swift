@@ -1,11 +1,11 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 // QuickJS 是 vendored 的 C 源码（Sources/CQuickJS，见 include/QUICKJS-NOTICE.txt），
 // SQLite 用 macOS SDK 自带的 libsqlite3 —— 两者都不引入第三方 Swift 包。
 let package = Package(
   name: "WeiAgent",
-  platforms: [.macOS(.v14)],
+  platforms: [.macOS(.v26)],
   products: [
     .library(name: "AgentCore", targets: ["AgentCore"]),
     .executable(name: "wei", targets: ["wei"]),
@@ -26,7 +26,7 @@ let package = Package(
       name: "AgentCore",
       dependencies: ["CQuickJS"],
       swiftSettings: [.swiftLanguageMode(.v5)],
-      linkerSettings: [.linkedLibrary("sqlite3"), .linkedFramework("Security")]
+      linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     .executableTarget(
       name: "wei",

@@ -125,7 +125,7 @@ final class EndToEndTests: XCTestCase {
     let workspace = try makeWorkspace()
     let guardrail = try Workspace(root: workspace)
     XCTAssertThrowsError(try guardrail.write("../escaped.txt", "x")) { error in
-      XCTAssertTrue("\(error)".contains("escapes the workspace"), "实际: \(error)")
+      XCTAssertTrue("\(error)".contains("越出工作区"), "实际: \(error)")
     }
     XCTAssertThrowsError(try guardrail.write("/etc/wei-escape.txt", "x")) { error in
       XCTAssertTrue("\(error)".contains("绝对路径"), "绝对路径必须响亮拒绝，而不是静默当相对路径。实际: \(error)")

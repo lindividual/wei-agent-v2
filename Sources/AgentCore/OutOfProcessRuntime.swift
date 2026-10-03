@@ -90,12 +90,21 @@ public final class OutOfProcessRuntime {
                                  log: outcome.log, invocations: outcome.invocations)
     }
 
+    var cancelSentAt: Date?
+    let cancelGrace: TimeInterval = 1.0
     do {
       try channel.send(.run(source: source, capabilities: capabilities,
                             limits: RuntimeLimits(config.limits)))
       while true {
-        if shouldCancel?() == true {
-          return finish(CodeRuntime.Outcome(status: .cancelled, value: "被用户取消"))
+        if cancelSentAt == nil, shouldCancel?() == true {
+          // 先请它优雅收尾：脚本在能力边界或下一个中断点看到 cancel 会中止，
+          // 并回传一条带 print 日志的 .done(cancelled)。
+          try? channel.send(.cancel)
+          cancelSentAt = Date()
+        }
+        if let sent = cancelSentAt, Date().timeIntervalSince(sent) > cancelGrace {
+          // helper 没在宽限期内响应（多半卡在没有能力调用的纯计算里）——硬杀兜底
+          return finish(CodeRuntime.Outcome(status: .cancelled, value: "被用户取消（helper 未响应，已强制终止）"))
         }
         let remaining = Int(deadline.timeIntervalSinceNow * 1000)
         if remaining <= 0 {
@@ -122,7 +131,7 @@ public final class OutOfProcessRuntime {
                                            invocations: childInvocations))
         case let .failure(message):
           return finish(CodeRuntime.Outcome(status: .runtimeError, value: message))
-        case .run, .invokeResult:
+        case .cancel, .run, .invokeResult:
           return finish(CodeRuntime.Outcome(status: .runtimeError, value: "helper 发来了意外的帧"))
         }
       }

@@ -14,9 +14,15 @@ public struct SandboxPolicy: Sendable {
 
   public var level: Level
   public var allowNetwork: Bool
+  /// 额外要挡住 exec 读取的路径。应用把自己的运行数据目录放进来 ——
+  /// 模型 key 就存在那里，而 exec 的默认读权限是放开的，不挡就等于把 key 交给模型写的命令。
+  public var readDeniedPaths: [String]
 
-  public init(level: Level = .workspaceWrite, allowNetwork: Bool = false) {
-    self.level = level; self.allowNetwork = allowNetwork
+  public init(level: Level = .workspaceWrite, allowNetwork: Bool = false,
+              readDeniedPaths: [String] = []) {
+    self.level = level
+    self.allowNetwork = allowNetwork
+    self.readDeniedPaths = readDeniedPaths
   }
 
   /// 生成 seatbelt profile。返回 nil 表示不加沙箱（fullAccess）。
@@ -50,7 +56,7 @@ public struct SandboxPolicy: Sendable {
         rules.append("(allow file-write* (subpath \"\(Self.escape(path))\"))")
       }
     }
-    if let deny = Self.credentialDenyLine(home: home) { rules.append(deny) }
+    if let deny = Self.credentialDenyLine(home: home, extra: readDeniedPaths) { rules.append(deny) }
     return rules.joined(separator: "\n")
   }
 
@@ -63,13 +69,22 @@ public struct SandboxPolicy: Sendable {
   ///    ——工作区通常就在 HOME 下，会被一起 deny 掉。
   /// 因此这是一个 denylist，挡住已知凭据位置，不是密闭边界。路径必须用**解析软链后的真实
   /// 路径**：`/tmp`→`/private/tmp` 这种差异会让 deny 静默失配（真实踩过）。
-  static func credentialDenyLine(home: String) -> String? {
+  ///
+  /// `extra` 是调用方补的路径（应用的运行数据目录）。它不能省：key 从钥匙串改成 0600 文件
+  /// 之后，文件本身成了唯一的凭据副本，而 exec 默认能读整个文件系统。
+  static func credentialDenyLine(home: String, extra: [String] = []) -> String? {
+    var clauses: [String] = []
     let base = realPath(home)
-    guard !base.isEmpty, base != "/" else { return nil }
-    let directories = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config", "Library/Keychains"]
-    let files = [".netrc", ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".my.cnf"]
-    var clauses = directories.map { "(subpath \"\(escape(base + "/" + $0))\")" }
-    clauses += files.map { "(literal \"\(escape(base + "/" + $0))\")" }
+    if !base.isEmpty, base != "/" {
+      let directories = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config", "Library/Keychains"]
+      let files = [".netrc", ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".my.cnf"]
+      clauses += directories.map { "(subpath \"\(escape(base + "/" + $0))\")" }
+      clauses += files.map { "(literal \"\(escape(base + "/" + $0))\")" }
+    }
+    clauses += extra
+      .filter { !$0.isEmpty }
+      .map { "(subpath \"\(escape(realPath($0)))\")" }
+    guard !clauses.isEmpty else { return nil }
     return "(deny file-read* " + clauses.joined(separator: " ") + ")"
   }
 
@@ -121,45 +136,73 @@ public final class Executor {
   public init() {}
 
   /// 同步执行。输出有上限，超时先 SIGTERM 再 SIGKILL —— 「step timeout 只是协作式信号」
-  /// 这条 DBOS 的坑不重演：我们真的杀进程。
+  /// 这条 DBOS 的坑不重演：我们真的杀进程，而且是**整组**杀，孙进程不留孤儿。
   public func run(argv: [String], policy: SandboxPolicy, workspace: URL,
                   timeoutMillis: Int = 30_000, maxOutputBytes: Int = 8 * 1024) throws -> ExecResult {
     guard !argv.isEmpty else { throw ExecError.emptyCommand }
-    let process = Process()
+    let executable: String, arguments: [String]
     if let profile = policy.profile(workspace: workspace) {
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-      process.arguments = ["-p", profile] + argv
+      executable = "/usr/bin/sandbox-exec"
+      arguments = ["-p", profile] + argv
     } else {
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-      process.arguments = argv
+      executable = "/usr/bin/env"
+      arguments = argv
     }
-    process.currentDirectoryURL = workspace
-
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-
-    let finished = DispatchSemaphore(value: 0)
-    process.terminationHandler = { _ in finished.signal() }
-    try process.run()
-
-    var timedOut = false
-    if finished.wait(timeout: .now() + .milliseconds(timeoutMillis)) == .timedOut {
-      timedOut = true
-      process.terminate()                                  // SIGTERM
-      if finished.wait(timeout: .now() + .seconds(2)) == .timedOut {
-        kill(process.processIdentifier, SIGKILL)           // 不合作就强杀
-        _ = finished.wait(timeout: .now() + .seconds(2))
-      }
-    }
-
-    let data = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
-    let text = String(decoding: data.prefix(maxOutputBytes), as: UTF8.self)
-    let truncated = data.count > maxOutputBytes
-    return ExecResult(exitCode: process.terminationStatus,
-                      output: truncated ? text + "\n…[输出截断]" : text,
+    let process = try GroupedProcess(executable: executable, arguments: arguments,
+                                     currentDirectory: workspace)
+    // 后台把管道读空（带上限）：子进程写满管道会阻塞，跟读端同线程就会假超时
+    let collector = OutputCollector(fd: process.outputFD, limit: maxOutputBytes)
+    collector.start()
+    let timedOut = process.wait(timeoutMillis: timeoutMillis)
+    let output = collector.finish()
+    return ExecResult(exitCode: process.poll().status,
+                      output: output,
                       timedOut: timedOut,
                       sandboxed: policy.level != .fullAccess)
+  }
+}
+
+/// 在后台线程把管道读空，最多留存 `limit` 字节。溢出部分丢弃，绝不阻塞子进程。
+private final class OutputCollector {
+  private let fd: Int32
+  private let limit: Int
+  private let lock = NSLock()
+  private var stored = Data()
+  private var truncated = false
+  private var thread: Thread?
+
+  init(fd: Int32, limit: Int) {
+    self.fd = fd
+    self.limit = limit
+  }
+
+  func start() {
+    let thread = Thread { [weak self] in self?.pump() }
+    self.thread = thread
+    thread.start()
+  }
+
+  private func pump() {
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+    while true {
+      let count = read(fd, &buffer, buffer.count)
+      if count <= 0 { break }               // EOF（子进程退出 / 整组被杀）或错误
+      lock.lock()
+      if stored.count < limit {
+        stored.append(contentsOf: buffer[0..<min(count, limit - stored.count)])
+      } else {
+        truncated = true
+      }
+      lock.unlock()
+    }
+  }
+
+  /// 等后台线程读完（子进程已退出，管道已 EOF），返回截断后的文本。
+  func finish() -> String {
+    while let thread, !thread.isFinished { usleep(2_000) }
+    lock.lock(); defer { lock.unlock() }
+    return truncated ? String(decoding: stored, as: UTF8.self) + "\n…[输出截断]"
+                     : String(decoding: stored, as: UTF8.self)
   }
 }
 

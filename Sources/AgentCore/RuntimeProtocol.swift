@@ -10,6 +10,10 @@ public enum RuntimeFrame: Codable, Sendable, Equatable {
   case invoke(name: String, arguments: [String])
   /// 父 -> 子：能力调用的结果
   case invokeResult(text: String)
+  /// 父 -> 子：请优雅收尾。脚本在能力边界或下一个中断点看到它就中止，
+  /// 回一条 `.done(cancelled)` 并带上已 print 的日志 —— 硬杀只作兜底，
+  /// 免得取消时丢掉脚本产生的证据。
+  case cancel
   /// 子 -> 父：脚本结束
   case done(status: RunOutcome.Status, value: String, log: String, invocations: [String])
   /// 子 -> 父：连脚本都没跑起来
@@ -57,6 +61,17 @@ public final class LineChannel {
         throw RuntimeChannelError.timedOut
       }
     }
+  }
+
+  /// 非阻塞看一眼：管道里若有完整的 `cancel` 帧就吃掉并返回 true。
+  /// 只在 JS 执行期间（没有未决的 invokeResult）由中断钩子调用，所以此时
+  /// 唯一会到达的帧就是 `cancel`，不必担心误吃别的帧。
+  public func pollCancel() -> Bool {
+    _ = try? fill(timeoutMillis: 0)
+    guard let newline = buffer.firstIndex(of: 0x0A) else { return false }
+    let line = buffer[buffer.startIndex..<newline]
+    buffer.removeSubrange(buffer.startIndex...newline)
+    return (try? JSONDecoder().decode(RuntimeFrame.self, from: Data(line))) == .cancel
   }
 
   /// 读一段进缓冲。返回 false 表示超时；对端关闭则抛错。

@@ -55,6 +55,11 @@ public final class TurnLoop {
     self.systemPrompt = SystemPrompt.text(workspace: toolkit.workspace.root,
                                           surfaceDoc: toolkit.runtime.surfaceDoc,
                                           policy: toolkit.policy)
+    // 越权裁决是 Context Log 里的事件：谁批的、批了什么，都留痕，续跑不可能静默越界
+    toolkit.approvalObserver = { [weak self] request, decision in
+      try? self?.record(.approval(requestID: request.requestID, kind: request.scope.rawValue,
+                                  decision: decision))
+    }
   }
 
   /// 人在 turn 之间插话。不是打断当前 step，而是下一轮开始时出现在上下文里 ——
@@ -143,6 +148,11 @@ public final class TurnLoop {
   private func record(_ event: SessionEvent) throws {
     try log.append(event)
     observer.onEvent(event)
+  }
+
+  /// 用户主动放开权限（不是模型申请）时，把这次授权补记成 Context Log 事件 —— 审计要完整。
+  public func noteApproval(scope: AccessScope, decision: ApprovalDecision) {
+    try? record(.approval(requestID: "user-\(scope.rawValue)", kind: scope.rawValue, decision: decision))
   }
 
   private func drainSteers() throws {

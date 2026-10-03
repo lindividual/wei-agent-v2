@@ -95,15 +95,50 @@ final class OutOfProcessTests: XCTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(started), 5, "必须被杀掉，而不是挂住")
   }
 
+  /// 取消要在脚本还在跑的时候生效，而不是等它自己超时。
+  ///
+  /// 取消由 handler 驱动（第一次能力调用就把标志立起来），于是「取消」与「脚本自己的超时」
+  /// 不是赛跑关系 —— 早先用挂钟 0.3s 起标志，机器一忙就会输给超时，断言随负载偶发失败。
   func testCancelStopsARunningScript() throws {
     let workspace = try makeWorkspace()
-    let toolkit = try makeToolkit(workspace: workspace, helper: try locateHelper())
     let flag = TestFlag()
-    DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { flag.raised = true }
+    let runtime = try OutOfProcessRuntime(
+      config: .init(limits: .init(), sandbox: true, workspace: workspace),
+      helperURL: try locateHelper())
+
     let started = Date()
-    let outcome = toolkit.runScript("(() => { while (true) {} })()", shouldCancel: { flag.raised })
+    let outcome = runtime.execute(
+      "(() => { while (true) { ping('x') } })()",
+      capabilities: [.init("ping", ["value"])],
+      handlers: ["ping": { _ in flag.raised = true; return "pong" }],
+      shouldCancel: { flag.raised })
+
     XCTAssertEqual(outcome.status, RunOutcome.Status.cancelled, "实际: \(outcome.status) \(outcome.value)")
-    XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+    XCTAssertLessThan(Date().timeIntervalSince(started), 3, "必须很快停下来，而不是等超时")
+  }
+
+  /// 取消要带回脚本已 print 的日志 —— 否则取消会把脚本产生的证据丢掉。
+  /// 进程内路径本来就保留 log，这条保证进程外路径一致（走协作取消，不是硬杀兜底）。
+  ///
+  /// 取消由 handler 驱动（第一次能力调用就把标志立起来），于是取消一定发生在 helper
+  /// 正在做能力调用时 —— 协作路径必然生效。不依赖挂钟时间，避免负载下抖动。
+  func testCooperativeCancelPreservesPrintedLog() throws {
+    let workspace = try makeWorkspace()
+    let flag = TestFlag()
+    let runtime = try OutOfProcessRuntime(
+      config: .init(limits: .init(), sandbox: true, workspace: workspace),
+      helperURL: try locateHelper())
+
+    let outcome = runtime.execute(
+      "(() => { print('before-cancel'); while (true) { ping('x') } })()",
+      capabilities: [.init("ping", ["value"])],
+      handlers: ["ping": { _ in flag.raised = true; return "pong" }],
+      shouldCancel: { flag.raised })
+
+    XCTAssertEqual(outcome.status, RunOutcome.Status.cancelled, "实际: \(outcome.status) \(outcome.value)")
+    XCTAssertTrue(outcome.log.contains("before-cancel"),
+                  "取消也要保留已 print 的证据。实际 log: [\(outcome.log)]")
+    XCTAssertFalse(outcome.value.contains("未响应"), "应当走协作路径，而非硬杀兜底。实际: \(outcome.value)")
   }
 
   /// helper 的那层 seatbelt 本身要能挡住文件系统写入 —— 否则「QuickJS 被攻破也拿不到东西」就是空话

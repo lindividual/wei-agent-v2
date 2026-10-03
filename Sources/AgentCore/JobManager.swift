@@ -8,22 +8,23 @@ import Foundation
 public final class JobManager {
   public final class Job {
     public let id: String
-    fileprivate let process: Process
-    fileprivate let pipe: Pipe
+    fileprivate let process: GroupedProcess
+    fileprivate let handle: FileHandle
     fileprivate let lock = NSLock()
     fileprivate var buffer = Data()
     fileprivate var drained = 0
     fileprivate var stopped = false
 
-    fileprivate init(id: String, process: Process, pipe: Pipe) {
-      self.id = id; self.process = process; self.pipe = pipe
+    fileprivate init(id: String, process: GroupedProcess, handle: FileHandle) {
+      self.id = id; self.process = process; self.handle = handle
     }
 
-    public var running: Bool { process.isRunning }
+    public var running: Bool { !stopped && process.isRunning }
 
     public var status: String {
       if stopped { return "stopped" }
-      return process.isRunning ? "running" : "exited \(process.terminationStatus)"
+      let polled = process.poll()
+      return polled.exited ? "exited \(polled.status)" : "running"
     }
 
     fileprivate func append(_ data: Data) {
@@ -55,35 +56,33 @@ public final class JobManager {
 
   deinit { stopAll() }
 
-  /// 起一条命令，立即返回 job id。命令走和 exec 相同的 seatbelt 策略。
+  /// 起一条命令，立即返回 job id。命令走和 exec 相同的 seatbelt 策略、自成进程组。
   public func start(command: String, policy: SandboxPolicy, workspace: URL) throws -> String {
-    let process = Process()
+    let executable: String, arguments: [String]
     if let profile = policy.profile(workspace: workspace) {
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-      process.arguments = ["-p", profile, "/bin/sh", "-c", command]
+      executable = "/usr/bin/sandbox-exec"
+      arguments = ["-p", profile, "/bin/sh", "-c", command]
     } else {
-      process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-      process.arguments = ["/bin/sh", "-c", command]
+      executable = "/usr/bin/env"
+      arguments = ["/bin/sh", "-c", command]
     }
-    process.currentDirectoryURL = workspace
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
+    let process = try GroupedProcess(executable: executable, arguments: arguments,
+                                     currentDirectory: workspace)
+    let handle = FileHandle(fileDescriptor: process.outputFD, closeOnDealloc: false)
 
-    let job: Job
     lock.lock()
     counter += 1
     let id = "job-\(counter)"
-    job = Job(id: id, process: process, pipe: pipe)
+    let job = Job(id: id, process: process, handle: handle)
     jobs[id] = job
     lock.unlock()
 
-    pipe.fileHandleForReading.readabilityHandler = { handle in
+    // 弱引用：否则 handler 会被 job 持有、job 又被 handler 持有，形成环
+    handle.readabilityHandler = { [weak job] handle in
       let data = handle.availableData
       if data.isEmpty { handle.readabilityHandler = nil; return }   // EOF
-      job.append(data)
+      job?.append(data)
     }
-    try process.run()
     return id
   }
 
@@ -104,7 +103,7 @@ public final class JobManager {
   public func stop(id: String) throws -> String {
     let job = try job(id)
     job.stopped = true
-    terminate(job.process)
+    job.process.terminate()          // 整组：孙进程一起走
     let text = job.drain(maxBytes: maxOutputBytes)
     return text.isEmpty ? "[\(job.status)]" : "[\(job.status)]\n\(text)"
   }
@@ -115,22 +114,13 @@ public final class JobManager {
     let all = Array(jobs.values)
     jobs.removeAll()
     lock.unlock()
-    for job in all { job.stopped = true; terminate(job.process) }
+    for job in all { job.stopped = true; job.process.terminate() }
   }
 
   private func job(_ id: String) throws -> Job {
     lock.lock(); defer { lock.unlock() }
     guard let job = jobs[id] else { throw JobError.unknown(id) }
     return job
-  }
-
-  /// 先 SIGTERM 再 SIGKILL：长跑命令可能不理睬信号。
-  private func terminate(_ process: Process) {
-    guard process.isRunning else { return }
-    process.terminate()
-    let deadline = Date().addingTimeInterval(2.0)
-    while process.isRunning, Date() < deadline { usleep(20_000) }
-    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
   }
 }
 

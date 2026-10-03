@@ -1,136 +1,159 @@
 import AgentCore
 import SwiftUI
 
+/// 对话流里的一条。正文只讲「它说了什么、做了什么」，细节收进可展开的卡片。
 struct TranscriptRow: View {
   let item: SessionModel.Item
   @State private var expanded = false
 
   var body: some View {
     switch item {
-    case let .user(_, text, isSteer):
-      HStack {
+    case let .user(_, _, text, isSteer):
+      HStack(alignment: .top) {
         Spacer(minLength: 60)
-        VStack(alignment: .trailing, spacing: 2) {
-          if isSteer { Text("插话").font(.caption2).foregroundStyle(.secondary) }
+        VStack(alignment: .trailing, spacing: 3) {
+          if isSteer {
+            Label("插话", systemImage: "text.append")
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+          }
           Text(text)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(isSteer ? Color.orange.opacity(0.18) : Color.accentColor.opacity(0.16),
-                        in: RoundedRectangle(cornerRadius: 8))
             .textSelection(.enabled)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(isSteer ? Color.orange.opacity(0.18) : Color.accentColor.opacity(0.16),
+                        in: .rect(cornerRadius: 14))
         }
       }
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(isSteer ? "你插话：\(text)" : "你：\(text)")
 
-    case let .assistant(_, text, streaming):
+    case let .assistant(_, _, text, streaming):
       HStack(alignment: .top, spacing: 8) {
         Image(systemName: streaming ? "ellipsis.bubble" : "bubble.left")
           .foregroundStyle(.secondary)
           .frame(width: 18)
+          .accessibilityHidden(true)
         Text(text.isEmpty ? "…" : text)
           .textSelection(.enabled)
-          .animation(.default, value: text)
+          .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
       }
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(streaming ? "Wei 正在回复：\(text)" : "Wei：\(text)")
 
-    case let .code(_, source, outcome):
-      card(icon: "chevron.left.forwardslash.chevron.right",
-           title: "run_code",
-           subtitle: summary(of: outcome),
-           tint: tint(of: outcome.status)) {
-        VStack(alignment: .leading, spacing: 6) {
-          DisclosureGroup(expanded ? "收起脚本" : "展开脚本（\(source.count) 字符）", isExpanded: $expanded) {
+    case let .code(_, _, source, outcome):
+      card(title: "执行脚本", symbol: "chevron.left.forwardslash.chevron.right",
+           status: SessionModel.status(of: outcome), detail: runNotice(outcome)) {
+        DisclosureGroup(expanded ? "收起脚本" : "展开脚本（\(source.count) 字符）", isExpanded: $expanded) {
+          VStack(alignment: .leading, spacing: 6) {
             Text(source)
               .font(.system(.caption, design: .monospaced))
               .textSelection(.enabled)
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }
-          if !outcome.value.isEmpty {
-            Text(outcome.value)
-              .font(.system(.caption, design: .monospaced))
-              .textSelection(.enabled)
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }
-          if !outcome.log.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-              Text("[print]").font(.caption2).foregroundStyle(.secondary)
-              Text(outcome.log)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+              .fixedSize(horizontal: false, vertical: true)
+            if !outcome.value.isEmpty, outcome.status == .ok {
+              outputBlock("返回值", outcome.value)
+            }
+            if !outcome.log.isEmpty {
+              outputBlock("打印输出", outcome.log)
             }
           }
-          if !outcome.effects.isEmpty {
-            Text("本次调用的能力：\(outcome.effects.count) 次")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-          }
+          .padding(.top, 4)
         }
+        .font(.caption)
       }
 
-    case let .effect(_, kind, outcome):
-      card(icon: "pencil.and.outline", title: kind,
-           subtitle: "\(outcome.status.rawValue)：\(outcome.detail.prefix(160))",
-           tint: tint(of: outcome.status)) { EmptyView() }
+    case let .effect(_, _, title, kind, outcome):
+      let parts = SessionModel.present(kind: kind, outcome: outcome)
+      card(title: title, symbol: symbol(for: kind),
+           status: SessionModel.status(of: outcome.status), detail: parts.summary) {
+        if !parts.output.isEmpty { outputBlock("输出", parts.output) }
+      }
 
-    case let .wait(_, seconds):
-      card(icon: "clock", title: "wait", subtitle: "等待 \(String(format: "%.1f", seconds))s",
-           tint: .secondary) { EmptyView() }
+    case let .wait(_, _, seconds):
+      card(title: "等一会儿", symbol: "clock", status: .done,
+           detail: String(format: "%.0f 秒", seconds)) { EmptyView() }
 
-    case let .notice(_, text):
+    case let .approval(_, _, scope, decision):
+      let name = AccessScope(rawValue: scope).map(SessionModel.scopeName) ?? scope
+      card(title: decision == .approved ? "已允许\(name)" : "已拒绝\(name)",
+           symbol: decision == .approved ? "checkmark.shield" : "hand.raised",
+           status: decision == .approved ? .done : .denied, detail: "") { EmptyView() }
+
+    case let .notice(_, _, text):
       HStack(spacing: 6) {
         Image(systemName: "arrow.clockwise").foregroundStyle(.secondary).frame(width: 18)
-        Text(text).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+          .accessibilityHidden(true)
+        Text(text)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 10)
 
-    case let .error(_, kind, message):
-      card(icon: "exclamationmark.triangle", title: "错误 · \(kind)", subtitle: message, tint: .red) { EmptyView() }
+    case let .error(_, _, _, message):
+      card(title: "出错了", symbol: "exclamationmark.triangle", status: .failed, detail: message) { EmptyView() }
     }
   }
 
-  @ViewBuilder
-  private func card<Content: View>(icon: String, title: String, subtitle: String, tint: Color,
-                                   @ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 8) {
-        Image(systemName: icon).foregroundStyle(tint).frame(width: 18)
-        Text(title).font(.callout.weight(.semibold))
-        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-        Spacer(minLength: 0)
+  // MARK: - 卡片
+
+  private func card<Content: View>(title: String, symbol: String, status: StepStatus,
+                                   detail: String, @ViewBuilder content: () -> Content) -> some View {
+    CardSurface {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          Label(title, systemImage: symbol)
+            .font(.callout.weight(.semibold))
+            .lineLimit(2)
+          StatusBadge(status: status)
+          Spacer(minLength: 0)
+        }
+        if !detail.isEmpty {
+          Text(detail)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        content()
       }
-      content().padding(.leading, 26)
     }
-    .padding(10)
-    .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
   }
 
-  private func summary(of outcome: RunOutcome) -> String {
+  private func outputBlock(_ label: String, _ text: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(label).font(.caption2).foregroundStyle(.secondary)
+      Text(text)
+        .font(.system(.caption, design: .monospaced))
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func symbol(for kind: String) -> String {
+    switch kind {
+    case "read", "list": return "doc.text"
+    case "write": return "square.and.arrow.down"
+    case "edit": return "pencil.and.outline"
+    case "grep": return "magnifyingglass"
+    case "exec": return "terminal"
+    case "request_access": return "lock.shield"
+    default: return "gearshape"
+    }
+  }
+
+  /// 完成态的细节和绿色对勾说的是同一件事，不必重复；只有出问题才留一句解释。
+  private func runNotice(_ outcome: RunOutcome) -> String {
     switch outcome.status {
-    case .ok: return "成功"
-    case .syntaxError: return "语法错误（未执行）"
-    case .runtimeError: return "运行时报错"
-    case .timeout: return "超时被中断"
-    case .outOfMemory: return "超出内存上限"
-    case .cancelled: return "已取消"
+    case .ok: return ""
+    case .syntaxError: return "脚本有语法错误，没有执行"
+    case .runtimeError: return "脚本运行出错"
+    case .timeout: return "脚本超时被中断"
+    case .outOfMemory: return "脚本超出内存上限"
+    case .cancelled: return "脚本已取消"
     }
   }
 
-  private func tint(of status: RunOutcome.Status) -> Color {
-    switch status {
-    case .ok: return .green
-    case .syntaxError, .runtimeError: return .red
-    case .timeout, .outOfMemory: return .orange
-    case .cancelled: return .secondary
-    }
-  }
-
-  private func tint(of status: EffectOutcome.Status) -> Color {
-    switch status {
-    case .applied: return .green
-    case .replayed: return .blue
-    case .deniedByPolicy, .deniedByHuman: return .red
-    case .failed: return .orange
-    }
-  }
 }

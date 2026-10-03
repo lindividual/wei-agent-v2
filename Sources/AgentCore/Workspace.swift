@@ -117,7 +117,7 @@ public final class Workspace {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                             withIntermediateDirectories: true)
     try Data(content.utf8).write(to: url, options: .atomic)
-    return "wrote \(content.utf8.count) bytes to \(path)"
+    return "已写入 \(content.utf8.count) 字节到 \(path)"
   }
 
   /// 文本替换。找不到目标串时必须失败，否则模型会以为改成功了。
@@ -146,13 +146,13 @@ public enum WorkspaceError: Error, CustomStringConvertible {
 
   public var description: String {
     switch self {
-    case let .notADirectory(path): return "workspace root is not a directory: \(path)"
-    case let .pathOutsideWorkspace(path): return "path escapes the workspace: \(path)"
+    case let .notADirectory(path): return "工作区根目录不存在或不是目录：\(path)"
+    case let .pathOutsideWorkspace(path): return "路径越出工作区：\(path)"
     case let .absolutePathNotAllowed(path):
       return "绝对路径不被接受（请用工作区内的相对路径）: \(path)"
     case let .isADirectory(path): return "\(path) 是目录，读取内容请用 list(\(path)) 或 grep(模式, \(path))"
-    case let .notFound(path): return "no such file: \(path)"
-    case let .patternNotFound(path): return "pattern not found in \(path) — 文件未被修改"
+    case let .notFound(path): return "找不到文件：\(path)"
+    case let .patternNotFound(path): return "在 \(path) 里找不到要替换的文本 —— 文件未被修改"
     }
   }
 }

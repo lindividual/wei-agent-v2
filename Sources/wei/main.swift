@@ -45,23 +45,32 @@ let runtimeRoot = ProcessInfo.processInfo.environment["WEI_HOME"].map { URL(file
   ?? home.appendingPathComponent("Library/Application Support/wei")
 let workspaceRoot = URL(fileURLWithPath: flag("workspace") ?? FileManager.default.currentDirectoryPath)
 let sessionID = flag("session") ?? "default"
+// key 与界面共用同一份：界面里配好的 key，命令行直接能用
+let credentials = CredentialStore(runtimeRoot: runtimeRoot)
 
 func makeStack(offline: Bool) throws -> (TurnLoop, Toolkit, EventLog, Journal) {
   let workspace = try Workspace(root: workspaceRoot)
   let log = try EventLog(directory: runtimeRoot.appendingPathComponent("sessions"), sessionID: sessionID)
   let journal = try Journal(path: runtimeRoot.appendingPathComponent("journals/\(sessionID).sqlite"))
   let toolkit = Toolkit(workspace: workspace, journal: journal,
-                        policy: SandboxPolicy(level: .workspaceWrite), sessionID: sessionID,
+                        policy: SandboxPolicy(level: .workspaceWrite,
+                                              readDeniedPaths: [runtimeRoot.path]),
+                        sessionID: sessionID,
                         budget: ContextBudget.fromEnvironment())
 
+  let env = ProcessInfo.processInfo.environment
   let provider: Provider
   if offline {
     provider = ScriptedProvider(ScriptedProvider.demoScript())
-  } else if let config = OpenAICompatProvider.Config.fromEnvironment() {
-    provider = OpenAICompatProvider(config: config, tools: toolkit.toolSchemas())
+  } else if let key = try credentials.resolve(env: env),
+            let url = OpenAICompatProvider.Config.endpoint(
+              from: env["WEI_BASE_URL"] ?? OpenAICompatProvider.Config.defaultEndpoint) {
+    provider = OpenAICompatProvider(config: .init(endpoint: url, apiKey: key,
+                                                  model: env["WEI_MODEL"] ?? OpenAICompatProvider.Config.defaultModel),
+                                    tools: toolkit.toolSchemas())
   } else {
     FileHandle.standardError.write(Data("""
-      未找到 API key（WEI_API_KEY 或 DEEPSEEK_API_KEY）。用 --offline 跑离线演示。
+      未找到 API key。用界面填一次，或设置 WEI_API_KEY / DEEPSEEK_API_KEY。离线演示加 --offline。
 
       """.utf8))
     exit(2)

@@ -47,6 +47,27 @@ public enum ApprovalDecision: String, Codable, Equatable, Sendable {
   case approved, denied, expired
 }
 
+/// 模型能申请的越权范围。只列需要人批准才能放开的两种。
+public enum AccessScope: String, Codable, Equatable, Sendable {
+  case network     // 允许 exec / 脚本联网
+  case fullAccess  // 去掉 seatbelt（危险）
+}
+
+/// 一次越权申请。`reason` 是模型给的一句话理由，必须原样呈现给人。
+public struct ApprovalRequest: Sendable {
+  public let requestID: String
+  public let scope: AccessScope
+  public let reason: String
+
+  public init(requestID: String, scope: AccessScope, reason: String) {
+    self.requestID = requestID; self.scope = scope; self.reason = reason
+  }
+}
+
+/// 同步的人裁决入口：在 agent 线程上调用，返回前人不应继续。
+/// 没有批准者时一律按拒绝处理 —— 默认不会静默越权。
+public typealias Approver = @Sendable (ApprovalRequest) -> ApprovalDecision
+
 public struct RunOutcome: Codable, Equatable, Sendable {
   public enum Status: String, Codable, Equatable {
     case ok, syntaxError, runtimeError, timeout, outOfMemory, cancelled

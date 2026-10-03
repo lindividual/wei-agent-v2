@@ -17,15 +17,21 @@ do {
   }
 
   // 每个能力都是「发一帧、等一帧」。父进程不回答，脚本就停在这里。
+  final class CancelFlag { var raised = false }
+  let cancelled = CancelFlag()
   var handlers: [String: CodeRuntime.Handler] = [:]
   for capability in capabilities {
     handlers[capability.name] = { arguments in
       do {
         try channel.send(.invoke(name: capability.name, arguments: arguments))
-        guard case let .invokeResult(text) = try channel.receive() else {
-          return "父进程返回了意外的帧"
+        switch try channel.receive() {
+        case let .invokeResult(text): return text
+        case .cancel:
+          // 优雅取消：置标志后让 JS 跑到下一个中断点，由 shouldCancel 收口
+          cancelled.raised = true
+          return "已取消"
+        default: return "父进程返回了意外的帧"
         }
-        return text
       } catch {
         return "与父进程通信失败：\(error)"
       }
@@ -33,8 +39,9 @@ do {
   }
 
   let runtime = CodeRuntime(limits: limits.asLimits, capabilities: capabilities, handlers: handlers)
-  // 取消由父进程 kill 本进程实现，所以这里不需要 shouldCancel
-  let outcome = runtime.execute(source)
+  // 两条取消路径：能力调用期间收到 cancel 帧，或纯计算期间由中断钩子主动窥探 stdin。
+  // 这样取消也能带回已 print 的日志；父进程的硬杀只是兜底。
+  let outcome = runtime.execute(source, shouldCancel: { cancelled.raised || channel.pollCancel() })
   try channel.send(.done(status: outcome.status, value: outcome.value,
                          log: outcome.log, invocations: outcome.invocations))
   exit(0)

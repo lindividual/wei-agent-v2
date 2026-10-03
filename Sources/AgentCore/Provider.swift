@@ -118,14 +118,9 @@ public struct OpenAICompatProvider: Provider {
       self.model = model; self.temperature = temperature
     }
 
-    /// 从环境变量读 key，不落配置文件
-    public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> Config? {
-      guard let key = env["WEI_API_KEY"] ?? env["DEEPSEEK_API_KEY"], !key.isEmpty else { return nil }
-      let base = env["WEI_BASE_URL"] ?? "https://api.deepseek.com"
-      let model = env["WEI_MODEL"] ?? "deepseek-chat"
-      guard let url = endpoint(from: base) else { return nil }
-      return Config(endpoint: url, apiKey: key, model: model)
-    }
+    /// 默认服务地址与模型名。界面、命令行、配置三处的兜底值都引用这里，避免各写一份。
+    public static let defaultEndpoint = "https://api.deepseek.com"
+    public static let defaultModel = "deepseek-chat"
 
     /// 宽容拼接：用户（和不少工具）习惯直接粘贴完整端点，
     /// 再拼一次 `/chat/completions` 会得到 404，而且 404 很难看出是拼接问题。
@@ -135,6 +130,16 @@ public struct OpenAICompatProvider: Provider {
       guard !trimmed.isEmpty else { return nil }
       let full = trimmed.hasSuffix("/chat/completions") ? trimmed : trimmed + "/chat/completions"
       return URL(string: full)
+    }
+
+    /// 用户填的服务地址是否真的能用。比 `endpoint(from:)` 严：必须有 http/https 与主机名。
+    /// 拼接本身是宽容的（`"abc"` 也能拼出一个相对 URL），拿它当校验会放过打错的地址，
+    /// 于是错误只能等到真正发请求时才爆出来。
+    public static func isUsableAddress(_ raw: String) -> Bool {
+      guard let url = endpoint(from: raw),
+            let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+            let host = url.host, !host.isEmpty else { return false }
+      return true
     }
   }
 
