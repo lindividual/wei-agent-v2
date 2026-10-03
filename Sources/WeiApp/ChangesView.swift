@@ -2,6 +2,8 @@ import AgentCore
 import SwiftUI
 
 /// 「它改了什么」。一条记录对应世界的一次改动。
+///
+/// 行语法和「会话」「步骤」两处共用：图标槽 + 主行 + 次行（`ListRowText`）。
 struct ChangesView: View {
   let entries: [Journal.Entry]
 
@@ -19,33 +21,24 @@ struct ChangesView: View {
 
   private func row(_ entry: Journal.Entry) -> some View {
     let status = SessionModel.status(ofRecord: entry.status)
-    let outcome = SessionModel.outcomeSummary(kind: entry.kind, raw: entry.outcome)
     let symbol = status?.symbol ?? "circle"
-    let label = status?.label ?? entry.status
-    return VStack(alignment: .leading, spacing: 3) {
-      HStack(spacing: 6) {
-        // 完成是常态，只留一个对勾；有问题才把话说出来（和对话卡片同一套语言）。
-        if let status, !status.needsAttention {
-          Image(systemName: symbol)
-            .foregroundStyle(status.tint)
-        } else {
-          Label(label, systemImage: symbol)
-            .font(.caption)
-            .foregroundStyle(status?.tint ?? Color.secondary)
-        }
-        Text(SessionModel.kindLabel(entry.kind)).font(.callout.weight(.medium))
-        Spacer(minLength: 0)
-      }
-      if !outcome.isEmpty {
-        Text(outcome)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+    return HStack(alignment: .firstTextBaseline, spacing: Metric.iconGap) {
+      Image(systemName: symbol)
+        .foregroundStyle(status?.tint ?? Color.secondary)
+        .frame(width: Metric.iconSlot)
+        .accessibilityHidden(true)
+      ListRowText(title: SessionModel.kindLabel(entry.kind),
+                  detail: SessionModel.outcomeSummary(kind: entry.kind, raw: entry.outcome),
+                  emphasized: true)
+      Spacer(minLength: Space.s)
+      // 完成是常态，不再重复说一遍；有问题才把话说出来。
+      if let status, status.needsAttention {
+        StatusBadge(status: status)
       }
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, Space.xs)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(label)：\(SessionModel.kindLabel(entry.kind))，\(outcome)")
+    .accessibilityLabel("\(status?.label ?? entry.status)：\(SessionModel.kindLabel(entry.kind))，\(SessionModel.outcomeSummary(kind: entry.kind, raw: entry.outcome))")
   }
 }
 
@@ -73,9 +66,9 @@ struct StepsView: View {
         }
         if running {
           Section {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s) {
               ProgressView().controlSize(.small)
-              Text("正在继续…").font(.caption).foregroundStyle(.secondary)
+              Text("正在继续…").font(TypeScale.detail).foregroundStyle(.secondary)
             }
           }
         }
@@ -85,23 +78,15 @@ struct StepsView: View {
   }
 
   private func row(_ step: SessionModel.Step) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
+    HStack(alignment: .firstTextBaseline, spacing: Metric.iconGap) {
       Image(systemName: step.status.symbol)
         .foregroundStyle(step.status.tint)
-        .frame(width: 18)
+        .frame(width: Metric.iconSlot)
         .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(step.title)
-        if !step.detail.isEmpty {
-          Text(step.detail)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-      }
+      ListRowText(title: step.title, detail: step.detail, emphasized: true)
       Spacer(minLength: 0)
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, Space.xs)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(step.status.label)：\(step.title)\(step.detail.isEmpty ? "" : "，\(step.detail)")")
   }

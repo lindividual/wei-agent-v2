@@ -28,22 +28,23 @@ struct ConversationView: View {
 
   // MARK: - 缺工作区的提示行
 
+  /// 这是一条**警告**，不是内容块：用橙色底把自己和对话里的灰卡片区分开。
   private var setupHint: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: Space.s) {
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(.orange)
         .accessibilityHidden(true)
       Text(settings.workspacePath.isEmpty
            ? "还没有工作区：Wei 需要一个文件夹才能干活。"
            : "工作区不在了：\(settings.workspacePath)")
-        .font(.callout)
+        .font(TypeScale.detail)
         .lineLimit(2)
-      Spacer(minLength: 8)
+      Spacer(minLength: Space.s)
       Button("选择文件夹") { onOpenSettings() }
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 10)
-    .background(.quaternary)
+    .padding(.horizontal, Space.l)
+    .padding(.vertical, Space.m)
+    .background(Color.orange.opacity(0.12))
     .accessibilityElement(children: .combine)
   }
 
@@ -51,19 +52,24 @@ struct ConversationView: View {
 
   private var transcript: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 12) {
+      LazyVStack(alignment: .leading, spacing: Space.s) {
         ForEach(Array(session.items.enumerated()), id: \.element.id) { index, item in
-          if showsTimeSeparator(at: index) {
+          let showsTime = showsTimeSeparator(at: index)
+          if showsTime {
             TimeSeparator(date: item.date)
           }
           TranscriptRow(item: item)
+            // 一轮 = 一条目标加它引发的一切。轮与轮之间拉开，轮内收紧，
+            // 一眼能看出「这几个动作属于同一句话」（时间分隔已经拉开了就不再叠）。
+            .padding(.top, showsTime || !startsExchange(at: index) ? 0 : Space.l)
         }
       }
-      .padding(.horizontal, 18)
-      .padding(.vertical, 16)
-      // 限宽只用一个修饰符，宽度只由容器算出 —— 长行读起来累，但不能再叠第二层 frame。
-      .containerRelativeFrame(.horizontal) { width, _ in min(width, 800) }
+      .padding(.horizontal, Space.l)
+      .padding(.vertical, Space.l)
     }
+    // 限宽只用一个修饰符，且挂在 ScrollView 自己身上：挂在滚动内容上时，
+    // 内容一旦长到真的能滚，容器宽度会被算成窗口宽 —— 整块内容居中后两侧被裁掉。
+    .containerRelativeFrame(.horizontal) { width, _ in min(width, Metric.readingMeasure) }
     // 贴底：新内容和流式增量都跟着走，不用手写 scrollTo（那要额外找时机）。
     .defaultScrollAnchor(.bottom)
   }
@@ -75,6 +81,13 @@ struct ConversationView: View {
     return items[index].date.timeIntervalSince(items[index - 1].date) >= TimeSeparator.gap
   }
 
+  /// 一条用户消息就是一轮的开始。
+  private func startsExchange(at index: Int) -> Bool {
+    guard index > 0, session.items.indices.contains(index) else { return false }
+    if case .user = session.items[index] { return true }
+    return false
+  }
+
   // MARK: - 空状态
 
   /// 空状态必须给出能点的下一步，而不是只报告「没有内容」。
@@ -84,13 +97,13 @@ struct ConversationView: View {
     } description: {
       Text("运行中再发一条消息就是插话，不会打断当前步骤。")
     } actions: {
-      VStack(spacing: 8) {
+      VStack(spacing: Space.s) {
         Button("统计这个工作区里还剩多少待办") { start("统计这个工作区里还剩多少待办") }
         Button("给这个项目补一份 README") { start("给这个项目补一份 README") }
       }
       .disabled(!settings.hasWorkspace)
     }
-    .padding(24)
+    .padding(Space.xl)
   }
 
   private func start(_ goal: String) {
@@ -101,8 +114,8 @@ struct ConversationView: View {
   // MARK: - 输入区
 
   private var composer: some View {
-    VStack(spacing: 8) {
-      HStack(spacing: 8) {
+    VStack(spacing: Space.s) {
+      HStack(spacing: Space.s) {
         TextField(session.running ? "插话（下一轮生效）" : "想让 Wei 做什么？",
                   text: $session.composer)
           .textFieldStyle(.roundedBorder)
@@ -118,31 +131,31 @@ struct ConversationView: View {
       }
       statusBar
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 10)
+    .padding(.horizontal, Space.l)
+    .padding(.vertical, Space.m)
     .background(.bar)
   }
 
   /// 一条状态行只报一次数：运行中看轮次，结束后看总结，同一个数不说两遍。
   private var statusBar: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: Space.s) {
       if session.running {
         ProgressView().controlSize(.small)
         Text(session.statusMessage)
-          .font(.caption)
+          .font(TypeScale.detail)
           .foregroundStyle(.secondary)
           .lineLimit(1)
-        Spacer(minLength: 8)
+        Spacer(minLength: Space.s)
         Text("第 \(session.turn) 轮")
-          .font(.caption.monospacedDigit())
+          .font(TypeScale.detail.monospacedDigit())
           .foregroundStyle(.secondary)
       } else {
         Label(session.statusMessage, systemImage: "checkmark.circle")
-          .font(.caption)
+          .font(TypeScale.detail)
           .foregroundStyle(.secondary)
           .labelStyle(.titleAndIcon)
           .lineLimit(1)
-        Spacer(minLength: 8)
+        Spacer(minLength: Space.s)
       }
       accessMenu
     }
@@ -161,7 +174,7 @@ struct ConversationView: View {
       Toggle("允许联网", isOn: networkBinding)
     } label: {
       Label(accessLabel, systemImage: settings.allowNetwork ? "network" : "lock.shield")
-        .font(.caption)
+        .font(TypeScale.detail)
     }
     .menuStyle(.borderlessButton)
     .fixedSize()

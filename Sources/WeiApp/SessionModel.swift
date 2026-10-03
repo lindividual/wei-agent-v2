@@ -350,25 +350,28 @@ final class SessionModel {
       } else if !text.isEmpty {
         items.append(.assistant(id: nextID(), date: date, text: text, streaming: false))
       }
-    case let .codeRun(requestID, source, outcome):
-      items.append(.code(id: requestID, date: date, source: source, outcome: outcome))
-      steps.append(Step(id: requestID, turn: stepTurn, title: "执行一段脚本",
+    // 行的身份一律用会话内自增 id，**不能用模型给的 requestID**：
+    // 同一条会话再跑一次时请求 id 会重复（模型自己也常每轮从 1 开始），
+    // `ForEach` 拿到重复身份就整行画不出来 —— 表现是卡片位置留白。
+    case .codeRun(_, let source, let outcome):
+      items.append(.code(id: nextID(), date: date, source: source, outcome: outcome))
+      steps.append(Step(id: nextID(), turn: stepTurn, title: "执行一段脚本",
                         detail: runDetail(outcome), status: Self.status(of: outcome)))
     case let .effect(requestID, kind, _, outcome):
-      items.append(.effect(id: requestID, date: date,
+      items.append(.effect(id: nextID(), date: date,
                            title: actionTitle(kind: kind, requestID: requestID),
                            kind: kind, outcome: outcome))
-      steps.append(Step(id: requestID, turn: stepTurn,
+      steps.append(Step(id: nextID(), turn: stepTurn,
                         title: actionTitle(kind: kind, requestID: requestID),
                         detail: Self.present(kind: kind, outcome: outcome).summary,
                         status: Self.status(of: outcome.status)))
-    case let .wait(requestID, seconds):
-      items.append(.wait(id: requestID, date: date, seconds: seconds))
-      steps.append(Step(id: requestID, turn: stepTurn, title: "等一会儿",
+    case let .wait(_, seconds):
+      items.append(.wait(id: nextID(), date: date, seconds: seconds))
+      steps.append(Step(id: nextID(), turn: stepTurn, title: "等一会儿",
                         detail: String(format: "%.0f 秒", seconds), status: .done))
-    case let .approval(requestID, kind, decision):
-      items.append(.approval(id: requestID, date: date, scope: kind, decision: decision))
-      steps.append(Step(id: requestID, turn: stepTurn,
+    case let .approval(_, kind, decision):
+      items.append(.approval(id: nextID(), date: date, scope: kind, decision: decision))
+      steps.append(Step(id: nextID(), turn: stepTurn,
                         title: approvalTitle(kind: kind, decision: decision),
                         detail: "", status: decision == .approved ? .done : .denied))
     case let .error(kind, message):

@@ -50,7 +50,14 @@ final class AppSettings {
   }
 
   private(set) var hasCompletedOnboarding: Bool
-  var workspacePath: String { didSet { defaults.set(workspacePath, forKey: Key.workspace) } }
+  /// 用过的文件夹，最近用的在前。第一栏（工作区）要列出来，所以得持久化。
+  private(set) var recentWorkspaces: [String] = []
+  var workspacePath: String {
+    didSet {
+      defaults.set(workspacePath, forKey: Key.workspace)
+      rememberWorkspace(workspacePath)
+    }
+  }
   var serviceAddress: String { didSet { defaults.set(serviceAddress, forKey: Key.serviceAddress) } }
   var modelName: String { didSet { defaults.set(modelName, forKey: Key.modelName) } }
   var offline: Bool { didSet { defaults.set(offline, forKey: Key.offline) } }
@@ -80,7 +87,10 @@ final class AppSettings {
     offline = defaults.object(forKey: Key.offline) as? Bool ?? true
     access = AccessChoice(rawValue: defaults.string(forKey: Key.access) ?? "") ?? .workspaceWrite
     allowNetwork = defaults.bool(forKey: Key.allowNetwork)
+    recentWorkspaces = defaults.stringArray(forKey: Key.recentWorkspaces) ?? []
     refreshKeyState()
+    // init 里赋值不触发 didSet，当前工作区要自己补进列表
+    rememberWorkspace(workspacePath)
   }
 
   private enum Key {
@@ -92,6 +102,34 @@ final class AppSettings {
     static let offline = "offline"
     static let access = "access"
     static let allowNetwork = "allowNetwork"
+    static let recentWorkspaces = "recentWorkspaces"
+  }
+
+  // MARK: - 工作区列表
+
+  /// 记住一个工作区，排到最前。同一个路径不重复出现。
+  private func rememberWorkspace(_ path: String) {
+    guard !path.isEmpty else { return }
+    var list = recentWorkspaces
+    list.removeAll { $0 == path }
+    list.insert(path, at: 0)
+    recentWorkspaces = list
+    defaults.set(list, forKey: Key.recentWorkspaces)
+  }
+
+  /// 从列表里拿掉一个条目。**只动列表，不碰磁盘上的文件夹。**
+  /// 正在用的那个不允许移除 —— 否则当前工作区会从界面上消失。
+  func forgetWorkspace(_ path: String) {
+    guard path != workspacePath else { return }
+    recentWorkspaces.removeAll { $0 == path }
+    defaults.set(recentWorkspaces, forKey: Key.recentWorkspaces)
+  }
+
+  /// 这个文件夹现在还在不在。列表里要标出来，而不是等运行才报错。
+  func workspaceExists(_ path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+      && isDirectory.boolValue
   }
 
   // MARK: - 配置是否够用

@@ -19,13 +19,13 @@ struct OnboardingView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      stepIndicator.padding(.top, 26)
+      stepIndicator.padding(.top, Space.xl)
 
       ScrollView {
         stepBody
-          .padding(.horizontal, 32)
-          .padding(.vertical, 24)
-          .containerRelativeFrame(.horizontal) { width, _ in min(width, 584) }
+          .padding(.horizontal, Space.xxl)
+          .padding(.vertical, Space.xl)
+          .containerRelativeFrame(.horizontal) { width, _ in Metric.formMeasure }
       }
 
       Divider()
@@ -50,18 +50,18 @@ struct OnboardingView: View {
   private var stepIndicator: some View {
     let steps = flow.visibleSteps
     let current = steps.firstIndex(of: flow.step) ?? 0
-    return HStack(spacing: 6) {
+    return HStack(spacing: Space.xs) {
       ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-        HStack(spacing: 5) {
+        HStack(spacing: Space.xs) {
           Image(systemName: index < current ? "checkmark.circle.fill"
                 : index == current ? "circle.inset.filled" : "circle")
             .foregroundStyle(index <= current ? Color.accentColor : Color.secondary)
           Text(Self.name(of: step))
-            .font(.caption)
+            .font(TypeScale.detail)
             .foregroundStyle(index == current ? .primary : .secondary)
         }
         if index < steps.count - 1 {
-          Rectangle().fill(.quaternary).frame(width: 14, height: 1)
+          Rectangle().fill(.quaternary).frame(width: Space.l, height: 1)
         }
       }
     }
@@ -104,10 +104,10 @@ struct OnboardingView: View {
   private var folder: some View {
     StepLayout(title: "选一个文件夹",
                detail: "这个文件夹就是工作区：Wei 只在这里读写文件。以后随时可以换。") {
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: Space.s) {
         Button("选择文件夹…") { choosingFolder = true }
         Text(flow.workspacePath ?? "还没选文件夹")
-          .font(.caption.monospaced())
+          .font(TypeScale.code)
           .foregroundStyle(flow.workspacePath == nil ? .secondary : .primary)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
@@ -118,33 +118,33 @@ struct OnboardingView: View {
   private var model: some View {
     StepLayout(title: "连接模型",
                detail: "Wei 自己不会写代码：它把你的目标和文件夹内容交给模型，再照着模型的要求动手。填一个可用的模型服务就行。") {
-      VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: Space.m) {
         SettingRow("服务地址", help: "模型服务的网址，可以带 /chat/completions。") {
           TextField(OpenAICompatProvider.Config.defaultEndpoint, text: $flow.serviceAddress)
             .textFieldStyle(.roundedBorder)
             .labelsHidden()
-            .frame(minWidth: 160, idealWidth: 220, maxWidth: 280)
+            .frame(minWidth: Metric.fieldMin, idealWidth: Metric.fieldIdeal, maxWidth: Metric.fieldMax)
         }
         SettingRow("模型", help: "要调用的模型名。") {
           TextField(OpenAICompatProvider.Config.defaultModel, text: $flow.modelName)
             .textFieldStyle(.roundedBorder)
             .labelsHidden()
-            .frame(minWidth: 160, idealWidth: 220, maxWidth: 280)
+            .frame(minWidth: Metric.fieldMin, idealWidth: Metric.fieldIdeal, maxWidth: Metric.fieldMax)
         }
         SettingRow("API key", help: "存在本机一个只有你的账户可读的文件里，不会上传。") {
           SecureField("必填", text: $flow.pendingKey)
             .textFieldStyle(.roundedBorder)
             .labelsHidden()
-            .frame(minWidth: 160, idealWidth: 220, maxWidth: 280)
+            .frame(minWidth: Metric.fieldMin, idealWidth: Metric.fieldIdeal, maxWidth: Metric.fieldMax)
         }
 
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s) {
           Button("测试连接") { testConnection() }
             .disabled(testing || !flow.isServiceAddressValid)
           if testing { ProgressView().controlSize(.small) }
           if let testResult {
             Text(testResult)
-              .font(.caption)
+              .font(TypeScale.detail)
               .foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
           }
@@ -152,7 +152,7 @@ struct OnboardingView: View {
 
         if case let .ready(source) = settings.keyState {
           Label("已经有一个可用的 key：\(source)", systemImage: "checkmark.seal")
-            .font(.caption)
+            .font(TypeScale.detail)
             .foregroundStyle(.secondary)
         }
       }
@@ -164,11 +164,11 @@ struct OnboardingView: View {
                detail: flow.destination.usesOfflineDemo
                  ? "示例项目需要能在自己的目录里写文件，已经帮你选好「可改工作区」。"
                  : "默认只在工作区里读写文件，不联网。越出范围的申请会先弹给你确认。") {
-      VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: Space.m) {
         Label("可改工作区", systemImage: "checkmark.shield")
-          .font(.callout.weight(.medium))
+          .font(TypeScale.cardTitle)
         Text("只在这个文件夹里读写，别处不动。这是推荐设置。")
-          .font(.caption)
+          .font(TypeScale.detail)
           .foregroundStyle(.secondary)
 
         SettingRow("允许联网", help: "开启后，agent 可以安装依赖、查文档。仅本次设置有效。") {
@@ -180,7 +180,7 @@ struct OnboardingView: View {
                      help: "开启后命令不再局限于这个文件夹，可以改动这台机器上任意位置的文件。这项放宽会被记下来。") {
             Toggle("", isOn: $flow.allowsFullAccess).labelsHidden()
           }
-          .padding(.top, 6)
+          .padding(.top, Space.xs)
         }
       }
     }
@@ -188,7 +188,7 @@ struct OnboardingView: View {
 
   private var ready: some View {
     StepLayout(title: "可以开始了", detail: "随时可以在设置里改这些。") {
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: Space.s) {
         summaryRow("工作区", flow.workspacePath ?? "还没选")
         summaryRow("模型", flow.destination.usesOfflineDemo
                    ? "示例模型（离线，不发网络请求）"
@@ -200,9 +200,9 @@ struct OnboardingView: View {
   }
 
   private func summaryRow(_ label: String, _ value: String) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Text(label).font(.callout).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
-      Text(value).font(.callout).textSelection(.enabled)
+    HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+      Text(label).font(TypeScale.callout).foregroundStyle(.secondary).frame(width: Metric.formLabelColumn, alignment: .leading)
+      Text(value).font(TypeScale.callout).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
     }
@@ -212,28 +212,28 @@ struct OnboardingView: View {
   // MARK: - 底部
 
   private var footer: some View {
-    HStack(spacing: 12) {
+    HStack(spacing: Space.m) {
       if flow.canGoBack {
         Button("上一步") { flow.goBack() }
           .keyboardShortcut(.cancelAction)
       }
       if let errorText {
         Label(errorText, systemImage: "exclamationmark.triangle")
-          .font(.caption)
+          .font(TypeScale.detail)
           .foregroundStyle(.red)
           .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 0)
       if let hint = flow.blockingHint {
-        Text(hint).font(.caption).foregroundStyle(.secondary)
+        Text(hint).font(TypeScale.detail).foregroundStyle(.secondary)
       }
       Button(flow.step == .ready ? "开始使用" : "继续") { commit() }
         .buttonStyle(.glassProminent)
         .keyboardShortcut(.defaultAction)
         .disabled(!flow.canAdvance)
     }
-    .padding(.horizontal, 32)
-    .padding(.vertical, 16)
+    .padding(.horizontal, Space.xxl)
+    .padding(.vertical, Space.l)
     .background(.bar)
   }
 
@@ -313,12 +313,16 @@ private struct StepLayout<Content: View>: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(title).font(.title2.weight(.semibold))
-      Text(detail)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      content.padding(.top, 4)
+    VStack(alignment: .leading, spacing: Space.l) {
+      // 标题和它的说明是一对，贴紧；说明与下面的控件拉开一档
+      VStack(alignment: .leading, spacing: Space.s) {
+        Text(title).font(TypeScale.pageTitle)
+        Text(detail)
+          .font(TypeScale.callout)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      content
     }
   }
 }

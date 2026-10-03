@@ -21,7 +21,7 @@ struct SettingsView: View {
       advancedSection
     }
     .formStyle(.grouped)
-    .frame(width: 500, height: 560)
+    .frame(width: Metric.settingsWindow.width, height: Metric.settingsWindow.height)
     .fileImporter(isPresented: $choosingWorkspace, allowedContentTypes: [.folder]) { result in
       guard case let .success(url) = result else { return }
       settings.workspacePath = url.path
@@ -47,17 +47,17 @@ struct SettingsView: View {
         TextField("https://api.deepseek.com", text: $settings.serviceAddress)
           .textFieldStyle(.roundedBorder)
           .labelsHidden()
-          .frame(minWidth: 160, idealWidth: 220, maxWidth: 280)
+          .frame(minWidth: Metric.fieldMin, idealWidth: Metric.fieldIdeal, maxWidth: Metric.fieldMax)
       }
       SettingRow("模型", help: "要调用的模型名。") {
         TextField("deepseek-chat", text: $settings.modelName)
           .textFieldStyle(.roundedBorder)
           .labelsHidden()
-          .frame(minWidth: 160, idealWidth: 220, maxWidth: 280)
+          .frame(minWidth: Metric.fieldMin, idealWidth: Metric.fieldIdeal, maxWidth: Metric.fieldMax)
       }
 
-      VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 8) {
+      VStack(alignment: .leading, spacing: Space.s) {
+        HStack(spacing: Space.s) {
           SecureField("API key", text: $keyDraft)
             .textFieldStyle(.roundedBorder)
           Button("保存") { saveKey() }.disabled(keyDraft.isEmpty)
@@ -66,29 +66,29 @@ struct SettingsView: View {
           }
         }
         keyStatus
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s) {
           Button("测试连接") { session.testConnection() }
             .disabled(settings.offline)
           if !session.connectionTest.isEmpty {
             Text(session.connectionTest)
-              .font(.caption)
+              .font(TypeScale.detail)
               .foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
           }
         }
       }
-      VStack(alignment: .leading, spacing: 4) {
-        Text("key 存放位置").font(.caption).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text("key 存放位置").font(TypeScale.detail).foregroundStyle(.secondary)
         Text(settings.credentials.fileURL.path)
-          .font(.caption.monospaced())
+          .font(TypeScale.code)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
         Text("只有你的账户可读（0600），不会上传。环境变量 WEI_API_KEY 优先于这个文件。")
-          .font(.caption)
+          .font(TypeScale.detail)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
-      .padding(.vertical, 2)
+      .padding(.vertical, Space.hairline)
 
       SettingRow("用示例模型运行",
                  help: "开启后不发网络请求，用内置脚本跑：适合先看看界面和流程。它会在工作区里生成一个 SUMMARY.md。") {
@@ -100,18 +100,18 @@ struct SettingsView: View {
   @ViewBuilder
   private var keyStatus: some View {
     if let saveNote {
-      Text(saveNote).font(.caption).foregroundStyle(.secondary)
+      Text(saveNote).font(TypeScale.detail).foregroundStyle(.secondary)
     }
     switch settings.keyState {
     case .missing:
       Text("还没有 API key。填好保存后就能连接模型。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(TypeScale.detail).foregroundStyle(.secondary)
     case let .ready(source):
       Label("已保存：\(source)", systemImage: "checkmark.seal")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(TypeScale.detail).foregroundStyle(.secondary)
     case let .unreadable(reason):
       Label(reason, systemImage: "exclamationmark.triangle")
-        .font(.caption).foregroundStyle(.orange)
+        .font(TypeScale.detail).foregroundStyle(.orange)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -120,14 +120,14 @@ struct SettingsView: View {
 
   private var workspaceSection: some View {
     Section("工作区") {
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: Space.s) {
         Text(settings.workspacePath.isEmpty ? "还没有选" : settings.workspacePath)
-          .font(.caption.monospaced())
+          .font(TypeScale.code)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
         Button("选择文件夹…") { choosingWorkspace = true }
       }
-      .padding(.vertical, 2)
+      .padding(.vertical, Space.hairline)
     }
   }
 
@@ -143,7 +143,7 @@ struct SettingsView: View {
       .pickerStyle(.radioGroup)
 
       Text(settings.access.help)
-        .font(.caption)
+        .font(TypeScale.detail)
         .foregroundStyle(.secondary)
 
       SettingRow("允许联网", help: "开启后可以安装依赖、查文档。这项放宽会被记下来。") {
@@ -152,7 +152,7 @@ struct SettingsView: View {
       if settings.access == .fullAccess || settings.allowNetwork {
         Label("当前的放宽会在改动记录里留下一条授权事件。",
               systemImage: "info.circle")
-          .font(.caption)
+          .font(TypeScale.detail)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -163,16 +163,16 @@ struct SettingsView: View {
 
   private var advancedSection: some View {
     Section("高级") {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("本会话的标识").font(.caption).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text("本会话的标识").font(TypeScale.detail).foregroundStyle(.secondary)
         Text(session.sessionID)
-          .font(.caption.monospaced())
+          .font(TypeScale.code)
           .textSelection(.enabled)
       }
-      VStack(alignment: .leading, spacing: 4) {
-        Text("运行数据位置").font(.caption).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text("运行数据位置").font(TypeScale.detail).foregroundStyle(.secondary)
         Text(settings.runtimeRoot.path)
-          .font(.caption.monospaced())
+          .font(TypeScale.code)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
       }
