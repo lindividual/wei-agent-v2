@@ -1,0 +1,1 @@
+quickjs-ng vendored from commit 90c3922da00f52e477a622245a7c582fbcb7dea6 (Fri Oct 2 13:45:01 2026 +0200)
