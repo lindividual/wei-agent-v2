@@ -1,0 +1,652 @@
+<!doctype html>
+<!--
+  这是技术方案的图形化说明页，不是 API 文档。
+  用浏览器与内联 SVG 把「一条只追加的流是唯一真相；话题是流上的区间标注；简报是从状态算出来的版面」画清楚。
+  单文件、离线、无外部依赖；深浅色跟随系统，页头可手动切换。
+-->
+<html lang="zh-CN" data-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wei · 一条流，三种看法</title>
+<link rel="icon" href="data:,">
+<script>
+(function () {
+  try {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-scheme', dark ? 'dark' : 'light');
+  } catch (e) {}
+})();
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  :root {
+    color-scheme: light;
+    --page: #F2F2F4;
+    --surface: #FFFFFF;
+    --figure: #F7F7F8;
+    --card: #FFFFFF;
+    --lane: rgba(0, 0, 0, .025);
+    --label: #1D1D1F;
+    --secondaryLabel: #54545A;
+    --tertiaryLabel: #6E6E73;
+    --separator: rgba(0, 0, 0, .11);
+    --hairline: rgba(0, 0, 0, .065);
+    --blue: #0A64D2;
+    --green: #15703A;
+    --orange: #8F4A00;
+    --red: #B3261E;
+    --grayText: #54545A;
+    --arrow: #6E6E73;
+    --blueLine: rgba(10, 100, 210, .34);
+    --greenLine: rgba(21, 112, 58, .30);
+    --orangeLine: rgba(143, 74, 0, .30);
+    --redLine: rgba(179, 38, 30, .30);
+    --tintBlue: #EAF2FE;
+    --tintGreen: #EAF7EE;
+    --tintOrange: #FDF1E2;
+    --tintRed: #FDECEC;
+    --fill: rgba(0, 0, 0, .055);
+    --field: #FFFFFF;
+    --focus: #0A64D2;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .05);
+  }
+  :root[data-scheme="dark"] {
+    color-scheme: dark;
+    --page: #111112;
+    --surface: #1A1A1C;
+    --figure: #202022;
+    --card: #262628;
+    --lane: rgba(255, 255, 255, .035);
+    --label: #F5F5F7;
+    --secondaryLabel: #A9A9B0;
+    --tertiaryLabel: #A9A9B0;
+    --separator: rgba(255, 255, 255, .13);
+    --hairline: rgba(255, 255, 255, .08);
+    --blue: #6FAEFF;
+    --green: #67D48D;
+    --orange: #F2A94B;
+    --red: #FF7A7A;
+    --grayText: #A9A9B0;
+    --arrow: #A9A9B0;
+    --blueLine: rgba(111, 174, 255, .40);
+    --greenLine: rgba(103, 212, 141, .34);
+    --orangeLine: rgba(242, 169, 75, .36);
+    --redLine: rgba(255, 122, 122, .34);
+    --tintBlue: rgba(76, 154, 255, .14);
+    --tintGreen: rgba(103, 212, 141, .13);
+    --tintOrange: rgba(242, 169, 75, .13);
+    --tintRed: rgba(255, 122, 122, .13);
+    --fill: rgba(255, 255, 255, .07);
+    --field: #262628;
+    --focus: #8AB9FF;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35);
+  }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--label);
+    background: var(--page);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .page { max-width: 1184px; margin: 0 auto; padding: 42px 32px 64px; }
+  .hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; }
+  .hero-main { flex: 1 1 auto; min-width: 0; }
+  .hero h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.015em; }
+  .hero .subtitle { margin: 12px 0 0; max-width: 760px; font-size: 17px; line-height: 1.5; color: var(--secondaryLabel); }
+  .hero-side { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; padding-top: 4px; }
+  .hero-link { font-size: 13px; white-space: nowrap; }
+  .theme-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--separator); background: var(--field); color: var(--label); display: inline-flex; align-items: center; justify-content: center; }
+  .theme-btn:hover { background: var(--fill); }
+  .theme-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 22px 0 0; font-size: 12px; color: var(--secondaryLabel); }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+  .legend-dot.blue { background: var(--blue); }
+  .legend-dot.green { background: var(--green); }
+  .legend-dot.orange { background: var(--orange); }
+  .legend-dot.gray { background: var(--grayText); }
+
+  .content { margin-top: 40px; }
+  .section + .section { margin-top: 40px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; }
+  .sec-num { font-size: 11px; color: var(--secondaryLabel); font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+  .section h2 { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; letter-spacing: -.005em; }
+  .section-note { margin: 14px 0 0; max-width: 900px; font-size: 13px; line-height: 1.6; color: var(--secondaryLabel); }
+  .figure { background: var(--figure); border: 1px solid var(--separator); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+  .figure--svg { padding: 0; }
+  .figure--html { padding: 18px; }
+  .diagram { display: block; width: 100%; height: auto; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif; }
+  .diagram text { font-size: 13px; fill: var(--label); }
+  .diagram .t12 { font-size: 12px; }
+  .diagram .t11 { font-size: 11px; }
+  .diagram .muted { fill: var(--secondaryLabel); }
+  .diagram .tertiary { fill: var(--tertiaryLabel); }
+  .diagram .blue { fill: var(--blue); }
+  .diagram .green { fill: var(--green); }
+  .diagram .orange { fill: var(--orange); }
+  .diagram .gray { fill: var(--grayText); }
+  .diagram .strong { font-weight: 600; }
+  .diagram .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .diagram .box-card { fill: var(--card); stroke: var(--separator); stroke-width: 1; }
+  .diagram .box-blue { fill: var(--tintBlue); stroke: var(--blueLine); stroke-width: 1; }
+  .diagram .box-green { fill: var(--tintGreen); stroke: var(--greenLine); stroke-width: 1; }
+  .diagram .box-orange { fill: var(--tintOrange); stroke: var(--orangeLine); stroke-width: 1; }
+  .diagram .box-gray { fill: var(--fill); stroke: var(--separator); stroke-width: 1; }
+  .diagram .box-layer { fill: var(--figure); stroke: var(--separator); stroke-width: 1; }
+  .diagram .box-surface { fill: var(--surface); stroke: var(--separator); stroke-width: 1; }
+  .diagram .box-lane { fill: var(--lane); stroke: none; }
+  .diagram .line { fill: none; stroke: var(--separator); stroke-width: 1; }
+  .diagram .line-dash { fill: none; stroke: var(--separator); stroke-width: 1; stroke-dasharray: 4 4; }
+  .diagram .arrow { fill: none; stroke: var(--arrow); stroke-width: 1.5; }
+  .diagram .arrow-blue { fill: none; stroke: var(--blue); stroke-width: 1.5; }
+  .diagram .arrow-green { fill: none; stroke: var(--green); stroke-width: 1.5; }
+  .diagram .arrow-orange { fill: none; stroke: var(--orange); stroke-width: 1.5; }
+  .diagram .dot-blue { fill: var(--blue); }
+  .diagram .dot-green { fill: var(--green); }
+  .diagram .dot-orange { fill: var(--orange); }
+  .diagram .dot-gray { fill: var(--grayText); }
+
+  .views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .view-card { min-width: 0; padding: 16px; border: 1px solid var(--separator); border-left: 3px solid var(--accent); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+  .view-stream { --accent: var(--grayText); }
+  .view-topic { --accent: var(--blue); }
+  .view-brief { --accent: var(--green); }
+  .view-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .view-title { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .view-sub { font-size: 11px; color: var(--secondaryLabel); }
+  .view-card p { margin: 8px 0 0; font-size: 13px; line-height: 1.55; }
+  .view-card .view-example { margin-top: 10px; font-size: 12px; line-height: 1.55; color: var(--secondaryLabel); }
+  .view-label { color: var(--label); }
+  .not-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .not-item { padding: 2px 0 2px 10px; border-left: 2px solid var(--separator); font-size: 13px; color: var(--secondaryLabel); }
+  .pipeline { display: flex; align-items: stretch; gap: 0; }
+  .pipe-card { flex: 1 1 0; min-width: 0; padding: 14px; border: 1px solid var(--separator); border-top: 3px solid var(--accent); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+  .pipe-trigger { --accent: var(--blue); }
+  .pipe-read { --accent: var(--grayText); }
+  .pipe-model { --accent: var(--blue); }
+  .pipe-store { --accent: var(--green); }
+  .pipe-title { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .pipe-list { margin: 8px 0 0; padding: 0 0 0 15px; font-size: 13px; line-height: 1.55; }
+  .pipe-list li { margin-top: 2px; }
+  .pipe-warn { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--orange); }
+  .pipe-code { margin-top: 8px; padding: 8px 9px; border-radius: 8px; background: var(--fill); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6; }
+  .pipe-code span { display: block; }
+  .pipe-arrow { flex: 0 0 26px; display: flex; align-items: center; justify-content: center; color: var(--arrow); }
+  .pipe-arrow svg { width: 22px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--separator); display: flex; flex-wrap: wrap; gap: 10px 24px; font-size: 13px; color: var(--secondaryLabel); }
+  .footer a { color: var(--blue); }
+  .footer-sep { color: var(--tertiaryLabel); }
+  @media (max-width: 1100px) {
+    .page { padding: 34px 24px 56px; }
+    .hero { gap: 22px; }
+    .hero .subtitle { max-width: 640px; }
+    .views { gap: 12px; }
+    .view-card { padding: 14px; }
+    .pipe-card { padding: 12px; }
+    .pipe-list { font-size: 12px; }
+    .pipe-code { font-size: 11px; }
+    .pipe-arrow { flex-basis: 20px; }
+    .pipe-arrow svg { width: 18px; }
+  }
+  @media (max-width: 920px) {
+    .hero { flex-direction: column; }
+    .hero-side { padding-top: 0; }
+    .views, .not-row { grid-template-columns: 1fr; }
+    .pipeline { flex-direction: column; gap: 8px; }
+    .pipe-arrow { flex-basis: 24px; transform: rotate(90deg); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="hero-main">
+      <h1>技术方案：一条流，三种看法</h1>
+      <p class="subtitle">对话只有一条。话题和简报不是另外两条对话，它们是从同一条流里算出来的。</p>
+    </div>
+    <div class="hero-side">
+      <a class="hero-link" href="implementation.md">完整实现方案 → implementation.md</a>
+      <button type="button" class="theme-btn" id="schemeBtn" aria-label="切换外观，当前跟随系统" title="外观：跟随系统"></button>
+    </div>
+  </header>
+
+  <div class="legend" aria-label="颜色语义">
+    <span class="legend-item"><span class="legend-dot blue"></span>蓝 输入/交互</span>
+    <span class="legend-item"><span class="legend-dot green"></span>绿 已保存/产出</span>
+    <span class="legend-item"><span class="legend-dot orange"></span>橙 待决定/注意</span>
+    <span class="legend-item"><span class="legend-dot gray"></span>灰 存储</span>
+  </div>
+
+  <main class="content">
+    <section class="section" aria-labelledby="s1-title">
+      <div class="section-head"><span class="sec-num">01</span><h2 id="s1-title">一条流，三种看法</h2></div>
+      <div class="views">        <div class="view-card view-stream">
+          <div class="view-head"><span class="view-title">流</span><span class="view-sub">唯一真相</span></div>
+          <p>所有事按顺序追加，永不改写。</p>
+          <p class="view-example"><span class="view-label">示例事件：</span>101 你说「下周去上海…」、102 模型回复、103 读文件、104 决定、105 版面补丁、106 产出保存、107 你说「把酒店邮件放进来」、108 模型回复。</p>
+        </div>
+        <div class="view-card view-topic">
+          <div class="view-head"><span class="view-title">话题</span><span class="view-sub">流上的区间标注</span></div>
+          <p>像书签，不复制消息。</p>
+          <p class="view-example"><span class="view-label">示例：</span>话题「上海出差」= 101–106；话题「酒店确认」= 107–108。</p>
+        </div>
+        <div class="view-card view-brief">
+          <div class="view-head"><span class="view-title">简报</span><span class="view-sub">从状态算出来的版面</span></div>
+          <p>不是聊天摘要；由活跃话题、待决定、在跑的任务、新产出算出。</p>
+        </div></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 360" role="img" aria-labelledby="fig1-title">
+            <title id="fig1-title">一条流上的八个事件、两个话题区间，以及指向简报的两根箭头</title>
+            <text x="40" y="30" class="muted t12">流（只追加）</text>
+            <line x1="40" y1="66" x2="756" y2="66" class="line"></line>
+
+            <rect x="40" y="50" width="100" height="32" rx="6" class="box-blue"></rect>
+            <rect x="148" y="50" width="80" height="32" rx="6" class="box-blue"></rect>
+            <rect x="236" y="50" width="80" height="32" rx="6" class="box-blue"></rect>
+            <rect x="324" y="50" width="80" height="32" rx="6" class="box-orange"></rect>
+            <rect x="412" y="50" width="80" height="32" rx="6" class="box-blue"></rect>
+            <rect x="500" y="50" width="80" height="32" rx="6" class="box-green"></rect>
+            <rect x="588" y="50" width="80" height="32" rx="6" class="box-blue"></rect>
+            <rect x="676" y="50" width="80" height="32" rx="6" class="box-blue"></rect>
+            <text x="90" y="71" text-anchor="middle" class="strong">101</text>
+            <text x="188" y="71" text-anchor="middle" class="strong">102</text>
+            <text x="276" y="71" text-anchor="middle" class="strong">103</text>
+            <text x="364" y="71" text-anchor="middle" class="strong">104</text>
+            <text x="452" y="71" text-anchor="middle" class="strong">105</text>
+            <text x="540" y="71" text-anchor="middle" class="strong">106</text>
+            <text x="628" y="71" text-anchor="middle" class="strong">107</text>
+            <text x="716" y="71" text-anchor="middle" class="strong">108</text>
+
+            <text x="90" y="102" text-anchor="middle" class="muted t12">你说：下周去上海</text>
+            <text x="188" y="102" text-anchor="middle" class="muted t12">模型回复</text>
+            <text x="276" y="102" text-anchor="middle" class="muted t12">读文件</text>
+            <text x="364" y="102" text-anchor="middle" class="muted t12">决定</text>
+            <text x="452" y="102" text-anchor="middle" class="muted t12">版面补丁</text>
+            <text x="540" y="102" text-anchor="middle" class="muted t12">产出保存</text>
+            <text x="628" y="102" text-anchor="middle" class="muted t12">你说</text>
+            <text x="628" y="118" text-anchor="middle" class="muted t12">「把酒店邮件</text>
+            <text x="628" y="134" text-anchor="middle" class="muted t12">放进来」</text>
+            <text x="716" y="102" text-anchor="middle" class="muted t12">模型回复</text>
+
+            <path d="M40 170 V182 M40 176 H580 M580 170 V182" class="arrow-blue"></path>
+            <text x="40" y="166" class="blue t12">话题「上海出差」= 101–106</text>
+            <path d="M588 210 V222 M588 216 H756 M756 210 V222" class="arrow-blue"></path>
+            <text x="588" y="206" class="blue t12">话题「酒店确认」= 107–108</text>
+
+            <rect x="820" y="50" width="260" height="240" rx="12" class="box-card"></rect>
+            <text x="836" y="80" class="green strong">简报</text>
+            <text x="836" y="98" class="muted t12">从状态算出来的版面</text>
+            <text x="836" y="128" class="orange strong">今天 2 件要看一下</text>
+            <rect x="836" y="142" width="228" height="44" rx="8" class="box-orange"></rect>
+            <circle cx="850" cy="164" r="3" class="dot-orange"></circle>
+            <text x="862" y="168" class="t12">上海出差安排 · 待你确认</text>
+            <rect x="836" y="194" width="228" height="44" rx="8" class="box-gray"></rect>
+            <circle cx="850" cy="216" r="3" class="dot-gray"></circle>
+            <text x="862" y="220" class="t12">酒店确认回信 · 草稿</text>
+
+            <path d="M580 176 H700 V160 H816" class="arrow-blue" marker-end="url(#ar-blue)"></path>
+            <text x="704" y="152" class="blue t12">话题区间</text>
+            <path d="M540 50 V26 H900 V46" class="arrow-green" marker-end="url(#ar-green)"></path>
+            <text x="800" y="18" class="green t12">产出</text>
+          </svg></div>
+      <div class="not-row">
+        <div class="not-item">话题不是会话副本</div>
+        <div class="not-item">简报不是聊天摘要</div>
+        <div class="not-item">流不是可改的数据库表</div>
+      </div>
+      <p class="section-note">流回答『发生过什么』；话题回答『这是哪件事』；简报回答『现在该看什么』。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s2-title">
+      <div class="section-head"><span class="sec-num">02</span><h2 id="s2-title">分层架构</h2></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 570" role="img" aria-labelledby="fig2-title">
+            <title id="fig2-title">外壳、运行时、存储与文档、能力面四层架构，右侧是模型 Provider</title>
+
+            <rect x="110" y="20" width="730" height="90" rx="12" class="box-layer"></rect>
+            <text x="126" y="44" class="strong">外壳（SwiftUI）</text>
+            <rect x="126" y="58" width="131" height="36" rx="8" class="box-blue"></rect>
+            <rect x="267" y="58" width="131" height="36" rx="8" class="box-blue"></rect>
+            <rect x="408" y="58" width="131" height="36" rx="8" class="box-blue"></rect>
+            <rect x="549" y="58" width="131" height="36" rx="8" class="box-blue"></rect>
+            <rect x="690" y="58" width="131" height="36" rx="8" class="box-blue"></rect>
+            <text x="191" y="81" text-anchor="middle" class="t12">导航骨架</text>
+            <text x="332" y="81" text-anchor="middle" class="t12">版面渲染器</text>
+            <text x="473" y="81" text-anchor="middle" class="t12">意图编译器</text>
+            <text x="614" y="81" text-anchor="middle" class="t12">说一句</text>
+            <text x="755" y="81" text-anchor="middle" class="t12">产出库</text>
+
+            <rect x="110" y="140" width="730" height="104" rx="12" class="box-layer"></rect>
+            <text x="126" y="164" class="strong">运行时</text>
+            <rect x="126" y="178" width="131" height="48" rx="8" class="box-blue"></rect>
+            <rect x="267" y="178" width="131" height="48" rx="8" class="box-blue"></rect>
+            <rect x="408" y="178" width="131" height="48" rx="8" class="box-blue"></rect>
+            <rect x="549" y="178" width="131" height="48" rx="8" class="box-blue"></rect>
+            <rect x="690" y="178" width="131" height="48" rx="8" class="box-blue"></rect>
+            <text x="191" y="207" text-anchor="middle" class="t12">前台 TurnLoop</text>
+            <text x="332" y="199" text-anchor="middle" class="t12">简报任务</text>
+            <text x="332" y="215" text-anchor="middle" class="t12">BriefJob</text>
+            <text x="473" y="199" text-anchor="middle" class="t12">话题整理</text>
+            <text x="473" y="215" text-anchor="middle" class="t12">Topicizer</text>
+            <text x="614" y="199" text-anchor="middle" class="t12">上下文装配</text>
+            <text x="614" y="215" text-anchor="middle" class="t12">ContextAssembler</text>
+            <text x="755" y="207" text-anchor="middle" class="t12">记忆</text>
+
+            <rect x="110" y="274" width="730" height="132" rx="12" class="box-layer"></rect>
+            <text x="126" y="298" class="strong">存储与文档</text>
+            <rect x="126" y="310" width="695" height="36" rx="8" class="box-gray"></rect>
+            <text x="473" y="333" text-anchor="middle" class="t12">StreamWriter·StreamReader（manifest + segments）</text>
+            <rect x="126" y="356" width="131" height="36" rx="8" class="box-gray"></rect>
+            <rect x="267" y="356" width="131" height="36" rx="8" class="box-gray"></rect>
+            <rect x="408" y="356" width="131" height="36" rx="8" class="box-gray"></rect>
+            <rect x="549" y="356" width="131" height="36" rx="8" class="box-gray"></rect>
+            <rect x="690" y="356" width="131" height="36" rx="8" class="box-gray"></rect>
+            <text x="191" y="379" text-anchor="middle" class="t12">SurfaceStore</text>
+            <text x="332" y="379" text-anchor="middle" class="t12">TopicStore</text>
+            <text x="473" y="379" text-anchor="middle" class="t12">OutputStore</text>
+            <text x="614" y="379" text-anchor="middle" class="t12">Journal</text>
+            <text x="755" y="379" text-anchor="middle" class="t12">索引</text>
+
+            <rect x="110" y="430" width="730" height="90" rx="12" class="box-layer"></rect>
+            <text x="126" y="454" class="strong">能力面</text>
+            <rect x="126" y="468" width="110" height="36" rx="8" class="box-card"></rect>
+            <rect x="243" y="468" width="110" height="36" rx="8" class="box-card"></rect>
+            <rect x="360" y="468" width="110" height="36" rx="8" class="box-card"></rect>
+            <rect x="477" y="468" width="110" height="36" rx="8" class="box-card"></rect>
+            <rect x="594" y="468" width="110" height="36" rx="8" class="box-card"></rect>
+            <rect x="711" y="468" width="110" height="36" rx="8" class="box-card"></rect>
+            <text x="181" y="491" text-anchor="middle" class="t12">read·write·exec</text>
+            <text x="298" y="491" text-anchor="middle" class="t12">surface</text>
+            <text x="415" y="491" text-anchor="middle" class="t12">output</text>
+            <text x="532" y="491" text-anchor="middle" class="t12">topic</text>
+            <text x="649" y="491" text-anchor="middle" class="t12">memory</text>
+            <text x="766" y="491" text-anchor="middle" class="t12">mcp</text>
+
+            <rect x="920" y="190" width="170" height="170" rx="12" class="box-blue"></rect>
+            <text x="1005" y="260" text-anchor="middle" class="strong">模型 Provider</text>
+            <text x="1005" y="282" text-anchor="middle" class="muted t12">外部</text>
+
+            <path d="M350 114 V136" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="362" y="128" class="muted t12">patch</text>
+            <path d="M520 136 V114" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="532" y="128" class="muted t12">intent</text>
+
+            <path d="M350 248 V270" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="362" y="262" class="muted t12">append / 查询</text>
+
+            <path d="M110 336 H70 V64 H106" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="12" y="205" class="muted t12">onAppend</text>
+
+            <path d="M844 200 H916" class="arrow-blue" marker-end="url(#ar-blue)"></path>
+            <text x="852" y="192" class="blue t12">prompt</text>
+            <path d="M916 226 H844" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="846" y="242" class="muted t12">文字 + patch</text>
+
+          </svg></div>
+      <p class="section-note">外壳和运行时之间只交换 patch 与 intent；存储只追加，并通过 onAppend 通知外壳。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s3-title">
+      <div class="section-head"><span class="sec-num">03</span><h2 id="s3-title">一次回复的流程</h2></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 700" role="img" aria-labelledby="fig3-title">
+            <title id="fig3-title">一次回复的五条泳道与七个步骤</title>
+
+            <rect x="70" y="20" width="1018" height="118" rx="10" class="box-lane"></rect>
+            <text x="20" y="84" class="strong">你</text>
+            <rect x="70" y="158" width="1018" height="118" rx="10" class="box-lane"></rect>
+            <text x="20" y="222" class="strong">外壳</text>
+            <rect x="70" y="296" width="1018" height="118" rx="10" class="box-lane"></rect>
+            <text x="20" y="360" class="strong">运行时</text>
+            <rect x="70" y="434" width="1018" height="118" rx="10" class="box-lane"></rect>
+            <text x="20" y="498" class="strong">模型</text>
+            <rect x="70" y="572" width="1018" height="118" rx="10" class="box-lane"></rect>
+            <text x="20" y="636" class="strong">存储</text>
+
+            <rect x="90" y="25" width="128" height="108" rx="10" class="box-blue"></rect>
+            <circle cx="104" cy="41" r="8" class="box-card"></circle>
+            <text x="104" y="45" text-anchor="middle" class="strong t12">1</text>
+            <text x="100" y="65" class="t12">你说一句或</text>
+            <text x="100" y="81" class="t12">点一个决定</text>
+
+            <rect x="232" y="163" width="128" height="108" rx="10" class="box-blue"></rect>
+            <circle cx="246" cy="179" r="8" class="box-card"></circle>
+            <text x="246" y="183" text-anchor="middle" class="strong t12">2</text>
+            <text x="242" y="203" class="t12">外壳把动作</text>
+            <text x="242" y="219" class="t12">编译成 intent</text>
+            <text x="242" y="235" class="t12">（大部分点击</text>
+            <text x="242" y="251" class="t12">在这里本地完成，</text>
+            <text x="242" y="267" class="t12">不叫模型）</text>
+
+            <rect x="374" y="301" width="128" height="108" rx="10" class="box-blue"></rect>
+            <circle cx="388" cy="317" r="8" class="box-card"></circle>
+            <text x="388" y="321" text-anchor="middle" class="strong t12">3</text>
+            <text x="384" y="341" class="t12">运行时取上下文：</text>
+            <text x="384" y="357" class="t12">当前话题区间 +</text>
+            <text x="384" y="373" class="t12">话题摘要 + 关于你</text>
+            <text x="384" y="389" class="t12">+ 当前版面</text>
+            <text x="384" y="405" class="t12">+ 最近事件</text>
+
+            <rect x="516" y="301" width="128" height="108" rx="10" class="box-blue"></rect>
+            <circle cx="530" cy="317" r="8" class="box-card"></circle>
+            <text x="530" y="321" text-anchor="middle" class="strong t12">4</text>
+            <text x="526" y="341" class="t12">运行时 → 模型：</text>
+            <text x="526" y="357" class="t12">prompt</text>
+
+            <rect x="658" y="439" width="128" height="108" rx="10" class="box-blue"></rect>
+            <circle cx="672" cy="455" r="8" class="box-card"></circle>
+            <text x="672" y="459" text-anchor="middle" class="strong t12">5</text>
+            <text x="668" y="479" class="t12">模型 → 运行时：</text>
+            <text x="668" y="495" class="t12">文字 + surface patch</text>
+            <text x="668" y="511" class="t12">（可能还有</text>
+            <text x="668" y="527" class="t12">output / topic）</text>
+
+            <rect x="800" y="577" width="128" height="108" rx="10" class="box-gray"></rect>
+            <circle cx="814" cy="593" r="8" class="box-card"></circle>
+            <text x="814" y="597" text-anchor="middle" class="strong t12">6</text>
+            <text x="810" y="617" class="t12">运行时 → 存储：</text>
+            <text x="810" y="633" class="t12">append(seq)</text>
+
+            <rect x="942" y="163" width="128" height="108" rx="10" class="box-blue"></rect>
+            <circle cx="956" cy="179" r="8" class="box-card"></circle>
+            <text x="956" y="183" text-anchor="middle" class="strong t12">7</text>
+            <text x="952" y="203" class="t12">存储 → 外壳：</text>
+            <text x="952" y="219" class="t12">onAppend；</text>
+            <text x="952" y="235" class="t12">渲染器画出新版面</text>
+
+            <path d="M218 79 H225 V217 H232" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M360 217 H367 V355 H374" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M502 355 H516" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M644 355 H651 V493 H658" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M786 493 H793 V631 H800" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M928 631 H935 V217 H942" class="arrow" marker-end="url(#ar-gray)"></path>
+          </svg></div>
+      <p class="section-note">前台一次只跑一个 run；点决定这类动作走本地或 effect，不花一次模型往返。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s4-title">
+      <div class="section-head"><span class="sec-num">04</span><h2 id="s4-title">话题怎么产生</h2></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 420" role="img" aria-labelledby="fig4-title">
+            <title id="fig4-title">一句话被归入、新建或先归到最近活跃话题，然后写入 TopicStore 与侧栏</title>
+
+            <line x1="60" y1="48" x2="1060" y2="48" class="line" marker-end="url(#ar-gray)"></line>
+            <circle cx="260" cy="48" r="5" class="dot-blue"></circle>
+            <text x="280" y="36" class="strong">你说了一句话（seq 101）</text>
+
+            <path d="M260 53 V70 H210 V86" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M260 53 V70 H560 V86" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M260 53 V70 H910 V86" class="arrow" marker-end="url(#ar-gray)"></path>
+
+            <rect x="60" y="90" width="300" height="80" rx="10" class="box-orange"></rect>
+            <text x="210" y="120" text-anchor="middle" class="strong">这句话像已有话题？</text>
+            <text x="210" y="148" text-anchor="middle" class="blue">→ 归入</text>
+
+            <rect x="410" y="90" width="300" height="80" rx="10" class="box-orange"></rect>
+            <text x="560" y="120" text-anchor="middle" class="strong">不像？</text>
+            <text x="560" y="148" text-anchor="middle" class="blue">→ 新建</text>
+
+            <rect x="760" y="90" width="300" height="80" rx="10" class="box-orange"></rect>
+            <text x="910" y="120" text-anchor="middle" class="strong">拿不准？</text>
+            <text x="910" y="148" text-anchor="middle" class="blue">→ 先归到最近活跃话题</text>
+
+            <path d="M210 170 V195 M560 170 V195 M910 170 V195 M210 195 H910" class="line"></path>
+            <path d="M210 195 V225" class="arrow" marker-end="url(#ar-gray)"></path>
+
+            <rect x="60" y="225" width="460" height="70" rx="10" class="box-green"></rect>
+            <text x="76" y="250" class="green strong">写一条 topicAssign</text>
+            <text x="76" y="272" class="mono">(from:101,to:104,topicID:tp_上海)</text>
+
+            <path d="M520 260 H552" class="arrow" marker-end="url(#ar-gray)"></path>
+
+            <rect x="560" y="225" width="200" height="70" rx="10" class="box-gray"></rect>
+            <text x="660" y="250" text-anchor="middle" class="strong">TopicStore 的</text>
+            <text x="660" y="272" text-anchor="middle" class="t12">ranges 增加一段</text>
+
+            <path d="M760 260 H792" class="arrow" marker-end="url(#ar-gray)"></path>
+
+            <rect x="800" y="225" width="260" height="70" rx="10" class="box-green"></rect>
+            <text x="930" y="265" text-anchor="middle" class="strong">侧栏出现「上海出差」</text>
+
+            <rect x="60" y="335" width="1000" height="64" rx="10" class="box-gray"></rect>
+            <text x="76" y="373" class="orange strong">用户纠正</text>
+            <text x="148" y="373" class="t12">改名 / 合并 / 拆开 → 只改 ranges 与 title，流不动，历史不搬家。</text>
+          </svg></div>
+      <p class="section-note">话题是助理的提案，不是用户先建的项目。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s5-title">
+      <div class="section-head"><span class="sec-num">05</span><h2 id="s5-title">简报怎么产生</h2></div>
+      <div class="figure figure--html">        <div class="pipeline">
+          <div class="pipe-card pipe-trigger">
+            <div class="pipe-title">触发</div>
+            <ul class="pipe-list">
+              <li>打开 App</li>
+              <li>一轮结束</li>
+              <li>定时</li>
+              <li>后台发现</li>
+            </ul>
+          </div>
+          <span class="pipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 14"><path d="M1 7h20M16 2l5 5-5 5"></path></svg></span>
+          <div class="pipe-card pipe-read">
+            <div class="pipe-title">读状态</div>
+            <ul class="pipe-list">
+              <li>活跃话题</li>
+              <li>待决定</li>
+              <li>在跑的任务</li>
+              <li>新产出</li>
+              <li>观察</li>
+            </ul>
+            <p class="pipe-warn">不读整段对话</p>
+          </div>
+          <span class="pipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 14"><path d="M1 7h20M16 2l5 5-5 5"></path></svg></span>
+          <div class="pipe-card pipe-model">
+            <div class="pipe-title">模型按版面词表组织</div>
+            <ul class="pipe-list">
+              <li>一屏一个主决定</li>
+              <li>先结论</li>
+              <li>最多 16 块</li>
+            </ul>
+          </div>
+          <span class="pipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 14"><path d="M1 7h20M16 2l5 5-5 5"></path></svg></span>
+          <div class="pipe-card pipe-store">
+            <div class="pipe-title">写回版面</div>
+            <div class="pipe-code"><span>SurfaceStore.apply</span><span>→ append(surfacePatch)</span><span>→ 渲染器</span></div>
+          </div>
+        </div></div>
+      <p class="section-note">简报是每次重新算的；同一份状态重复生成，核心块应该稳定。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s6-title">
+      <div class="section-head"><span class="sec-num">06</span><h2 id="s6-title">冷启动状态</h2></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 280" role="img" aria-labelledby="fig6-title">
+            <title id="fig6-title">冷启动的三个状态：needsProvider、firstTalk、active</title>
+
+            <rect x="110" y="50" width="220" height="150" rx="14" class="box-gray"></rect>
+            <text x="220" y="82" text-anchor="middle" class="strong">needsProvider</text>
+            <text x="220" y="112" text-anchor="middle" class="t12">只有「连接模型」</text>
+
+            <rect x="450" y="50" width="220" height="150" rx="14" class="box-blue"></rect>
+            <text x="560" y="82" text-anchor="middle" class="strong">firstTalk</text>
+            <text x="560" y="110" text-anchor="middle" class="t12">0 个话题；</text>
+            <text x="560" y="126" text-anchor="middle" class="t12">Wei 问一句 +</text>
+            <text x="560" y="142" text-anchor="middle" class="t12">三个起步建议；</text>
+            <text x="560" y="158" text-anchor="middle" class="t12">不画简报</text>
+
+            <rect x="790" y="50" width="220" height="150" rx="14" class="box-green"></rect>
+            <text x="900" y="82" text-anchor="middle" class="strong">active</text>
+            <text x="900" y="110" text-anchor="middle" class="t12">≥1 个话题；</text>
+            <text x="900" y="126" text-anchor="middle" class="t12">简报开始出现</text>
+
+            <path d="M330 125 H446" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="390" y="94" text-anchor="middle" class="muted t12">hasProvider</text>
+            <text x="390" y="110" text-anchor="middle" class="muted t12">（或离线示例）</text>
+
+            <path d="M670 125 H786" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="730" y="94" text-anchor="middle" class="muted t12">第一条消息</text>
+            <text x="730" y="110" text-anchor="middle" class="muted t12">产生第一个话题</text>
+          </svg></div>
+      <p class="section-note">简报不是默认页，是挣来的。</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <a href="implementation.md">完整实现方案 → implementation.md</a>
+    <span class="footer-sep" aria-hidden="true">·</span>
+    <a href="assistant-harness.md">设计文档 → assistant-harness.md</a>
+    <span class="footer-sep" aria-hidden="true">·</span>
+    <a href="first-run.html">首次打开模拟 → first-run.html</a>
+  </footer>
+</div>
+
+<svg class="svg-defs" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--arrow)"/></marker>
+    <marker id="ar-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--blue)"/></marker>
+    <marker id="ar-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--green)"/></marker>
+    <marker id="ar-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--orange)"/></marker>
+  </defs>
+</svg>
+
+<script>
+(function () {
+  'use strict';
+  var btn = document.getElementById('schemeBtn');
+  var state = { mode: 'auto' };
+  var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  function icon(name) {
+    if (name === 'sun') {
+      return '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.9"></circle><path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"></path></svg>';
+    }
+    if (name === 'moon') {
+      return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.9 9.8A5.3 5.3 0 0 1 6.2 3.1a5.3 5.3 0 1 0 6.7 6.7z"></path></svg>';
+    }
+    return '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.1"></circle><path d="M8 2.9a5.1 5.1 0 0 1 0 10.2z" fill="currentColor" stroke="none"></path></svg>';
+  }
+  function apply() {
+    var dark = state.mode === 'dark' || (state.mode === 'auto' && darkQuery.matches);
+    document.documentElement.setAttribute('data-scheme', dark ? 'dark' : 'light');
+    var name = state.mode === 'auto' ? 'auto' : (state.mode === 'light' ? 'sun' : 'moon');
+    var text = state.mode === 'auto' ? '跟随系统' : (state.mode === 'light' ? '浅色' : '深色');
+    btn.innerHTML = icon(name);
+    btn.setAttribute('aria-label', '切换外观，当前' + text);
+    btn.setAttribute('title', '外观：' + text);
+  }
+  btn.addEventListener('click', function () {
+    state.mode = state.mode === 'auto' ? 'light' : (state.mode === 'light' ? 'dark' : 'auto');
+    apply();
+  });
+  function onDarkChange() { if (state.mode === 'auto') apply(); }
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', onDarkChange);
+  else if (darkQuery.addListener) darkQuery.addListener(onDarkChange);
+  apply();
+})();
+</script>
+</body>
+</html>

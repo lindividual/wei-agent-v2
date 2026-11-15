@@ -145,7 +145,7 @@ final class RegressionTests: XCTestCase {
 
   func testTurnsExhaustedIsNotReportedAsFinished() throws {
     let (loop, _) = try makeLoop(replies: alwaysRequesting(3))
-    let report = try loop.run(goal: "永远还有下一步", maxTurns: 2)
+    let report = try loop.run(goal: "永远还有下一步", limits: .init(maxTurns: 2))
 
     XCTAssertFalse(report.finished, "跑满上限不等于完成")
     XCTAssertTrue(report.turnsExhausted, "必须能与正常收尾区分")
@@ -155,7 +155,7 @@ final class RegressionTests: XCTestCase {
 
   func testModelFinishingIsReportedAsFinishedNotExhausted() throws {
     let (loop, _) = try makeLoop(replies: [ModelReply(text: "做完了", requests: [])])
-    let report = try loop.run(goal: "说句话就行", maxTurns: 5)
+    let report = try loop.run(goal: "说句话就行", limits: .init(maxTurns: 5))
 
     XCTAssertTrue(report.finished)
     XCTAssertFalse(report.turnsExhausted)
@@ -165,7 +165,7 @@ final class RegressionTests: XCTestCase {
   func testCancellationIsNeitherFinishedNorExhausted() throws {
     let (loop, _) = try makeLoop(replies: alwaysRequesting(3))
     loop.cancel()
-    let report = try loop.run(goal: "会被取消", maxTurns: 5)
+    let report = try loop.run(goal: "会被取消", limits: .init(maxTurns: 5))
 
     XCTAssertFalse(report.finished)
     XCTAssertFalse(report.turnsExhausted)
@@ -195,7 +195,7 @@ final class RegressionTests: XCTestCase {
     let provider = ScriptedProvider([ModelReply(text: "hi", requests: [])])
     let loop = TurnLoop(provider: provider, toolkit: toolkit, log: log)
 
-    let report = try loop.run(goal: "做点什么", maxTurns: 3)
+    let report = try loop.run(goal: "做点什么", limits: .init(maxTurns: 3))
     XCTAssertFalse(report.finished)
     XCTAssertFalse(report.turnsExhausted)
     XCTAssertTrue(provider.promptsSeen.isEmpty, "超预算时不得调用 provider")

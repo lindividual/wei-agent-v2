@@ -1,0 +1,843 @@
+<!doctype html>
+<!--
+  这是冷启动模拟，不是产品界面。
+  产品界面是 SwiftUI：字号回系统 Text Style，颜色回系统语义色，窗口与深浅色跟随系统。
+  本文件用浏览器与 px 模拟七步首次打开：启动、第一句话、第一个话题、第一份产出、第一次权限、第一份简报、第二天。
+  单文件、离线、无外部依赖：没有 CDN、没有图片、没有字体文件，标志与图标全部是内联 SVG。
+-->
+<html lang="zh-CN" data-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wei · 首次打开模拟</title>
+<link rel="icon" href="data:,">
+<script>
+(function () {
+  try {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-scheme', dark ? 'dark' : 'light');
+  } catch (e) {}
+})();
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  :root {
+    color-scheme: light;
+    --canvas: #D8D8D8;
+    --window: #ECECEC;
+    --sidebar: rgba(255, 255, 255, .55);
+    --panel: #F7F7F8;
+    --card: #FFFFFF;
+    --label: #1D1D1F;
+    --secondaryLabel: #54545A;
+    --separator: rgba(0, 0, 0, .105);
+    --hairline: rgba(0, 0, 0, .065);
+    --blue: #0A64D2;
+    --link: #0A55B5;
+    --green: #15703A;
+    --orange: #8F4A00;
+    --red: #B3261E;
+    --blueLine: rgba(10, 100, 210, .34);
+    --greenLine: rgba(21, 112, 58, .28);
+    --orangeLine: rgba(143, 74, 0, .30);
+    --tintBlue: #EAF2FE;
+    --tintGreen: #EAF7EE;
+    --tintOrange: #FDF1E2;
+    --field: #FFFFFF;
+    --fill: rgba(0, 0, 0, .075);
+    --hover: rgba(0, 0, 0, .045);
+    --sidebarActive: rgba(0, 0, 0, .075);
+    --accentFill: #0A64D2;
+    --accentHover: #0A58BA;
+    --onAccent: #FFFFFF;
+    --composer: rgba(255, 255, 255, .74);
+    --shadowWindow: 0 18px 50px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .08);
+    --shadowCard: 0 1px 2px rgba(0, 0, 0, .06);
+    --focus: #0A64D2;
+  }
+  :root[data-scheme="dark"] {
+    color-scheme: dark;
+    --canvas: #111112;
+    --window: #1E1E1E;
+    --sidebar: rgba(255, 255, 255, .035);
+    --panel: #202022;
+    --card: #262626;
+    --label: #F5F5F7;
+    --secondaryLabel: #A9A9B0;
+    --separator: rgba(255, 255, 255, .12);
+    --hairline: rgba(255, 255, 255, .075);
+    --blue: #6FAEFF;
+    --link: #6FAEFF;
+    --green: #67D48D;
+    --orange: #F2A94B;
+    --red: #FF7A7A;
+    --blueLine: rgba(111, 174, 255, .40);
+    --greenLine: rgba(103, 212, 141, .34);
+    --orangeLine: rgba(242, 169, 75, .36);
+    --tintBlue: rgba(76, 154, 255, .14);
+    --tintGreen: rgba(103, 212, 141, .13);
+    --tintOrange: rgba(242, 169, 75, .13);
+    --field: #2E2E30;
+    --fill: rgba(255, 255, 255, .09);
+    --hover: rgba(255, 255, 255, .06);
+    --sidebarActive: rgba(255, 255, 255, .10);
+    --accentFill: #0A64D2;
+    --accentHover: #1672E6;
+    --onAccent: #FFFFFF;
+    --composer: rgba(38, 38, 40, .78);
+    --shadowWindow: 0 24px 70px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .5);
+    --shadowCard: 0 1px 2px rgba(0, 0, 0, .35);
+    --focus: #8AB9FF;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--label);
+    background: var(--canvas);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+  a { color: var(--link); text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .icon { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .page { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+  .page-head {
+    flex: 0 0 52px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--separator);
+    background: var(--canvas);
+  }
+  .page-head-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .page-mark { width: 20px; height: 20px; flex: 0 0 auto; }
+  .page-title { font-size: 13px; font-weight: 600; color: var(--label); white-space: nowrap; }
+  .page-head-right { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
+  .skip-link { font-size: 13px; color: var(--link); white-space: nowrap; }
+  .skip-link:hover { text-decoration: underline; }
+  .theme-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid var(--separator); background: var(--field); color: var(--label); }
+  .theme-btn:hover { background: var(--hover); }
+  .theme-btn .icon { width: 15px; height: 15px; }
+
+  .scene {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 32px;
+    justify-content: center;
+    padding: 20px 32px 28px;
+  }
+  .stage { min-width: 0; min-height: 0; }
+  .app-window {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 900px;
+    height: 100%;
+    min-height: 0;
+    margin: 0 auto;
+    overflow: hidden;
+    border: 1px solid var(--separator);
+    border-radius: 12px;
+    background: var(--window);
+    box-shadow: var(--shadowWindow);
+  }
+  .app-titlebar {
+    flex: 0 0 40px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--separator);
+    background: var(--window);
+  }
+  .traffic { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .tl { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .18); }
+  .tl-close { background: #FF5F57; }
+  .tl-min { background: #FEBC2E; }
+  .tl-max { background: #28C840; }
+  .app-window-title { font-size: 13px; font-weight: 600; color: var(--label); }
+  .app-body { flex: 1 1 auto; min-height: 0; display: flex; background: var(--window); }
+
+  .solo-stage { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; }
+  .start-wrap { width: min(360px, 100%); }
+  .app-card { background: var(--card); border: 1px solid var(--separator); border-radius: 12px; box-shadow: var(--shadowCard); }
+  .start-card { padding: 24px; }
+  .start-card h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; }
+  .start-card p { margin: 7px 0 0; font-size: 13px; line-height: 1.55; }
+  .api-input {
+    width: 100%;
+    height: 34px;
+    margin-top: 14px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--separator);
+    background: var(--field);
+    font: inherit;
+    font-size: 13px;
+    color: var(--label);
+  }
+  .api-input::placeholder { color: var(--secondaryLabel); }
+  .api-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .solo-note { margin: 0; font-size: 11px; color: var(--secondaryLabel); text-align: center; }
+  .start-wrap .solo-note { margin-top: 12px; }
+  .start-btn { width: 100%; margin-top: 12px; }
+
+  .app-sidebar {
+    width: 188px;
+    flex: 0 0 188px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px 10px;
+    border-right: 1px solid var(--separator);
+    background: var(--sidebar);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+  .app-brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; }
+  .brand-mark { width: 22px; height: 22px; flex: 0 0 auto; }
+  .app-brand-name { font-size: 13px; font-weight: 600; }
+  .app-nav { display: flex; flex-direction: column; gap: 1px; }
+  .app-nav-item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 13px; color: var(--label); }
+  .app-nav-item .icon { width: 16px; height: 16px; color: var(--secondaryLabel); }
+  .app-nav-item.active { background: var(--sidebarActive); font-weight: 600; }
+  .app-nav-item.active .icon { color: var(--label); }
+  .nav-badge { margin-left: auto; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--fill); color: var(--secondaryLabel); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+  .app-nav-item.active .nav-badge { background: var(--card); color: var(--label); }
+  .app-topic-group { margin-top: 14px; }
+  .app-group-label { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--secondaryLabel); letter-spacing: .02em; }
+  .app-topic-empty { padding: 2px 8px; font-size: 11px; line-height: 1.5; color: var(--secondaryLabel); }
+  .topic-item { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 30px; border-radius: 6px; font-size: 13px; color: var(--label); transition: background-color .6s ease; }
+  .topic-item.is-new { background: var(--tintBlue); }
+  .topic-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex: 0 0 auto; }
+
+  .app-main { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .app-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 22px 22px 82px; }
+  .app-composer-wrap { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; padding: 0 18px; pointer-events: none; }
+  .app-composer { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 11px 0 13px; border-radius: 10px; border: 1px solid var(--separator); background: var(--composer); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: 0 6px 18px rgba(0, 0, 0, .10); }
+  .composer-text { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--secondaryLabel); }
+  .composer-send { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accentFill); color: var(--onAccent); flex: 0 0 auto; }
+  .composer-send .icon { width: 13px; height: 13px; }
+
+  .thread { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .msg-row { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+  .msg-row.user { align-items: flex-end; }
+  .msg-author { font-size: 11px; font-weight: 600; color: var(--secondaryLabel); }
+  .msg-text { max-width: 92%; font-size: 13px; line-height: 1.6; overflow-wrap: break-word; }
+  .msg-bubble { max-width: 88%; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--separator); background: var(--card); font-size: 13px; line-height: 1.55; overflow-wrap: break-word; }
+  .msg-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rename-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 94%; }
+  .rename-row .msg-text { max-width: none; }
+  .link-btn { height: 24px; padding: 0 6px; border-radius: 5px; font-size: 11px; color: var(--blue); }
+  .link-btn:hover { background: var(--tintBlue); }
+  .rename-edit { display: flex; align-items: center; gap: 7px; max-width: 100%; margin-top: 2px; }
+  .rename-edit input { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--separator); background: var(--field); font: inherit; font-size: 13px; color: var(--label); }
+  .rename-edit input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--separator); background: var(--field); font-size: 12px; color: var(--label); white-space: nowrap; }
+  .btn:hover { background: var(--hover); }
+  .btn-primary { border-color: var(--accentFill); background: var(--accentFill); color: var(--onAccent); }
+  .btn-primary:hover { background: var(--accentHover); }
+  .btn-small { height: 28px; padding: 0 10px; font-size: 12px; }
+  .starter-chips { display: flex; flex-wrap: wrap; gap: 8px; max-width: 94%; margin-top: 2px; }
+  .starter-chip { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--separator); background: var(--card); font-size: 12px; color: var(--label); }
+  .starter-chip:hover { background: var(--tintBlue); border-color: var(--blueLine); }
+  .status-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--separator); background: var(--card); font-size: 11px; font-weight: 500; color: var(--secondaryLabel); white-space: nowrap; flex: 0 0 auto; }
+  .status-pill.pending { border-color: var(--orangeLine); background: var(--tintOrange); color: var(--orange); }
+  .status-pill.draft { background: var(--card); color: var(--secondaryLabel); }
+  .output-card { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid var(--separator); background: var(--card); box-shadow: var(--shadowCard); }
+  .output-card + .output-card { margin-top: 10px; }
+  .output-icon { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: var(--fill); color: var(--secondaryLabel); }
+  .output-icon .icon { width: 15px; height: 15px; }
+  .output-main { flex: 1 1 auto; min-width: 0; }
+  .output-title { font-size: 13px; font-weight: 600; }
+  .output-meta { margin-top: 2px; font-size: 11px; color: var(--secondaryLabel); }
+  .app-note { margin: 12px 0 0; font-size: 11px; line-height: 1.5; color: var(--secondaryLabel); }
+  .empty-note { margin: 16px 0 0; font-size: 13px; color: var(--secondaryLabel); }
+  .app-page { max-width: 100%; }
+  .app-date { margin: 0 0 6px; font-size: 11px; color: var(--secondaryLabel); }
+  .app-h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -.012em; }
+  .app-h1:focus, .app-h1:focus-visible { outline: none; }
+  .app-lede { margin: 8px 0 0; font-size: 17px; line-height: 1.5; }
+  .app-page-list { margin-top: 16px; }
+  .app-open-chat { margin-top: 16px; }
+  .app-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .app-page-head .app-h1 { font-size: 22px; }
+  .permission-card { margin-top: 2px; padding: 16px; border-radius: 12px; border: 1px solid var(--separator); background: var(--card); box-shadow: var(--shadowCard); }
+  .permission-title { margin: 0; font-size: 13px; font-weight: 600; }
+  .permission-body { margin: 6px 0 0; font-size: 13px; line-height: 1.55; }
+  .permission-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .permission-actions .btn { height: 28px; padding: 0 12px; }
+  .permission-allowed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--greenLine); background: var(--tintGreen); }
+  .permission-allowed .icon { width: 15px; height: 15px; color: var(--green); }
+  .allowed-text { font-size: 13px; font-weight: 500; color: var(--green); }
+  .folder-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--separator); background: var(--card); font-size: 11px; color: var(--label); }
+  .folder-chip .icon { width: 12px; height: 12px; color: var(--secondaryLabel); }
+  .permission-declined { padding: 12px 14px; border-radius: 10px; border: 1px dashed var(--separator); font-size: 13px; color: var(--secondaryLabel); }
+
+  .narration { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--separator); border-radius: 12px; background: var(--panel); box-shadow: var(--shadowCard); }
+  .narration-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 20px 16px; }
+  .step-meta { font-size: 11px; color: var(--secondaryLabel); letter-spacing: .02em; }
+  .narration h2 { margin: 8px 0 0; font-size: 17px; font-weight: 600; line-height: 1.35; letter-spacing: -.005em; }
+  .narration h2:focus { outline: none; }
+  .narr-block { margin-top: 18px; }
+  .narr-block h3, .narr-notdone h3 { margin: 0; font-size: 11px; font-weight: 600; color: var(--secondaryLabel); }
+  .narr-block p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; }
+  .narr-points { margin: 7px 0 0; padding: 0 0 0 16px; }
+  .narr-points li { margin-top: 3px; padding-left: 2px; font-size: 13px; line-height: 1.55; }
+  .narr-notdone { margin-top: 18px; padding: 12px; border-radius: 10px; border: 1px solid var(--orangeLine); background: var(--tintOrange); }
+  .narr-notdone h3 { color: var(--orange); }
+  .narr-notdone p { margin: 5px 0 0; font-size: 13px; line-height: 1.55; }
+  .narration-foot { flex: 0 0 auto; padding: 12px 18px 14px; border-top: 1px solid var(--separator); }
+  .step-dots { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  .step-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fill); }
+  .step-dot.active { width: 16px; border-radius: 3px; background: var(--label); }
+  .foot-actions { display: flex; align-items: center; gap: 8px; }
+  .foot-next { margin-left: auto; }
+  .foot-primary { display: flex; width: 100%; margin-top: 8px; height: 32px; }
+  .foot-actions .btn { height: 30px; }
+
+  .app-scroll, .narration-scroll { scrollbar-width: thin; }
+  .app-scroll::-webkit-scrollbar, .narration-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+  .app-scroll::-webkit-scrollbar-thumb, .narration-scroll::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 5px; background: var(--fill); background-clip: content-box; }
+
+  @media (max-width: 1100px) {
+    .scene { padding: 16px 20px 20px; gap: 24px; grid-template-columns: minmax(0, 1fr) 320px; }
+    .page-head { padding: 0 20px; }
+    .app-sidebar { width: 176px; flex-basis: 176px; }
+    .app-scroll { padding: 18px 18px 78px; }
+    .narration-scroll { padding: 18px; }
+    .narration-foot { padding: 11px 16px 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: .01ms !important;
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div class="page-head-left">
+      <svg class="page-mark" viewBox="0 0 22 22" aria-hidden="true">
+        <rect x=".5" y=".5" width="21" height="21" rx="6.5" fill="#30714A"></rect>
+        <path d="M5.6 7.2l2.8 7.6 2.6-5.2 2.6 5.2 2.8-7.6" fill="none" stroke="#9BF0BD" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+      </svg>
+      <span class="page-title">首次打开 · 模拟</span>
+    </div>
+    <div class="page-head-right">
+      <button type="button" class="theme-btn" id="schemeBtn" aria-label="切换外观，当前跟随系统" title="外观：跟随系统">
+        <svg class="icon" aria-hidden="true"><use href="#i-auto"></use></svg>
+      </button>
+      <a class="skip-link" href="assistant-surface.html">跳过到完整演示 →</a>
+    </div>
+  </header>
+
+  <main class="scene">
+    <section class="stage" aria-label="App 窗口模拟">
+      <div class="app-window" id="appWindow">
+        <div class="app-titlebar" id="appTitlebar"></div>
+        <div class="app-body" id="appBody"></div>
+      </div>
+    </section>
+
+    <aside class="narration" aria-label="旁白">
+      <div class="narration-scroll" id="narrationBody"></div>
+      <footer class="narration-foot" id="narrationFoot"></footer>
+    </aside>
+  </main>
+</div>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-brief" viewBox="0 0 16 16"><path d="M2.75 4.5h10.5M2.75 8h7M2.75 11.5h9.5"></path></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.9 3.4h10.2v6.1H7.9L5 12.1V9.5H2.9z"></path><path d="M5.4 5.8h5.2"></path></symbol>
+  <symbol id="i-tray" viewBox="0 0 16 16"><path d="M2.4 9.2h3l1 1.6h3.2l1-1.6h3"></path><path d="M2.4 9.2l1.5-5.2h8.2l1.5 5.2v3.1H2.4z"></path></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M4.25 2.75h7.5v10.5L8 10.1l-3.75 3.15z"></path></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 5.25h11M2.5 10.75h11"></path><circle cx="6" cy="5.25" r="1.6"></circle><circle cx="10.25" cy="10.75" r="1.6"></circle></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.6h5.1L12 5.5v7.9H4z"></path><path d="M9.1 2.6v2.9H12M6 8h4M6 10.5h4"></path></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.4 4.2h4l1.2 1.6h6v8H2.4z"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.2 8.4l3 3 6.6-6.8"></path></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13.2V3.2M4.2 7L8 3.2 11.8 7"></path></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.9"></circle><path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"></path></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.9 9.8A5.3 5.3 0 0 1 6.2 3.1a5.3 5.3 0 1 0 6.7 6.7z"></path></symbol>
+  <symbol id="i-auto" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.1"></circle><path d="M8 2.9a5.1 5.1 0 0 1 0 10.2z" fill="currentColor" stroke="none"></path></symbol>
+</svg>
+
+<script>
+  'use strict';
+  var STEPS = [
+    {
+      title: '启动',
+      what: '应用打开，只有一个动作。',
+      points: ['启动时只解决「能不能开始」', '不索要通知、相册、日历、文件夹。'],
+      notdone: '没有文件夹选择，因为还不知道你要做什么。'
+    },
+    {
+      title: '第一屏是一次对话',
+      what: '还没东西可汇报，所以不画简报。',
+      points: ['三个起步建议都不需要文件夹就能做完', '目标 10 分钟内做出第一份东西。'],
+      notdone: '不摆「今日 0 件」的空壳简报。'
+    },
+    {
+      title: '话题是助理的提案',
+      what: '这段话被归成一个话题，侧栏第一次有了「上海出差」。',
+      points: ['话题不是用户先建的', '分错了改名、合并、拆开就行，历史不用搬家。'],
+      notdone: '没有要求用户先建项目、选文件夹。'
+    },
+    {
+      title: '产出是文件，不是消息',
+      what: '第一份可以拿走的东西进了产出库。',
+      points: ['产出有类型、状态、出处（来自哪个话题、哪句话）', '能预览、能导出、能在 Finder 里看到。'],
+      notdone: '没有把聊天记录里的每一段都自动收进产出。'
+    },
+    {
+      title: '碰到文件才问',
+      what: '直到真的要读文件，才出现第一次权限请求。',
+      points: ['先说用户得到什么，再说要授权', '范围是「只读这个文件夹」，不是整台机器。'],
+      notdone: '没有在启动时一次性要完所有权限。'
+    },
+    {
+      title: '简报是挣来的',
+      what: '有第一份待确认的产出之后，简报才出现，而且只有一件事。',
+      points: ['空状态不是空壳', '下面那句「还没有别的事」不是让你等，是告诉你现在只有这一件。'],
+      notdone: '没有为了填满而写「今日 3 件事」。'
+    },
+    {
+      title: '第二天打开',
+      what: '没有新建会话，还是同一条对话；只是话题多了一个，简报里多了昨天留下的决定。',
+      points: ['第二天看到的是「昨天没做完的决定」', '不是一片新的空白。'],
+      notdone: '没有让用户先选「继续哪个会话」。'
+    }
+  ];
+  var state = {
+    step: 1,
+    schemeMode: 'auto',
+    topicName: '上海出差',
+    editingTopic: false,
+    permission: 'idle',
+    highlightTopic: false,
+    appView: 'brief'
+  };
+  var reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  var highlightTimer = null;
+  var autoAdvanceTimer = null;
+  var fadeSeq = 0;
+
+  var appWindow = document.getElementById('appWindow');
+  var appTitlebar = document.getElementById('appTitlebar');
+  var appBody = document.getElementById('appBody');
+  var narration = document.querySelector('.narration');
+  var narrationBody = document.getElementById('narrationBody');
+  var narrationFoot = document.getElementById('narrationFoot');
+  var schemeBtn = document.getElementById('schemeBtn');
+
+  function esc(value) {
+    return String(value).replace(/[&<>"]/g, function (c) {
+      if (c === '&') return '&amp;';
+      if (c === '<') return '&lt;';
+      if (c === '>') return '&gt;';
+      return '&quot;';
+    });
+  }
+  function icon(name, cls) {
+    return '<svg class="icon' + (cls ? ' ' + cls : '') + '" aria-hidden="true" focusable="false"><use href="#i-' + name + '"></use></svg>';
+  }
+  function brandMark() {
+    return '<svg class="brand-mark" viewBox="0 0 22 22" aria-hidden="true">' +
+      '<rect x=".5" y=".5" width="21" height="21" rx="6.5" fill="#30714A"></rect>' +
+      '<path d="M5.6 7.2l2.8 7.6 2.6-5.2 2.6 5.2 2.8-7.6" fill="none" stroke="#9BF0BD" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>' +
+      '</svg>';
+  }
+  function trafficLights() {
+    return '<div class="traffic" aria-hidden="true"><span class="tl tl-close"></span><span class="tl tl-min"></span><span class="tl tl-max"></span></div>';
+  }
+  function clearTimers() {
+    if (highlightTimer) { clearTimeout(highlightTimer); highlightTimer = null; }
+    if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
+  }
+  function focusSelector(selector) {
+    var el = document.querySelector(selector);
+    if (!el) return;
+    if (el.tagName === 'H1' || el.tagName === 'H2') el.setAttribute('tabindex', '-1');
+    try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
+  }
+
+  function renderTitlebar() {
+    appTitlebar.innerHTML = trafficLights() + (state.step > 1 ? '<div class="app-window-title">Wei</div>' : '');
+  }
+  function navItem(key, label, active, badge) {
+    var iconName = { brief: 'brief', conversation: 'chat', outputs: 'tray', memory: 'bookmark', settings: 'sliders' }[key];
+    return '<div class="app-nav-item' + (active ? ' active' : '') + '">' +
+      icon(iconName) + '<span>' + label + '</span>' +
+      (badge ? '<span class="nav-badge">' + badge + '</span>' : '') + '</div>';
+  }
+  function sidebarHtml(active, badge, topics) {
+    var nav = navItem('brief', '简报', active === 'brief', 0) +
+      navItem('conversation', '对话', active === 'conversation', 0) +
+      navItem('outputs', '产出', false, badge) +
+      navItem('memory', '记忆', false, 0) +
+      navItem('settings', '设置', false, 0);
+    var topicsHtml = '<div class="app-topic-group"><div class="app-group-label">话题</div>';
+    if (!topics.length) {
+      topicsHtml += '<div class="app-topic-empty">还没有话题</div>';
+    } else {
+      topicsHtml += topics.map(function (topic, index) {
+        return '<div class="topic-item' + (state.highlightTopic && index === 0 ? ' is-new' : '') + '"' +
+          (index === 0 ? ' id="newTopic"' : '') + '>' +
+          '<span class="topic-dot" aria-hidden="true"></span>' + esc(topic) + '</div>';
+      }).join('');
+    }
+    topicsHtml += '</div>';
+    return '<div class="app-brand">' + brandMark() + '<span class="app-brand-name">Wei</span></div>' +
+      '<div class="app-nav">' + nav + '</div>' + topicsHtml;
+  }
+  function composerHtml() {
+    return '<div class="app-composer-wrap" aria-hidden="true"><div class="app-composer">' +
+      '<span class="composer-text">说一句…</span><span class="composer-send">' + icon('send') + '</span></div></div>';
+  }
+  function shell(mainHtml, active, badge, topics) {
+    return '<div class="app-sidebar">' + sidebarHtml(active, badge, topics) + '</div>' +
+      '<div class="app-main"><div class="app-scroll" id="appScroll">' + mainHtml + '</div>' + composerHtml() + '</div>';
+  }
+  function weiMessage(text) {
+    return '<div class="msg-row wei"><div class="msg-author">Wei</div><div class="msg-text">' + esc(text) + '</div></div>';
+  }
+  function userMessage(text) {
+    return '<div class="msg-row user"><div class="msg-author">你</div><div class="msg-bubble">' + esc(text) + '</div></div>';
+  }
+  function outputCard(title, type, status, statusClass) {
+    return '<div class="output-card"><span class="output-icon">' + icon('file') + '</span>' +
+      '<div class="output-main"><div class="output-title">' + esc(title) + '</div><div class="output-meta">' + esc(type) + '</div></div>' +
+      '<span class="status-pill ' + (statusClass || 'pending') + '">' + esc(status) + '</span></div>';
+  }
+  function permissionCard() {
+    if (state.permission === 'allowed') {
+      return '<div class="permission-allowed" id="permissionState" tabindex="-1">' + icon('check') +
+        '<span class="allowed-text">已允许 · 旅行确认（只读）</span><span class="folder-chip">' +
+        icon('folder') + '旅行确认</span></div>';
+    }
+    if (state.permission === 'declined') {
+      return '<div class="permission-declined" id="permissionState" tabindex="-1">还没允许 · 需要时再问</div>';
+    }
+    return '<div class="permission-card"><h3 class="permission-title">访问文件夹</h3>' +
+      '<p class="permission-body">只读你选中的这个文件夹；可以随时收回。</p>' +
+      '<div class="permission-actions"><button type="button" class="btn btn-primary" data-action="choose-folder">选择文件夹</button>' +
+      '<button type="button" class="btn" data-action="decline-folder">先不用</button></div></div>';
+  }
+
+  function renderStepOne() {
+    return '<div class="solo-stage"><div class="start-wrap">' +
+      '<div class="app-card start-card"><h2>连接模型</h2><p>为了开始，填入一个 API key。</p>' +
+      '<input class="api-input" id="apiKey" type="text" placeholder="API key" aria-label="API key" autocomplete="off" spellcheck="false">' +
+      '<button type="button" class="btn btn-primary start-btn" data-action="start">开始使用</button></div>' +
+      '<p class="solo-note">还没有任何权限请求。</p></div></div>';
+  }
+  function renderStepTwo() {
+    var chips = ['整理一段文字', '起草一封回信', '看一个文件夹'].map(function (label) {
+      return '<button type="button" class="starter-chip" data-action="starter">' + label + '</button>';
+    }).join('');
+    return shell('<div class="thread">' + weiMessage('先说说，你现在手上是哪件事？') +
+      '<div class="starter-chips">' + chips + '</div></div>', 'conversation', 0, []);
+  }
+  function renderStepThree() {
+    var name = esc(state.topicName);
+    var rename;
+    if (state.editingTopic) {
+      rename = '<div class="rename-edit"><input id="renameInput" value="' + name + '" aria-label="话题名">' +
+        '<button type="button" class="btn btn-small" data-action="rename-save">保存</button>' +
+        '<button type="button" class="btn btn-small" data-action="rename-cancel">取消</button></div>';
+    } else {
+      rename = '<button type="button" class="link-btn" data-action="rename">改名</button>';
+    }
+    var wei = '<div class="msg-row wei"><div class="msg-author">Wei</div>' +
+      '<div class="rename-row"><span class="msg-text">我记成「<strong>' + name + '</strong>」了，可以改名。</span>' + rename + '</div></div>';
+    return shell('<div class="thread">' + userMessage('下周去上海出差三天，周三见客户，周四回。帮我把行程和要带的东西理一下。') + wei + '</div>',
+      'conversation', 0, [state.topicName]);
+  }
+  function renderStepFour() {
+    var main = '<div class="thread">' + weiMessage('行程和待办整理好了。要带的东西放在清单里。') +
+      outputCard('上海出差安排', '清单', '待你确认', 'pending') + '</div>' +
+      '<p class="app-note">已存到产出，随时能打开或导出。</p>';
+    return shell(main, 'conversation', 1, ['上海出差']);
+  }
+  function renderStepFive() {
+    var main = '<div class="thread">' + userMessage('把酒店的确认邮件也放进来。') +
+      weiMessage('为了读那封确认邮件，需要访问它所在的文件夹。') + permissionCard() + '</div>' +
+      '<p class="app-note">不会在启动时问，也不会后台偷偷读。</p>';
+    return shell(main, 'conversation', 1, ['上海出差']);
+  }
+  function renderStepSix() {
+    var main = '<div class="app-page"><h1 class="app-h1">简报</h1>' +
+      '<p class="app-lede">今天 1 件需要你确认。</p>' +
+      '<div class="app-page-list">' + outputCard('上海出差安排', '清单', '待你确认', 'pending') + '</div>' +
+      '<p class="empty-note">还没有别的事。</p></div>';
+    return shell(main, 'brief', 1, ['上海出差']);
+  }
+  function renderStepSevenConversation() {
+    var messages = weiMessage('先说说，你现在手上是哪件事？') +
+      userMessage('下周去上海出差三天，周三见客户，周四回。帮我把行程和要带的东西理一下。') +
+      weiMessage('我记成「上海出差」了，可以改名。') +
+      weiMessage('行程和待办整理好了。要带的东西放在清单里。') +
+      userMessage('把酒店的确认邮件也放进来。') +
+      weiMessage('为了读那封确认邮件，需要访问它所在的文件夹。');
+    return '<div class="app-page"><div class="app-page-head"><h1 class="app-h1">对话</h1>' +
+      '<button type="button" class="link-btn" data-action="back-to-brief">返回简报</button></div>' +
+      '<div class="thread">' + messages + '</div></div>';
+  }
+  function renderStepSevenBrief() {
+    var cards = outputCard('上海出差安排', '清单', '待你确认', 'pending') +
+      outputCard('酒店确认回信', '草稿', '待你确认（草稿）', 'pending');
+    return '<div class="app-page"><p class="app-date">10 月 20 日 · 周二</p><h1 class="app-h1">简报</h1>' +
+      '<p class="app-lede">今天 2 件需要你确认。</p>' +
+      '<div class="app-page-list">' + cards + '</div>' +
+      '<button type="button" class="link-btn app-open-chat" data-action="open-conversation">打开对话</button></div>';
+  }
+  function renderStepSeven() {
+    var active = state.appView === 'conversation' ? 'conversation' : 'brief';
+    var main = active === 'conversation' ? renderStepSevenConversation() : renderStepSevenBrief();
+    return shell(main, active, 2, ['上海出差', '酒店确认']);
+  }
+  function renderApp() {
+    if (state.step === 1) appBody.innerHTML = renderStepOne();
+    else if (state.step === 2) appBody.innerHTML = renderStepTwo();
+    else if (state.step === 3) appBody.innerHTML = renderStepThree();
+    else if (state.step === 4) appBody.innerHTML = renderStepFour();
+    else if (state.step === 5) appBody.innerHTML = renderStepFive();
+    else if (state.step === 6) appBody.innerHTML = renderStepSix();
+    else appBody.innerHTML = renderStepSeven();
+    var scroll = document.getElementById('appScroll');
+    if (scroll) scroll.scrollTop = 0;
+  }
+  function renderNarration() {
+    var step = STEPS[state.step - 1];
+    var points = step.points.map(function (point) {
+      return '<li>' + esc(point) + '</li>';
+    }).join('');
+    narrationBody.innerHTML = '<div class="step-meta">第 ' + state.step + ' 步 / 共 7 步</div>' +
+      '<h2 id="stepTitle" tabindex="-1">' + esc(step.title) + '</h2>' +
+      '<section class="narr-block"><h3>发生了什么</h3><p>' + esc(step.what) + '</p></section>' +
+      '<section class="narr-block"><h3>设计点</h3><ul class="narr-points">' + points + '</ul></section>' +
+      '<section class="narr-notdone"><h3>刻意没做</h3><p>' + esc(step.notdone) + '</p></section>';
+    narrationFoot.innerHTML = renderFoot();
+    narrationBody.parentElement.scrollTop = 0;
+  }
+  function dotsHtml() {
+    var dots = '';
+    for (var i = 1; i <= 7; i += 1) {
+      dots += '<span class="step-dot' + (i === state.step ? ' active' : '') + '"></span>';
+    }
+    return '<div class="step-dots" aria-hidden="true">' + dots + '</div>';
+  }
+  function renderFoot() {
+    var html = dotsHtml();
+    if (state.step === 7) {
+      html += '<div class="foot-actions">' +
+        '<button type="button" class="btn" data-action="prev">上一步</button>' +
+        '<button type="button" class="btn" data-action="replay">重新播放</button></div>' +
+        '<a class="btn btn-primary foot-primary" href="assistant-surface.html">进入完整演示</a>';
+    } else {
+      html += '<div class="foot-actions">' +
+        (state.step > 1 ? '<button type="button" class="btn" data-action="prev">上一步</button>' : '') +
+        '<button type="button" class="btn btn-primary foot-next" data-action="next">下一步</button></div>';
+    }
+    return html;
+  }
+  function renderAppOnly() {
+    renderTitlebar();
+    renderApp();
+  }
+  function focusTitle() {
+    var title = document.getElementById('stepTitle');
+    if (!title) return;
+    try { title.focus({ preventScroll: true }); } catch (err) { title.focus(); }
+  }
+  function scheduleHighlightFade() {
+    highlightTimer = setTimeout(function () {
+      highlightTimer = null;
+      state.highlightTopic = false;
+      var el = document.getElementById('newTopic');
+      if (el) el.classList.remove('is-new');
+    }, 2000);
+  }
+  function fadePanels() {
+    if (reduceQuery.matches) return;
+    fadeSeq += 1;
+    var seq = fadeSeq;
+    appWindow.style.transition = 'none';
+    narration.style.transition = 'none';
+    appWindow.style.opacity = '0.35';
+    narration.style.opacity = '0.35';
+    void appWindow.offsetHeight;
+    requestAnimationFrame(function () {
+      if (seq !== fadeSeq) return;
+      appWindow.style.transition = 'opacity 180ms ease';
+      narration.style.transition = 'opacity 180ms ease';
+      appWindow.style.opacity = '1';
+      narration.style.opacity = '1';
+      setTimeout(function () {
+        if (seq !== fadeSeq) return;
+        appWindow.style.transition = '';
+        narration.style.transition = '';
+        appWindow.style.opacity = '';
+        narration.style.opacity = '';
+      }, 200);
+    });
+  }
+  function setStep(next, options) {
+    options = options || {};
+    clearTimers();
+    state.step = Math.max(1, Math.min(7, next));
+    state.editingTopic = false;
+    if (state.step !== 3) state.topicName = '上海出差';
+    if (state.step !== 7) state.appView = 'brief';
+    state.highlightTopic = state.step === 3;
+    renderTitlebar();
+    renderApp();
+    renderNarration();
+    if (state.step === 3) scheduleHighlightFade();
+    if (options.focus !== false) focusTitle();
+    if (options.fade !== false) fadePanels();
+  }
+  function updateSchemeButton() {
+    var mode = state.schemeMode;
+    var name = mode === 'auto' ? 'auto' : (mode === 'light' ? 'sun' : 'moon');
+    var text = mode === 'auto' ? '跟随系统' : (mode === 'light' ? '浅色' : '深色');
+    schemeBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
+    schemeBtn.setAttribute('aria-label', '切换外观，当前' + text);
+    schemeBtn.setAttribute('title', '外观：' + text);
+  }
+  function applyScheme() {
+    var dark = state.schemeMode === 'dark' || (state.schemeMode === 'auto' && darkQuery.matches);
+    document.documentElement.setAttribute('data-scheme', dark ? 'dark' : 'light');
+    updateSchemeButton();
+  }
+  function cycleScheme() {
+    state.schemeMode = state.schemeMode === 'auto' ? 'light' : (state.schemeMode === 'light' ? 'dark' : 'auto');
+    applyScheme();
+  }
+
+  function saveRename() {
+    var field = document.getElementById('renameInput');
+    if (field) {
+      var value = field.value.trim();
+      if (value) state.topicName = value;
+    }
+    state.editingTopic = false;
+    renderAppOnly();
+    focusSelector('[data-action="rename"]');
+  }
+  function cancelRename() {
+    state.editingTopic = false;
+    renderAppOnly();
+    focusSelector('[data-action="rename"]');
+  }
+  function chooseFolder() {
+    state.permission = 'allowed';
+    renderAppOnly();
+    focusSelector('#permissionState');
+    if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
+    autoAdvanceTimer = setTimeout(function () {
+      autoAdvanceTimer = null;
+      if (state.step === 5) setStep(6);
+    }, 1200);
+  }
+  function declineFolder() {
+    state.permission = 'declined';
+    renderAppOnly();
+    focusSelector('#permissionState');
+  }
+  function replayDemo() {
+    clearTimers();
+    state.step = 1;
+    state.topicName = '上海出差';
+    state.editingTopic = false;
+    state.permission = 'idle';
+    state.highlightTopic = false;
+    state.appView = 'brief';
+    setStep(1, { focus: true, fade: true });
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!el) return;
+    var action = el.getAttribute('data-action');
+    if (action === 'start') setStep(2);
+    else if (action === 'starter') setStep(3);
+    else if (action === 'next') { if (state.step < 7) setStep(state.step + 1); }
+    else if (action === 'prev') { if (state.step > 1) setStep(state.step - 1); }
+    else if (action === 'replay') replayDemo();
+    else if (action === 'rename') {
+      state.editingTopic = true;
+      renderAppOnly();
+      focusSelector('#renameInput');
+    } else if (action === 'rename-save') saveRename();
+    else if (action === 'rename-cancel') cancelRename();
+    else if (action === 'choose-folder') chooseFolder();
+    else if (action === 'decline-folder') declineFolder();
+    else if (action === 'open-conversation') {
+      state.appView = 'conversation';
+      renderAppOnly();
+      focusSelector('.app-h1');
+    } else if (action === 'back-to-brief') {
+      state.appView = 'brief';
+      renderAppOnly();
+      focusSelector('[data-action="open-conversation"]');
+    }
+  });
+
+  appBody.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'apiKey') {
+      e.preventDefault();
+      setStep(2);
+    } else if (e.key === 'Enter' && e.target && e.target.id === 'renameInput') {
+      e.preventDefault();
+      saveRename();
+    } else if (e.key === 'Escape' && e.target && e.target.id === 'renameInput') {
+      e.preventDefault();
+      cancelRename();
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.defaultPrevented) return;
+    var target = e.target;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (state.step < 7) setStep(state.step + 1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (state.step > 1) setStep(state.step - 1);
+    }
+  });
+
+  schemeBtn.addEventListener('click', cycleScheme);
+
+  function onDarkChange() {
+    if (state.schemeMode === 'auto') applyScheme();
+  }
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', onDarkChange);
+  else if (darkQuery.addListener) darkQuery.addListener(onDarkChange);
+
+  applyScheme();
+  setStep(1, { focus: false, fade: false });
+
+</script>
+</body>
+</html>

@@ -8,11 +8,9 @@ import Foundation
 /// 2. 崩溃可能留下半行尾。加载时跳过无法解析的尾行（Control Journal 在 SQLite 里，
 ///    原子性由事务保证，不需要这种兜底）。
 public final class EventLog {
-  public struct Record: Sendable {
-    public let seq: Int
-    public let timestampMillis: Int64
-    public let event: SessionEvent
-  }
+  /// 一条记录。类型本身在内核里（它是纯数据），这里只是给旧名字一个别名 ——
+  /// 「记录长什么样」不属于这一层，「谁把它写进文件」才属于。
+  public typealias Record = SessionRecord
 
   private let fileURL: URL
   private let lockURL: URL
@@ -60,32 +58,123 @@ public final class EventLog {
     return records
   }
 
+  /// 从某个字节位置往后读到的东西，以及下次该从哪接着读。
+  ///
+  /// **位置是字节，不是条数。** 日志是只追加的，于是「已经读到哪了」能变成一次 seek；
+  /// 用「第几条」当游标的话，每次还是得把整个文件读进来再把前半截丢掉 —— 那只是看起来像增量。
+  public struct Tail: Sendable {
+    public let records: [Record]
+    /// 每条记录那一行在文件里的**起始字节**，与 `records` 一一对应。
+    ///
+    /// 分页要的正是它：知道每一行在哪，就能只读「上一页那一段字节」，而不是把前缀重读一遍。
+    public let offsets: [Int64]
+    /// 下次从这里接着读。**只有完整收尾的行才算数**（见 readTail）。
+    public let offset: Int64
+    /// 尾巴上有一行没读成（写了一半，或者上次崩在写入中途）。
+    public let ignoredTail: Bool
+
+    public init(records: [Record], offsets: [Int64], offset: Int64, ignoredTail: Bool) {
+      self.records = records
+      self.offsets = offsets
+      self.offset = offset
+      self.ignoredTail = ignoredTail
+    }
+  }
+
+  /// 从 offset 起把新追加的事件读出来。文件不在、或者没有新东西，就是一个空结果。
+  ///
+  /// 不取写锁：查看历史不该和正在跑的会话抢锁。读到什么由文件一致性保证。
+  /// `length` 给了就只读这么多字节（读一页用），不给就读到文件尾。
+  public static func readTail(directory: URL, sessionID: String, from offset: Int64,
+                              length: Int? = nil) throws -> Tail {
+    try readTail(url: directory.appendingPathComponent("\(sessionID).jsonl"),
+                 from: offset, length: length)
+  }
+
+  private static func readTail(url: URL, from offset: Int64, length: Int? = nil) throws -> Tail {
+    let asked = UInt64(max(0, offset))
+    guard let handle = try? FileHandle(forReadingFrom: url) else {
+      return Tail(records: [], offsets: [], offset: Int64(asked), ignoredTail: false)
+    }
+    defer { try? handle.close() }
+    // 位置落在文件之外，说明这条日志被换过（删了又建、或者被搬到别处）。那就从头读，
+    // 而不是永远读空 —— 后者在屏幕上的样子是「这条会话突然什么都没有了」。
+    let size = (try? handle.seekToEnd()) ?? 0
+    let head = asked > size ? 0 : asked
+    do { try handle.seek(toOffset: head) } catch {
+      return Tail(records: [], offsets: [], offset: Int64(head), ignoredTail: false)
+    }
+    let rest: Data
+    if let length {
+      rest = Self.read(handle, upTo: max(0, length))          // 一页：只要那一段字节
+    } else {
+      rest = (try? handle.readToEnd()) ?? Data()
+    }
+    guard !rest.isEmpty else {
+      return Tail(records: [], offsets: [], offset: Int64(head), ignoredTail: false)
+    }
+    let data = rest
+
+    // 一个 decoder 读整个文件。每行现造一个 JSONDecoder 在长会话上是白花的钱。
+    let decoder = JSONDecoder()
+    // 只有换行收尾的那部分才算完整行。append 先写正文再写换行，
+    // 所以崩在中间留下的正是「有正文、没换行」的那一种 —— 它必须留在原地不消费。
+    let lastNewline = data.lastIndex(of: 0x0A)
+    var records: [Record] = []
+    var offsets: [Int64] = []
+    var consumed = Int64(head)
+    var start = data.startIndex
+    var lineCount = 0
+    while let newline = data[start...].firstIndex(of: 0x0A) {
+      let line = data[start..<newline]
+      let after = data.index(after: newline)
+      if !line.isEmpty {
+        guard let decoded = try? decoder.decode(StoredLine.self, from: Data(line)) else {
+          // 只容忍尾行（崩在写入中途）；中间行损坏是数据事故，必须响亮失败。
+          // 尾行**不消费**，下一次从同一个位置再试一遍。
+          if newline == lastNewline {
+            return Tail(records: records, offsets: offsets, offset: consumed, ignoredTail: true)
+          }
+          throw EventLogError.corrupt(line: lineCount + 1, path: url.path)
+        }
+        records.append(Record(seq: decoded.seq, timestampMillis: decoded.ts, event: decoded.event))
+        offsets.append(consumed)
+        lineCount += 1
+      }
+      consumed += Int64(line.count) + 1     // 这一行，加上那个换行
+      start = after
+    }
+    // 没有换行收尾的那半行留在原地不消费，但**要说出来**：调用方把它当作
+    // 「上次崩在写入中途」的信号。
+    return Tail(records: records, offsets: offsets, offset: consumed,
+                ignoredTail: start != data.endIndex)
+  }
+
+  /// 从当前位置读**正好**这么多字节，或者读到文件尾。
+  ///
+  /// `FileHandle.read(upToCount:)` 允许少给，所以这里转圈补齐：一段少读的日志会变成一行
+  /// 「中间行损坏」，而那是会响亮报错的 —— 读一页本来是最不该报错的一条路。
+  private static func read(_ handle: FileHandle, upTo count: Int) -> Data {
+    var out = Data()
+    while out.count < count {
+      guard let chunk = try? handle.read(upToCount: count - out.count), !chunk.isEmpty else { break }
+      out.append(chunk)
+    }
+    return out
+  }
+
   /// 只读加载，不取写锁 —— 查看历史不该和正在运行的会话抢锁。
   /// 会读到什么由文件系统一致性保证；正在追加的尾行若写了一半会被忽略。
   public static func readWithoutLock(directory: URL, sessionID: String) throws -> [Record] {
-    let url = directory.appendingPathComponent("\(sessionID).jsonl")
-    guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-    return try parse(url).records
+    try readTail(directory: directory, sessionID: sessionID, from: 0).records
   }
 
   /// 加载时是否丢弃了无法解析的尾行。调用方应当把它当作"上次崩在写入中途"的信号。
   public private(set) var ignoredTrailingLine = false
 
   private static func parse(_ url: URL) throws -> (records: [Record], ignoredTail: Bool) {
-    guard FileManager.default.fileExists(atPath: url.path) else { return ([], false) }
-    let text = try String(contentsOf: url, encoding: .utf8)
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-    var records: [Record] = []
-    var ignoredTail = false
-    for (index, line) in lines.enumerated() {
-      guard let decoded = try? JSONDecoder().decode(StoredLine.self, from: Data(line.utf8)) else {
-        // 只容忍最后一行（崩溃留下的半写）；中间行损坏是数据事故，必须响亮失败
-        if index == lines.count - 1 { ignoredTail = true; continue }
-        throw EventLogError.corrupt(line: index + 1, path: url.path)
-      }
-      records.append(Record(seq: decoded.seq, timestampMillis: decoded.ts, event: decoded.event))
-    }
-    return (records, ignoredTail)
+    let tail = try readTail(url: url, from: 0)
+    return (tail.records, tail.ignoredTail)
   }
 
   public static func nowMillis() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

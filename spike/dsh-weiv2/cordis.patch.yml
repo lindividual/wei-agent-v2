@@ -1,0 +1,6 @@
+# Bundle patch for the Wei v2 spike (see @deepseek-ai/dsh-plugin-manager:
+# a bundle inserts its own plugin rows here; the Loader YAML dialect is the
+# one documented in cordis-composition-reference).
+- insert:
+    - id: wei-v2-spike
+      name: '@local/wei-v2-spike'

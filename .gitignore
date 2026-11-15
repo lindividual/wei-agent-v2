@@ -4,3 +4,6 @@ dist/
 *.xcodeproj
 DerivedData/
 .DS_Store
+
+# 参考用的外部仓库（lindividual/wei-agent，MoonBit 版），不纳入本仓库
+reference/

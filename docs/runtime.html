@@ -1,0 +1,578 @@
+<!doctype html>
+<!--
+  这是运行模型的图形化说明页，不是 API 文档。
+  用内联 SVG 讲清：对话永远即时；任务各自跑；上下文和目录由模型整理，运行时只守边界。
+  单文件、离线、无外部依赖；深浅色跟随系统，页头可手动切换。
+-->
+<html lang="zh-CN" data-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wei · 运行模型</title>
+<link rel="icon" href="data:,">
+<script>
+(function () {
+  try {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-scheme', dark ? 'dark' : 'light');
+  } catch (e) {}
+})();
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  :root {
+    color-scheme: light;
+    --page: #F2F2F4;
+    --surface: #FFFFFF;
+    --figure: #F7F7F8;
+    --card: #FFFFFF;
+    --lane: rgba(0, 0, 0, .025);
+    --label: #1D1D1F;
+    --secondaryLabel: #54545A;
+    --tertiaryLabel: #6E6E73;
+    --separator: rgba(0, 0, 0, .11);
+    --blue: #0A64D2;
+    --green: #15703A;
+    --orange: #8F4A00;
+    --red: #B3261E;
+    --grayText: #54545A;
+    --arrow: #6E6E73;
+    --blueLine: rgba(10, 100, 210, .34);
+    --greenLine: rgba(21, 112, 58, .30);
+    --orangeLine: rgba(143, 74, 0, .30);
+    --redLine: rgba(179, 38, 30, .30);
+    --tintBlue: #EAF2FE;
+    --tintGreen: #EAF7EE;
+    --tintOrange: #FDF1E2;
+    --tintRed: #FDECEC;
+    --fill: rgba(0, 0, 0, .055);
+    --field: #FFFFFF;
+    --focus: #0A64D2;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .05);
+  }
+  :root[data-scheme="dark"] {
+    color-scheme: dark;
+    --page: #111112;
+    --surface: #1A1A1C;
+    --figure: #202022;
+    --card: #262628;
+    --lane: rgba(255, 255, 255, .035);
+    --label: #F5F5F7;
+    --secondaryLabel: #A9A9B0;
+    --tertiaryLabel: #A9A9B0;
+    --separator: rgba(255, 255, 255, .13);
+    --blue: #6FAEFF;
+    --green: #67D48D;
+    --orange: #F2A94B;
+    --red: #FF7A7A;
+    --grayText: #A9A9B0;
+    --arrow: #A9A9B0;
+    --blueLine: rgba(111, 174, 255, .40);
+    --greenLine: rgba(103, 212, 141, .34);
+    --orangeLine: rgba(242, 169, 75, .36);
+    --redLine: rgba(255, 122, 122, .34);
+    --tintBlue: rgba(76, 154, 255, .14);
+    --tintGreen: rgba(103, 212, 141, .13);
+    --tintOrange: rgba(242, 169, 75, .13);
+    --tintRed: rgba(255, 122, 122, .13);
+    --fill: rgba(255, 255, 255, .07);
+    --field: #262628;
+    --focus: #8AB9FF;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35);
+  }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--label);
+    background: var(--page);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .page { max-width: 1184px; margin: 0 auto; padding: 42px 32px 64px; }
+  .hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; }
+  .hero-main { flex: 1 1 auto; min-width: 0; }
+  .hero h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.015em; }
+  .hero .subtitle { margin: 12px 0 0; max-width: 800px; font-size: 17px; line-height: 1.5; color: var(--secondaryLabel); }
+  .hero-side { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; padding-top: 4px; }
+  .hero-link { font-size: 13px; white-space: nowrap; }
+  .theme-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--separator); background: var(--field); color: var(--label); display: inline-flex; align-items: center; justify-content: center; }
+  .theme-btn:hover { background: var(--fill); }
+  .theme-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .content { margin-top: 40px; }
+  .section + .section { margin-top: 40px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; }
+  .sec-num { font-size: 11px; color: var(--secondaryLabel); font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+  .section h2 { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; letter-spacing: -.005em; }
+  .section-note { margin: 14px 0 0; max-width: 960px; font-size: 13px; line-height: 1.6; color: var(--secondaryLabel); }
+  .figure { background: var(--figure); border: 1px solid var(--separator); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+  .figure--svg { padding: 0; }
+  .figure--html { padding: 18px; }
+  .diagram { display: block; width: 100%; height: auto; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif; }
+  .diagram text { font-size: 13px; fill: var(--label); }
+  .diagram .t12 { font-size: 12px; }
+  .diagram .muted { fill: var(--secondaryLabel); }
+  .diagram .blue { fill: var(--blue); }
+  .diagram .green { fill: var(--green); }
+  .diagram .orange { fill: var(--orange); }
+  .diagram .gray { fill: var(--grayText); }
+  .diagram .red { fill: var(--red); }
+  .diagram .strong { font-weight: 600; }
+  .diagram .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .diagram .box-card { fill: var(--card); stroke: var(--separator); stroke-width: 1; }
+  .diagram .box-blue { fill: var(--tintBlue); stroke: var(--blueLine); stroke-width: 1; }
+  .diagram .box-green { fill: var(--tintGreen); stroke: var(--greenLine); stroke-width: 1; }
+  .diagram .box-orange { fill: var(--tintOrange); stroke: var(--orangeLine); stroke-width: 1; }
+  .diagram .box-red { fill: var(--tintRed); stroke: var(--redLine); stroke-width: 1; }
+  .diagram .box-gray { fill: var(--fill); stroke: var(--separator); stroke-width: 1; }
+  .diagram .box-layer { fill: var(--figure); stroke: var(--separator); stroke-width: 1; }
+  .diagram .line { fill: none; stroke: var(--separator); stroke-width: 1; }
+  .diagram .line-dash { fill: none; stroke: var(--separator); stroke-width: 1; stroke-dasharray: 4 4; }
+  .diagram .arrow { fill: none; stroke: var(--arrow); stroke-width: 1.5; }
+  .diagram .arrow-blue { fill: none; stroke: var(--blue); stroke-width: 1.5; }
+  .diagram .arrow-green { fill: none; stroke: var(--green); stroke-width: 1.5; }
+  .diagram .arrow-orange { fill: none; stroke: var(--orange); stroke-width: 1.5; }
+  .diagram .dot-blue { fill: var(--blue); }
+  .diagram .dot-green { fill: var(--green); }
+  .diagram .dot-orange { fill: var(--orange); }
+  .diagram .dot-gray { fill: var(--grayText); }
+
+  .thing-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .thing-card { min-width: 0; padding: 14px; border: 1px solid var(--separator); border-top: 3px solid var(--accent); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+  .thing-conversation { --accent: var(--blue); }
+  .thing-task { --accent: var(--orange); }
+  .thing-desk { --accent: var(--grayText); }
+  .thing-ledger { --accent: var(--grayText); }
+  .thing-memory { --accent: var(--green); }
+  .thing-title { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .thing-card p { margin: 7px 0 0; font-size: 13px; line-height: 1.55; }
+
+  .context-grid { display: grid; grid-template-columns: 1.05fr 1fr 1.05fr; gap: 14px; }
+  .context-card { min-width: 0; padding: 14px; border: 1px solid var(--separator); border-top: 3px solid var(--accent); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+  .context-floor { --accent: var(--grayText); }
+  .context-work { --accent: var(--green); }
+  .context-constraint { --accent: var(--orange); }
+  .context-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .context-title { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .context-sub { font-size: 11px; color: var(--secondaryLabel); }
+  .context-list { margin: 8px 0 0; padding: 0 0 0 15px; font-size: 13px; line-height: 1.6; }
+  .context-list li { margin-top: 2px; }
+  .context-pill { display: inline-flex; margin-top: 9px; padding: 3px 8px; border-radius: 6px; background: var(--fill); font-size: 11px; color: var(--secondaryLabel); }
+  .context-loop { margin-top: 16px; }
+  .budget { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--separator); border-radius: 10px; background: var(--card); }
+  .budget-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--secondaryLabel); }
+  .budget-head strong { color: var(--label); font-weight: 600; }
+  .budget-bar { display: flex; height: 30px; margin-top: 9px; overflow: hidden; border-radius: 7px; }
+  .budget-seg { display: flex; align-items: center; justify-content: center; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; }
+  .budget-floor { width: 55%; background: var(--tintBlue); color: var(--blue); border: 1px solid var(--blueLine); border-right: 0; border-radius: 7px 0 0 7px; }
+  .budget-work { width: 30%; background: var(--tintGreen); color: var(--green); border: 1px solid var(--greenLine); border-right: 0; }
+  .budget-output { width: 15%; background: var(--fill); color: var(--secondaryLabel); border: 1px solid var(--separator); border-radius: 0 7px 7px 0; }
+  .budget-note { margin: 7px 0 0; font-size: 11px; color: var(--orange); }
+
+  .dir-layout { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+  .tree-card, .rules-card { min-width: 0; padding: 16px; border: 1px solid var(--separator); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+  .tree-title, .rules-title { font-size: 13px; font-weight: 600; }
+  .tree { margin-top: 8px; font-size: 13px; line-height: 1.8; }
+  .tree-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .tree-row.depth-1 { padding-left: 20px; }
+  .tree-row.depth-2 { padding-left: 40px; }
+  .tree-row.depth-3 { padding-left: 60px; }
+  .tree-name { min-width: 0; overflow-wrap: anywhere; }
+  .tree-name.root { font-weight: 600; }
+  .tree-name.dir { color: var(--blue); }
+  .tree-name.file { color: var(--label); }
+  .tree-tag { margin-left: auto; flex: 0 0 auto; font-size: 11px; color: var(--secondaryLabel); text-align: right; }
+  .tree-tag.warn { color: var(--orange); }
+  .tree-tag.good { color: var(--green); }
+  .tree-children { border-left: 1px solid var(--separator); margin-left: 8px; }
+  .rules-list { margin: 8px 0 0; padding: 0; list-style: none; }
+  .rules-list li { position: relative; margin-top: 9px; padding-left: 14px; font-size: 13px; line-height: 1.55; }
+  .rules-list li::before { content: ""; position: absolute; left: 0; top: .55em; width: 5px; height: 5px; border-radius: 50%; background: var(--orange); }
+  .rules-list li:first-child { margin-top: 2px; }
+
+  .footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--separator); }
+  .footer-links { display: flex; flex-wrap: wrap; gap: 10px 24px; font-size: 13px; color: var(--secondaryLabel); }
+  .footer-links a { color: var(--blue); }
+  .footer-sep { color: var(--tertiaryLabel); }
+  .footer-summary { margin: 12px 0 0; font-size: 13px; color: var(--secondaryLabel); }
+  @media (max-width: 1100px) {
+    .page { padding: 34px 24px 56px; }
+    .hero { gap: 22px; }
+    .hero .subtitle { max-width: 650px; }
+    .thing-grid { gap: 10px; }
+    .thing-card { padding: 12px; }
+    .context-grid { gap: 10px; }
+    .context-card { padding: 12px; }
+    .dir-layout { gap: 12px; }
+    .tree-card, .rules-card { padding: 14px; }
+  }
+  @media (max-width: 920px) {
+    .hero { flex-direction: column; }
+    .hero-side { padding-top: 0; }
+    .thing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .context-grid, .dir-layout { grid-template-columns: 1fr; }
+    .budget-head { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="hero-main">
+      <h1>运行模型：一个助理、一张桌子、多个任务</h1>
+      <p class="subtitle">对话永远即时；任务各自跑。上下文和目录由模型整理，运行时只守边界。</p>
+    </div>
+    <div class="hero-side">
+      <a class="hero-link" href="runtime-model.md">运行模型文档 → runtime-model.md</a>
+      <button type="button" class="theme-btn" id="schemeBtn" aria-label="切换外观，当前跟随系统" title="外观：跟随系统"></button>
+    </div>
+  </header>
+
+  <main class="content">
+    <section class="section" aria-labelledby="s1-title">
+      <div class="section-head"><span class="sec-num">01</span><h2 id="s1-title">五个东西</h2></div>
+      <div class="thing-grid">        <div class="thing-card thing-conversation">
+          <div class="thing-title">对话</div>
+          <p>你和它之间唯一的一条线，永远可以说话。</p>
+        </div>
+        <div class="thing-card thing-task">
+          <div class="thing-title">任务</div>
+          <p>一次「去做一件事」的运行单位，可并发、可取消。</p>
+        </div>
+        <div class="thing-card thing-desk">
+          <div class="thing-title">桌面</div>
+          <p>助理自己整理的文件夹与笔记。</p>
+        </div>
+        <div class="thing-card thing-ledger">
+          <div class="thing-title">账本</div>
+          <p>只追加的事件流，说过什么、做过什么、结果是什么。</p>
+        </div>
+        <div class="thing-card thing-memory">
+          <div class="thing-title">记忆</div>
+          <p>关于你的长期事实。</p>
+        </div></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 450" role="img" aria-labelledby="fig1-title">
+            <title id="fig1-title">你、对话、任务板、并发任务、桌面、产出、账本与记忆的关系</title>
+
+            <rect x="600" y="20" width="160" height="50" rx="10" class="box-green"></rect>
+            <text x="680" y="41" text-anchor="middle" class="green strong">记忆</text>
+            <text x="680" y="59" text-anchor="middle" class="muted t12">长期事实</text>
+            <path d="M680 70 V96" class="arrow-green" marker-end="url(#ar-green)"></path>
+            <text x="602" y="90" class="orange t12">并发</text>
+
+            <rect x="580" y="100" width="180" height="44" rx="8" class="box-orange"></rect>
+            <rect x="580" y="152" width="180" height="44" rx="8" class="box-orange"></rect>
+            <rect x="580" y="204" width="180" height="44" rx="8" class="box-orange"></rect>
+            <text x="670" y="127" text-anchor="middle" class="strong">任务 A</text>
+            <text x="670" y="179" text-anchor="middle" class="strong">任务 B</text>
+            <text x="670" y="231" text-anchor="middle" class="strong">任务 C</text>
+
+            <rect x="40" y="130" width="110" height="70" rx="10" class="box-blue"></rect>
+            <text x="95" y="171" text-anchor="middle" class="strong">你</text>
+
+            <rect x="190" y="130" width="150" height="70" rx="10" class="box-blue"></rect>
+            <text x="265" y="158" text-anchor="middle" class="strong">对话</text>
+            <text x="265" y="180" text-anchor="middle" class="muted t12">即时</text>
+
+            <rect x="380" y="130" width="160" height="70" rx="10" class="box-orange"></rect>
+            <text x="460" y="154" text-anchor="middle" class="strong">任务板</text>
+            <text x="460" y="176" text-anchor="middle" class="muted t12">派活 / 插话 / 取消</text>
+
+            <rect x="800" y="130" width="130" height="70" rx="10" class="box-gray"></rect>
+            <text x="865" y="158" text-anchor="middle" class="strong">桌面</text>
+            <text x="865" y="180" text-anchor="middle" class="muted t12">读 / 写</text>
+
+            <rect x="970" y="130" width="110" height="70" rx="10" class="box-green"></rect>
+            <text x="1025" y="158" text-anchor="middle" class="green strong">产出</text>
+            <text x="1025" y="180" text-anchor="middle" class="muted t12">结果</text>
+
+            <path d="M150 165 H186" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M340 165 H376" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M540 165 H560 V122 H576" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M540 165 H560 V174 H576" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M540 165 H560 V226 H576" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M760 122 H780 M760 174 H780 M760 226 H780 M780 122 V226" class="line"></path>
+            <path d="M780 165 H796" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M930 165 H966" class="arrow" marker-end="url(#ar-gray)"></path>
+
+            <path d="M95 200 V300 M265 200 V300 M460 200 V300 M670 248 V300 M865 200 V300 M1025 200 V300" class="line-dash"></path>
+            <path d="M95 300 H1025" class="line-dash"></path>
+            <path d="M580 300 V326" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="590" y="318" class="muted t12">所有动作</text>
+
+            <rect x="300" y="330" width="520" height="70" rx="10" class="box-gray"></rect>
+            <text x="560" y="357" text-anchor="middle" class="strong">账本</text>
+            <text x="560" y="379" text-anchor="middle" class="muted t12">只追加 · 说过什么 / 做过什么 / 结果是什么</text>
+          </svg></div>
+      <p class="section-note">对话是给人看的；任务是给机器跑的；桌面是模型整理的；账本是审计的。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s2-title">
+      <div class="section-head"><span class="sec-num">02</span><h2 id="s2-title">两个循环（主线程为什么不阻塞）</h2></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 680" role="img" aria-labelledby="fig2-title">
+            <title id="fig2-title">毫秒级对话循环、分钟级任务循环，以及任务 A 与任务 B 重叠的时间线</title>
+
+            <text x="20" y="54" class="blue strong">对话循环（毫秒级）</text>
+            <rect x="60" y="70" width="220" height="52" rx="10" class="box-blue"></rect>
+            <rect x="305" y="70" width="220" height="52" rx="10" class="box-blue"></rect>
+            <rect x="550" y="70" width="220" height="52" rx="10" class="box-blue"></rect>
+            <rect x="795" y="70" width="220" height="52" rx="10" class="box-blue"></rect>
+            <text x="170" y="101" text-anchor="middle" class="strong">你说</text>
+            <text x="415" y="101" text-anchor="middle" class="strong">追加账本（O(1)）</text>
+            <text x="660" y="101" text-anchor="middle" class="strong">生成任务卡</text>
+            <text x="905" y="101" text-anchor="middle" class="strong">立刻返回</text>
+            <path d="M280 96 H301" class="arrow-blue" marker-end="url(#ar-blue)"></path>
+            <path d="M525 96 H546" class="arrow-blue" marker-end="url(#ar-blue)"></path>
+            <path d="M770 96 H791" class="arrow-blue" marker-end="url(#ar-blue)"></path>
+
+            <text x="20" y="196" class="orange strong">任务循环（分钟级，可多个）</text>
+            <rect x="60" y="214" width="180" height="56" rx="10" class="box-orange"></rect>
+            <rect x="265" y="214" width="180" height="56" rx="10" class="box-orange"></rect>
+            <rect x="470" y="214" width="180" height="56" rx="10" class="box-orange"></rect>
+            <rect x="675" y="214" width="180" height="56" rx="10" class="box-orange"></rect>
+            <rect x="880" y="214" width="180" height="56" rx="10" class="box-orange"></rect>
+            <text x="150" y="238" text-anchor="middle" class="t12">读 BRIEF +</text>
+            <text x="150" y="254" text-anchor="middle" class="t12">CONTEXT.md</text>
+            <text x="355" y="247" text-anchor="middle" class="strong">模型调用</text>
+            <text x="560" y="247" text-anchor="middle" class="strong">工具调用</text>
+            <text x="765" y="247" text-anchor="middle" class="strong">更新 CONTEXT.md</text>
+            <text x="970" y="247" text-anchor="middle" class="green strong">结果卡</text>
+            <path d="M240 242 H261" class="arrow-orange" marker-end="url(#ar-orange)"></path>
+            <path d="M445 242 H466" class="arrow-orange" marker-end="url(#ar-orange)"></path>
+            <path d="M650 242 H671" class="arrow-orange" marker-end="url(#ar-orange)"></path>
+            <path d="M855 242 H876" class="arrow-orange" marker-end="url(#ar-orange)"></path>
+
+            <text x="20" y="330" class="strong">你的时间线</text>
+            <line x1="80" y1="385" x2="1050" y2="385" class="line"></line>
+            <path d="M140 381 V389 M310 381 V389 M480 381 V389 M650 381 V389 M820 381 V389 M990 381 V389" class="line"></path>
+            <text x="140" y="372" text-anchor="middle" class="muted t12">09:00</text>
+            <text x="310" y="372" text-anchor="middle" class="muted t12">09:01</text>
+            <text x="480" y="372" text-anchor="middle" class="muted t12">09:02</text>
+            <text x="650" y="372" text-anchor="middle" class="muted t12">09:03</text>
+            <text x="820" y="372" text-anchor="middle" class="muted t12">09:04</text>
+            <text x="990" y="372" text-anchor="middle" class="muted t12">09:05</text>
+
+            <text x="20" y="440" class="muted t12">你</text>
+            <rect x="60" y="412" width="160" height="48" rx="8" class="box-blue"></rect>
+            <rect x="230" y="412" width="160" height="48" rx="8" class="box-blue"></rect>
+            <rect x="400" y="412" width="160" height="48" rx="8" class="box-blue"></rect>
+            <text x="140" y="432" text-anchor="middle" class="t12">派任务 A</text>
+            <text x="140" y="448" text-anchor="middle" class="muted t12">（示例：比合同）</text>
+            <text x="310" y="432" text-anchor="middle" class="t12">继续聊别的</text>
+            <text x="310" y="448" text-anchor="middle" class="muted t12">（对话立即响应）</text>
+            <text x="480" y="432" text-anchor="middle" class="t12">派任务 B</text>
+            <text x="480" y="448" text-anchor="middle" class="muted t12">（查报销）</text>
+
+            <text x="20" y="550" class="strong">任务 A</text>
+            <rect x="140" y="525" width="680" height="30" rx="7" class="box-orange"></rect>
+            <text x="152" y="545" class="orange t12">比合同</text>
+            <rect x="830" y="525" width="90" height="30" rx="7" class="box-green"></rect>
+            <text x="875" y="545" text-anchor="middle" class="green t12">A 结果卡</text>
+
+            <text x="20" y="630" class="strong">任务 B</text>
+            <rect x="480" y="605" width="510" height="30" rx="7" class="box-orange"></rect>
+            <text x="492" y="625" class="orange t12">查报销</text>
+            <rect x="1000" y="605" width="90" height="30" rx="7" class="box-green"></rect>
+            <text x="1045" y="625" text-anchor="middle" class="green t12">B 结果卡</text>
+          </svg></div>
+      <p class="section-note">主线程只做两件事——追加消息、订阅事件；它从不等待模型。任务板有并发上限（例如 3），超了排队。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s3-title">
+      <div class="section-head"><span class="sec-num">03</span><h2 id="s3-title">上下文：地板 + 模型整理</h2></div>
+      <div class="figure figure--html">        <div class="context-grid">
+          <div class="context-card context-floor">
+            <div class="context-head"><span class="context-title">地板</span><span class="context-sub">运行时永远放</span></div>
+            <ul class="context-list">
+              <li>系统提示</li>
+              <li>关于你</li>
+              <li>BRIEF</li>
+              <li>最近 N 条对话</li>
+              <li>任务文件夹清单</li>
+            </ul>
+          </div>
+          <div class="context-card context-work">
+            <div class="context-head"><span class="context-title">工作集 CONTEXT.md</span><span class="context-sub">模型维护</span></div>
+            <ul class="context-list">
+              <li>已知</li>
+              <li>假设</li>
+              <li>待查</li>
+              <li>来源</li>
+            </ul>
+            <span class="context-pill">模型可以 write / add / drop</span>
+          </div>
+          <div class="context-card context-constraint">
+            <div class="context-head"><span class="context-title">约束</span><span class="context-sub">运行时</span></div>
+            <ul class="context-list">
+              <li>token 预算</li>
+              <li>超了截断并提示「请整理」</li>
+              <li>记录这次带了哪些来源</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="context-loop">
+          <svg class="diagram" viewBox="0 0 1120 180" role="img" aria-labelledby="fig3-title">
+            <title id="fig3-title">地板与 CONTEXT.md 进入 prompt，模型与工具结果再更新 CONTEXT.md 的循环</title>
+            <rect x="40" y="50" width="300" height="50" rx="10" class="box-gray"></rect>
+            <text x="190" y="80" text-anchor="middle" class="strong">地板 + CONTEXT.md</text>
+            <path d="M340 75 H426" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="383" y="64" text-anchor="middle" class="muted t12">prompt</text>
+            <rect x="430" y="50" width="150" height="50" rx="10" class="box-blue"></rect>
+            <text x="505" y="80" text-anchor="middle" class="strong">模型</text>
+            <path d="M580 75 H666" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="623" y="64" text-anchor="middle" class="muted t12">工具结果</text>
+            <rect x="670" y="50" width="370" height="50" rx="10" class="box-green"></rect>
+            <text x="855" y="80" text-anchor="middle" class="green strong">更新 CONTEXT.md</text>
+            <path d="M855 100 V140 H190 V104" class="arrow" marker-end="url(#ar-gray)"></path>
+            <text x="620" y="158" text-anchor="middle" class="muted t12">下一轮</text>
+          </svg>
+        </div>
+
+        <div class="budget">
+          <div class="budget-head"><span><strong>上下文预算</strong></span><span>约 55% 地板、30% 工作集、15% 输出预留</span></div>
+          <div class="budget-bar" role="img" aria-label="约 55% 地板、30% 工作集、15% 输出预留">
+            <span class="budget-seg budget-floor">55% 地板</span>
+            <span class="budget-seg budget-work">30% 工作集</span>
+            <span class="budget-seg budget-output">15% 输出预留</span>
+          </div>
+          <p class="budget-note">超预算时先截工作集</p>
+        </div></div>
+      <p class="section-note">模型决定带什么；运行时保证不会空手、不会带爆。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s4-title">
+      <div class="section-head"><span class="sec-num">04</span><h2 id="s4-title">目录：模型整理，运行时守边界</h2></div>
+      <div class="figure figure--html">        <div class="dir-layout">
+          <div class="tree-card">
+            <div class="tree-title">目录</div>
+            <div class="tree">
+              <div class="tree-row depth-0"><span class="tree-name root dir">desk/</span><span class="tree-tag">模型整理</span></div>
+              <div class="tree-row depth-1"><span class="tree-name file">INDEX.md</span><span class="tree-tag">桌面地图</span></div>
+              <div class="tree-row depth-1"><span class="tree-name dir">tasks/&lt;task-id&gt;/</span><span class="tree-tag">一件任务</span></div>
+              <div class="tree-row depth-2"><span class="tree-name file">BRIEF.md</span><span class="tree-tag">任务说明</span></div>
+              <div class="tree-row depth-2"><span class="tree-name file">CONTEXT.md</span><span class="tree-tag">工作集</span></div>
+              <div class="tree-row depth-2"><span class="tree-name file">RESULT.md</span><span class="tree-tag">结果</span></div>
+              <div class="tree-row depth-1"><span class="tree-name dir">topics/</span><span class="tree-tag">可选归档</span></div>
+              <div class="tree-row depth-0"><span class="tree-name root dir">inbox/</span><span class="tree-tag warn">你的原件：动之前先问</span></div>
+              <div class="tree-row depth-0"><span class="tree-name root dir">outputs/</span><span class="tree-tag good">只由 output.save 写，带版本</span></div>
+            </div>
+          </div>
+          <div class="rules-card">
+            <div class="rules-title">规则</div>
+            <ul class="rules-list">
+              <li>desk 内随便建目录 / 改名 / 移动，改动进账本可撤销</li>
+              <li>inbox 只读为主</li>
+              <li>outputs 只能走能力</li>
+              <li>路径限制在三个根内，软链 / .. / 绝对路径拒绝，配额由运行时守</li>
+            </ul>
+          </div>
+        </div></div>
+      <p class="section-note">目录结构是模型的自由，边界是运行时的责任。</p>
+    </section>
+
+    <section class="section" aria-labelledby="s5-title">
+      <div class="section-head"><span class="sec-num">05</span><h2 id="s5-title">任务状态</h2></div>
+      <div class="figure figure--svg"><svg class="diagram" viewBox="0 0 1120 340" role="img" aria-labelledby="fig5-title">
+            <title id="fig5-title">任务从排队到运行、等你、完成，以及失败、取消和回到运行的状态机</title>
+
+            <rect x="50" y="60" width="160" height="70" rx="10" class="box-gray"></rect>
+            <text x="130" y="88" text-anchor="middle" class="strong">排队</text>
+            <text x="130" y="110" text-anchor="middle" class="muted t12">等工位</text>
+
+            <rect x="270" y="60" width="160" height="70" rx="10" class="box-blue"></rect>
+            <text x="350" y="88" text-anchor="middle" class="strong">运行</text>
+            <text x="350" y="110" text-anchor="middle" class="muted t12">在跑</text>
+
+            <rect x="490" y="60" width="260" height="70" rx="10" class="box-orange"></rect>
+            <text x="620" y="84" text-anchor="middle" class="orange strong">等你</text>
+            <text x="620" y="102" text-anchor="middle" class="muted t12">要审批 / 要选择</text>
+            <text x="620" y="120" text-anchor="middle" class="muted t12">只有这时需要你出手</text>
+
+            <rect x="810" y="60" width="220" height="70" rx="10" class="box-green"></rect>
+            <text x="920" y="88" text-anchor="middle" class="green strong">完成</text>
+            <text x="920" y="110" text-anchor="middle" class="muted t12">结果卡</text>
+
+            <path d="M210 95 H266" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M430 95 H486" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M750 95 H806" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M620 60 V30 H350 V56" class="arrow-orange" marker-end="url(#ar-orange)"></path>
+            <text x="485" y="22" text-anchor="middle" class="orange t12">回到运行</text>
+
+            <rect x="260" y="230" width="140" height="60" rx="10" class="box-red"></rect>
+            <text x="330" y="266" text-anchor="middle" class="red strong">失败</text>
+            <rect x="440" y="230" width="140" height="60" rx="10" class="box-gray"></rect>
+            <text x="510" y="266" text-anchor="middle" class="strong">取消</text>
+
+            <path d="M330 130 V226" class="arrow" marker-end="url(#ar-gray)"></path>
+            <path d="M390 130 V190 H510 V226" class="arrow" marker-end="url(#ar-gray)"></path>
+          </svg></div>
+      <p class="section-note">只有「等你」会打断你；其它状态只是卡片上的一行字。</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-links">
+      <a href="runtime-model.md">运行模型文档 → runtime-model.md</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a href="architecture.html">整体架构图 → architecture.html</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a href="implementation.md">实现方案 → implementation.md</a>
+    </div>
+    <p class="footer-summary">对话即时，任务并发；上下文模型整理，边界运行时守。</p>
+  </footer>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--arrow)"/></marker>
+    <marker id="ar-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--blue)"/></marker>
+    <marker id="ar-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--green)"/></marker>
+    <marker id="ar-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--orange)"/></marker>
+  </defs>
+</svg>
+
+<script>
+(function () {
+  'use strict';
+  var btn = document.getElementById('schemeBtn');
+  var state = { mode: 'auto' };
+  var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  function icon(name) {
+    if (name === 'sun') {
+      return '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.9"></circle><path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"></path></svg>';
+    }
+    if (name === 'moon') {
+      return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.9 9.8A5.3 5.3 0 0 1 6.2 3.1a5.3 5.3 0 1 0 6.7 6.7z"></path></svg>';
+    }
+    return '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.1"></circle><path d="M8 2.9a5.1 5.1 0 0 1 0 10.2z" fill="currentColor" stroke="none"></path></svg>';
+  }
+  function apply() {
+    var dark = state.mode === 'dark' || (state.mode === 'auto' && darkQuery.matches);
+    document.documentElement.setAttribute('data-scheme', dark ? 'dark' : 'light');
+    var name = state.mode === 'auto' ? 'auto' : (state.mode === 'light' ? 'sun' : 'moon');
+    var text = state.mode === 'auto' ? '跟随系统' : (state.mode === 'light' ? '浅色' : '深色');
+    btn.innerHTML = icon(name);
+    btn.setAttribute('aria-label', '切换外观，当前' + text);
+    btn.setAttribute('title', '外观：' + text);
+  }
+  btn.addEventListener('click', function () {
+    state.mode = state.mode === 'auto' ? 'light' : (state.mode === 'light' ? 'dark' : 'auto');
+    apply();
+  });
+  function onDarkChange() { if (state.mode === 'auto') apply(); }
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', onDarkChange);
+  else if (darkQuery.addListener) darkQuery.addListener(onDarkChange);
+  apply();
+})();
+</script>
+</body>
+</html>

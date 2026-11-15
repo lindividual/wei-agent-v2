@@ -1,0 +1,1250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wei 会话页 · 原型</title>
+<style>
+  /*
+    这个文件是**原型**，不是产品界面：它要回答的是「会话页怎么打磨」——
+    三栏比例、标题条与工具栏的分工、transcript 的层级、轮次分组、输入卡片、长内容折叠、五种状态。
+    「思考中」那一种是补的：结尾停在模型思考上时，尾部那一块以前是**自由高度**，
+    每来一个 token 就把上面的内容推一次，整屏都在抖；对照条里的「思考尾部」就是这一条，
+    点「播放流式」看得见 —— 两个画法喂同一份流，一个幅度 60 多像素，一个纹丝不动。
+    颜色与排版照 macOS 的样子做（系统字体、13pt 正文、语义色），深浅色与增强对比度四套都写出来。
+    产品界面本身是 SwiftUI，字号一律回系统 Text Style（见 AGENTS.md §4）。
+    正文不写死字号的那条在这里的折中是：原型用 px 复刻 macOS 的实测尺寸（正文 13pt），
+    并保留系统 Text Style 的层级含义（title / body / callout / subheadline）。
+  */
+  :root {
+    color-scheme: light dark;
+    /* ── 品牌四套 · 浅色。数值照 WeiDesign/Design.swift 的 Brand ── */
+    --accent: #30714A;          /* Brand.pine，白底 5.86:1 */
+    --on-accent: #FFFFFF;
+    --wash: #EBFBF1;            /* mint 15% 叠白 */
+    --selection: #D7F7E4;       /* mint 30% 叠白 */
+    --mark-fill: #78E5A4;       /* Brand.mint，标志是固定的图，四套同一组 */
+    --mark-ink: #30714A;        /* Brand.pine */
+    /* ── 中性：借系统语义色的取值 ── */
+    --window: #ECECEC;
+    --sidebar: #F1F1F1;
+    --content: #FFFFFF;
+    --card: #FFFFFF;
+    --card-2: #F5F5F7;
+    --label: #000000;
+    --secondary: #6E6E73;
+    --tertiary: #A8A8AD;
+    --separator: rgba(0,0,0,.10);
+    --hairline: rgba(0,0,0,.16);
+    --field: #FFFFFF;
+    --field-border: rgba(0,0,0,.18);
+    --warning: #9A4B00;
+    --danger: #B8302A;
+    --warn-wash: rgba(255,149,0,.16);
+    --success: #30714A;
+    --shadow: 0 1px 2px rgba(0,0,0,.10), 0 14px 40px rgba(0,0,0,.22);
+    --glass: rgba(255,255,255,.72);
+    /* ── 布局：栏宽与节奏，调在调用点 ── */
+    --ws-w: 200px;
+    --ss-w: 280px;
+    --col-pad: 16px;
+    --round-gap: 24px;
+    --item-gap: 9px;
+  }
+
+  /* 深色：跟随系统 */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) {
+      --window: #323232;
+      --sidebar: #2A2A2A;
+      --content: #1E1E1E;
+      --card: #262626;
+      --card-2: #2C2C2C;
+      --label: #FFFFFF;
+      --secondary: #9B9B9B;
+      --tertiary: #6D6D6D;
+      --separator: rgba(255,255,255,.12);
+      --hairline: rgba(255,255,255,.22);
+      --field: #1C1C1C;
+      --field-border: rgba(255,255,255,.22);
+      --accent: #78E5A4;          /* Brand.mint，深底 10.75:1 */
+      --on-accent: #0E2A1B;       /* Brand.forest */
+      --wash: #324A3B;
+      --selection: #395A46;
+      --warning: #FFB340;
+      --danger: #FF6B5E;
+      --warn-wash: rgba(255,179,64,.20);
+      --success: #78E5A4;
+      --shadow: 0 1px 2px rgba(0,0,0,.5), 0 16px 44px rgba(0,0,0,.5);
+      --glass: rgba(30,30,30,.66);
+    }
+  }
+  /* 深色：手动 */
+  :root[data-scheme="dark"] {
+    color-scheme: dark;
+    --window: #323232; --sidebar: #2A2A2A; --content: #1E1E1E;
+    --card: #262626; --card-2: #2C2C2C; --label: #FFFFFF;
+    --secondary: #9B9B9B; --tertiary: #6D6D6D;
+    --separator: rgba(255,255,255,.12); --hairline: rgba(255,255,255,.22);
+    --field: #1C1C1C; --field-border: rgba(255,255,255,.22);
+    --accent: #78E5A4; --on-accent: #0E2A1B; --wash: #324A3B; --selection: #395A46;
+    --warning: #FFB340; --danger: #FF6B5E; --warn-wash: rgba(255,179,64,.20);
+    --success: #78E5A4;
+    --shadow: 0 1px 2px rgba(0,0,0,.5), 0 16px 44px rgba(0,0,0,.5);
+    --glass: rgba(30,30,30,.66);
+  }
+  :root[data-scheme="light"] { color-scheme: light; }
+
+  /* 增强对比度：跟随系统（浅色一档） */
+  @media (prefers-contrast: more) {
+    :root:not([data-contrast="less"]) {
+      --accent: #245B3B;          /* Brand.pineDeep，白底 7.97:1 */
+      --wash: #DCF8E7;
+      --selection: #C4F4D7;
+      --secondary: #4A4A4F;
+      --tertiary: #6B6B70;
+      --separator: rgba(0,0,0,.24);
+      --hairline: rgba(0,0,0,.34);
+      --field-border: rgba(0,0,0,.34);
+      --danger: #8A1F16;
+      --warning: #7A3B00;
+      --warn-wash: rgba(255,149,0,.28);
+    }
+  }
+  /* 增强对比度：跟随系统（深色一档） */
+  @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+    :root:not([data-contrast="less"]):not([data-scheme="light"]) {
+      --accent: #A6F2C6;          /* Brand.mintBright */
+      --on-accent: #06140D;       /* Brand.forestDeep */
+      --wash: #3D624C;
+      --selection: #467659;
+      --secondary: #C7C7C7;
+      --tertiary: #9A9A9A;
+      --separator: rgba(255,255,255,.26);
+      --hairline: rgba(255,255,255,.38);
+      --field-border: rgba(255,255,255,.38);
+      --danger: #FF8C80;
+      --warning: #FFC470;
+      --warn-wash: rgba(255,179,64,.32);
+    }
+  }
+  /* 增强对比度：手动开启（浅色） */
+  :root[data-contrast="more"] {
+    --accent: #245B3B; --on-accent: #FFFFFF; --wash: #DCF8E7; --selection: #C4F4D7;
+    --secondary: #4A4A4F; --tertiary: #6B6B70;
+    --separator: rgba(0,0,0,.24); --hairline: rgba(0,0,0,.34);
+    --field-border: rgba(0,0,0,.34);
+    --danger: #8A1F16; --warning: #7A3B00; --warn-wash: rgba(255,149,0,.28);
+  }
+  /* 增强对比度：手动开启 + 手动深色 */
+  :root[data-scheme="dark"][data-contrast="more"] {
+    --accent: #A6F2C6; --on-accent: #06140D; --wash: #3D624C; --selection: #467659;
+    --secondary: #C7C7C7; --tertiary: #9A9A9A;
+    --separator: rgba(255,255,255,.26); --hairline: rgba(255,255,255,.38);
+    --field-border: rgba(255,255,255,.38);
+    --danger: #FF8C80; --warning: #FFC470; --warn-wash: rgba(255,179,64,.32);
+  }
+  /* 增强对比度：手动开启 + 系统深色 */
+  @media (prefers-color-scheme: dark) {
+    :root[data-contrast="more"]:not([data-scheme="light"]) {
+      --accent: #A6F2C6; --on-accent: #06140D; --wash: #3D624C; --selection: #467659;
+      --secondary: #C7C7C7; --tertiary: #9A9A9A;
+      --separator: rgba(255,255,255,.26); --hairline: rgba(255,255,255,.38);
+      --field-border: rgba(255,255,255,.38);
+      --danger: #FF8C80; --warning: #FFC470; --warn-wash: rgba(255,179,64,.32);
+    }
+  }
+  /* 增强对比度：系统开启 + 手动深色 */
+  @media (prefers-contrast: more) {
+    :root[data-scheme="dark"]:not([data-contrast="less"]) {
+      --accent: #A6F2C6; --on-accent: #06140D; --wash: #3D624C; --selection: #467659;
+      --secondary: #C7C7C7; --tertiary: #9A9A9A;
+      --separator: rgba(255,255,255,.26); --hairline: rgba(255,255,255,.38);
+      --field-border: rgba(255,255,255,.38);
+      --danger: #FF8C80; --warning: #FFC470; --warn-wash: rgba(255,179,64,.32);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--label);
+    background: #8A8A8E;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 16px 40px;
+  }
+  @media (prefers-color-scheme: dark) { body { background: #1A1A1A; } }
+  :root[data-scheme="dark"] body { background: #1A1A1A; }
+  :root[data-scheme="light"] body { background: #8A8A8E; }
+
+  [hidden] { display: none !important; }
+  .vh {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .grow { flex: 1; min-width: 0; }
+  .glyph { width: 14px; height: 14px; display: block; flex: none; }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* ── 原型自己的对照条：不属于 App ───────────────────────────── */
+  .proto-bar {
+    width: 1080px; max-width: 100%;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 7px 14px;
+    margin-bottom: 12px; color: #fff;
+  }
+  .proto-bar .proto-title { font-weight: 600; margin-right: 2px; }
+  .proto-group { display: inline-flex; align-items: center; gap: 6px; }
+  .proto-group .lbl { font-size: 11px; color: rgba(255,255,255,.72); }
+  .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.35); border-radius: 7px; overflow: hidden; }
+  .seg button {
+    font: inherit; font-size: 11px; padding: 2px 8px; border: 0; cursor: pointer; white-space: nowrap;
+    background: rgba(255,255,255,.16); color: #fff;
+  }
+  .seg button + button { border-left: 1px solid rgba(255,255,255,.25); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .seg button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .proto-readouts { font-size: 11px; color: rgba(255,255,255,.6); margin-left: auto; display: inline-flex; gap: 6px; }
+  @media (prefers-color-scheme: dark) { .proto-bar .lbl, .proto-readouts { color: rgba(255,255,255,.6); } }
+
+  /* ── 窗口 ──────────────────────────────────────────────────── */
+  .window {
+    width: 1080px; max-width: 100%; height: 700px;
+    background: var(--window); border-radius: 10px; overflow: hidden;
+    box-shadow: var(--shadow); display: flex; flex-direction: column; position: relative;
+  }
+  .window[data-density="compact"] { --round-gap: 12px; --item-gap: 6px; --col-pad: 12px; }
+  .window[data-cols="narrow"] { --ws-w: 184px; --ss-w: 248px; }
+
+  .titlebar {
+    height: 38px; flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; border-bottom: 1px solid var(--separator); background: var(--window);
+  }
+  .lights { display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #FF5F57; }
+  .lights i:nth-child(2) { background: #FEBC2E; }
+  .lights i:nth-child(3) { background: #28C840; }
+  .titlebar .title { font-weight: 600; }
+  .titlebar .sub { font-size: 11px; color: var(--secondary); }
+
+  /* 工具栏：窗口尾部那一组（分段控件 + 更多）。标题条要和它共存，见 [data-title]。 */
+  .toolbar {
+    height: 44px; flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 0 12px; position: relative; background: var(--window);
+    border-bottom: 1px solid var(--separator);
+  }
+  .toolbar .lead { width: calc(var(--ws-w) - 12px); flex: none; display: flex; align-items: center; }
+  .toolbar .end { display: flex; align-items: center; gap: 8px; position: relative; }
+  .tabs { display: inline-flex; background: var(--card-2); border: 1px solid var(--separator); border-radius: 7px; padding: 2px; }
+  .tabs button {
+    font: inherit; font-size: 12px; border: 0; background: transparent; color: var(--label);
+    padding: 2px 12px; border-radius: 5px; cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] { background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.14); font-weight: 600; }
+  .tabs button:disabled { color: var(--tertiary); cursor: default; }
+  .icon-btn {
+    width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 6px; background: transparent; color: var(--label); cursor: pointer; padding: 0;
+  }
+  .icon-btn:hover { background: var(--separator); }
+
+  .menu {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 208px;
+    background: var(--card); border: 1px solid var(--hairline); border-radius: 8px;
+    box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 4px;
+  }
+  .menu button {
+    display: block; width: 100%; text-align: left; font: inherit; color: var(--label);
+    background: transparent; border: 0; border-radius: 5px; padding: 5px 8px; cursor: pointer;
+  }
+  .menu button:hover:not(:disabled) { background: var(--wash); }
+  .menu button:disabled { color: var(--tertiary); cursor: default; }
+  .menu button.danger { color: var(--danger); }
+  .menu hr { border: 0; border-top: 1px solid var(--separator); margin: 4px 6px; }
+
+  /* 标题条：栏内（inline）或与工具栏同一行（bar，现状）。两种排法放在一起比。 */
+  .toolbar-title {
+    position: absolute; left: calc(var(--ws-w) + var(--ss-w) + 16px); right: 220px;
+    top: 0; height: 100%; display: flex; flex-direction: column; justify-content: center;
+    min-width: 0; pointer-events: none;
+  }
+  .toolbar-title .dh-title, .detail-head .dh-title { font-size: 15px; font-weight: 600; line-height: 1.25; }
+  .toolbar-title .dh-title, .toolbar-title .dh-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dh-sub { font-size: 12px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .window[data-title="inline"] .toolbar-title { display: none; }
+  .window[data-title="bar"] .detail-head { display: none; }
+
+  /* ── 三栏 ─────────────────────────────────────────────────── */
+  .columns { flex: 1; display: flex; min-height: 0; }
+  .col { min-width: 0; display: flex; flex-direction: column; }
+  .ws { flex: 0 0 var(--ws-w); background: var(--sidebar); border-right: 1px solid var(--separator); }
+  .ss { flex: 0 0 var(--ss-w); background: var(--sidebar); border-right: 1px solid var(--separator); }
+  .detail { flex: 1 1 auto; position: relative; background: var(--content); }
+
+  /* 第一栏：栏头（标志 + 搜索）。这两个元素的间距就是本原型要定的第一件事。 */
+  .brand { display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px 16px; }
+  .window[data-headgap="comfortable"] .brand { padding-bottom: 12px; }
+  .brand .brand-name { font-weight: 600; }
+  .brand .mark { display: block; }
+  .search { padding: 0 8px 8px; }
+  .window[data-headgap="comfortable"] .search { padding-top: 2px; }
+  .search .field {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--field); border: 1px solid var(--field-border); border-radius: 7px;
+    padding: 3px 7px; color: var(--secondary);
+  }
+  .search input {
+    font: inherit; border: 0; background: transparent; color: var(--label);
+    width: 100%; min-width: 0; padding: 1px 0; outline-offset: 2px;
+  }
+  .search input::placeholder { color: var(--secondary); opacity: 1; }
+
+  .section-title { font-size: 11px; font-weight: 600; color: var(--secondary); padding: 14px 16px 4px; }
+  .rows { list-style: none; margin: 0; padding: 0 8px; }
+  .row {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    font: inherit; color: var(--label); background: transparent; border: 0; cursor: pointer;
+    padding: 5px 8px; border-radius: 6px;
+  }
+  .row:hover { background: var(--separator); }
+  .row[aria-current="true"] { background: var(--selection); }
+  .row .row-icon { width: 18px; flex: none; display: flex; justify-content: center; color: var(--secondary); }
+  .row .row-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .count { font-size: 11px; color: var(--tertiary); }
+
+  /* 第二栏：会话 */
+  .sess {
+    display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
+    font: inherit; color: var(--label); background: transparent; border: 0; cursor: pointer;
+    padding: 7px 8px; border-radius: 6px;
+  }
+  .sess:hover { background: var(--separator); }
+  .sess[aria-current="true"] { background: var(--selection); }
+  .sess-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess[aria-current="true"] .sess-title { font-weight: 600; }
+  .sess-meta { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--secondary); }
+  .chip {
+    display: inline-flex; align-items: center; gap: 3px; font-size: 11px;
+    color: var(--on-accent); background: var(--wash); border-radius: 999px; padding: 1px 7px;
+  }
+
+  /* ── 第三栏：对话 ──────────────────────────────────────────── */
+  .detail-head { flex: none; padding: 7px var(--col-pad); border-bottom: 1px solid var(--separator); background: var(--content); }
+  .warn-row {
+    flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 9px var(--col-pad); background: var(--warn-wash);
+  }
+  .warn-row .warn-glyph { color: var(--warning); flex: none; }
+  .warn-row .warn-text { flex: 1; min-width: 0; font-size: 12px; }
+
+  .transcript {
+    flex: 1; overflow: auto; padding: 14px var(--col-pad) 210px;
+    display: flex; flex-direction: column;
+    /* 浏览器默认开着「滚动锚定」：内容一变，它替你调 scrollTop，把上面的东西按住不动。
+       那是浏览器在**替我们遮丑** —— App 里没有这回事（SwiftUI 只有 defaultScrollAnchor(.bottom)），
+       所以这一版原型把它关掉，才好照着真实观感讨论。 */
+    overflow-anchor: none;
+  }
+  .time-sep { display: flex; align-items: center; gap: 8px; color: var(--secondary); }
+  .time-sep .ts { font-size: 11px; white-space: nowrap; }
+  .time-sep .rule { flex: 1; height: 1px; background: var(--separator); }
+  .round { display: flex; flex-direction: column; gap: var(--item-gap); }
+  .round + .round, .round + .time-sep { margin-top: var(--round-gap); }
+  .time-sep + .round { margin-top: 10px; }
+  .tail-card { display: contents; }
+
+  .gutter { width: 18px; flex: none; display: flex; justify-content: center; padding-top: 2px; color: var(--tertiary); }
+  .msg, .thinking { display: flex; gap: 8px; align-items: flex-start; }
+  .msg .content, .thinking .content { flex: 1; min-width: 0; }
+  .msg.user { justify-content: flex-end; align-items: baseline; }
+  .msg.user .stack-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 78%; }
+  .bubble {
+    margin: 0; padding: 6px 12px; border-radius: 14px;
+    background: var(--wash); color: var(--label); line-height: 1.5;
+  }
+  .steer .bubble { background: var(--warn-wash); }
+  .steer-label { font-size: 11px; color: var(--secondary); }
+  .window[data-steer="round"] .msg.steer { margin-top: var(--round-gap); }
+  .stamp { font-size: 11px; color: var(--tertiary); flex: none; }
+  .window[data-times="sparse"] .stamp { display: none; }
+  .window[data-times="all"] .stamp { display: block; }
+
+  .md { margin: 0; line-height: 1.55; }
+  .md code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    background: var(--card-2); border: 1px solid var(--separator); border-radius: 4px; padding: 0 3px;
+  }
+  .think-text { color: var(--secondary); }
+
+  /* 长内容折叠：正文默认三行、输出默认两行，点头部展开。 */
+  .fold { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .fold-text.is-clamped {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .fold.clamp-2 .fold-text.is-clamped { -webkit-line-clamp: 2; }
+  .fold-btn {
+    font: inherit; font-size: 11px; color: var(--accent); background: transparent;
+    border: 0; padding: 0; cursor: pointer; border-radius: 4px;
+  }
+  .fold-btn:hover { text-decoration: underline; }
+
+  /* 动作：默认卡片（现状），[data-actions="line"] 压成轻行 */
+  .act { display: flex; gap: 8px; align-items: flex-start; }
+  .act .surface {
+    flex: 1; min-width: 0; background: var(--card-2); border: 1px solid var(--separator);
+    border-radius: 10px; padding: 9px 12px;
+  }
+  .act .head { display: flex; align-items: center; gap: 8px; }
+  .act .title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .act .detail { font-size: 12px; color: var(--secondary); margin-top: 3px; }
+  .out-block { margin-top: 7px; }
+  .out-label { font-size: 11px; color: var(--secondary); margin-bottom: 3px; }
+  .out {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word; color: var(--label);
+    background: var(--card); border: 1px solid var(--separator); border-radius: 6px; padding: 6px 8px;
+  }
+  .hl { background: var(--wash); color: var(--accent); border-radius: 3px; }
+  .window[data-actions="line"] .act .surface {
+    background: transparent; border: 0; border-top: 1px solid var(--separator);
+    border-radius: 0; padding: 5px 0 1px;
+  }
+  .window[data-actions="line"] .act .title { font-weight: 500; }
+  .window[data-actions="line"] .act .out { background: transparent; border: 0; padding: 3px 0; }
+  .window[data-actions="line"] .act .out-block { margin-top: 3px; }
+
+  .badge { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex: none; font-size: 11px; color: var(--secondary); }
+  .badge.done { color: var(--success); }
+  .badge.failed { color: var(--danger); }
+  .badge.denied { color: var(--warning); }
+  .badge.waiting { color: var(--secondary); }
+  .spin { animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .caret { display: inline-block; width: 7px; height: 13px; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+
+  .act .actions { display: flex; gap: 8px; margin-top: 9px; }
+  .btn {
+    font: inherit; font-size: 12px; padding: 4px 12px; min-height: 28px; border-radius: 6px; cursor: pointer;
+    background: var(--card); color: var(--label); border: 1px solid var(--field-border);
+  }
+  .btn:hover:not(:disabled) { background: var(--wash); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.06); }
+  .btn:disabled { color: var(--tertiary); cursor: default; }
+  .btn.link { border: 0; background: transparent; color: var(--accent); padding-left: 2px; padding-right: 2px; text-decoration: underline; }
+
+  /* 空状态：必须给可点的下一步 */
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; padding: 24px 24px 205px; text-align: center;
+  }
+  .empty-state .es-icon { color: var(--tertiary); }
+  .empty-state .es-icon .glyph { width: 26px; height: 26px; }
+  .empty-state .es-title { font-size: 15px; font-weight: 600; }
+  .empty-state .es-desc { color: var(--secondary); }
+  .empty-state .es-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+
+  /* 输入卡片：浮在内容之上，材质由系统给 */
+  .composer-wrap {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 10px var(--col-pad) 6px;
+    background: linear-gradient(to bottom, rgba(255,255,255,0) 0, var(--content) 30px);
+  }
+  .composer {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid var(--separator); border-radius: 20px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 10px 28px rgba(0,0,0,.14);
+    padding: 10px 12px;
+  }
+  .composer.is-blocked { opacity: .6; }
+  .attachments { display: flex; gap: 8px; margin-bottom: 6px; }
+  .thumb {
+    position: relative; width: 56px; height: 56px; border-radius: 7px; overflow: visible;
+    background: var(--card-2); border: 1px solid var(--separator);
+  }
+  .thumb-art {
+    display: block; width: 100%; height: 100%; border-radius: 6px;
+    background:
+      linear-gradient(135deg, rgba(120,229,164,.55), rgba(48,113,74,.25) 60%, rgba(0,0,0,.05)),
+      var(--card);
+  }
+  .thumb-x {
+    position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%; border: 1px solid var(--separator); background: var(--card);
+    color: var(--label); cursor: pointer;
+  }
+  .thumb-x .glyph { width: 10px; height: 10px; }
+  .composer textarea {
+    font: inherit; width: 100%; resize: none; border: 0; background: transparent;
+    color: var(--label); padding: 2px 2px 0; min-height: 34px; line-height: 1.5;
+  }
+  .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .composer textarea::placeholder { color: var(--secondary); opacity: 1; }
+  .steer-note { margin: 2px 0 0 2px; font-size: 11px; color: var(--secondary); }
+  .composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .chip-btn {
+    display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12px;
+    color: var(--label); background: transparent; border: 1px solid var(--separator);
+    border-radius: 6px; padding: 3px 8px; min-height: 26px; cursor: pointer;
+  }
+  .chip-btn:hover { background: var(--separator); }
+  .send {
+    width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--accent); color: var(--on-accent); cursor: pointer;
+  }
+  .send:disabled { background: var(--separator); color: var(--tertiary); cursor: default; }
+  .status-line {
+    display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--secondary);
+    padding: 6px 4px 0;
+  }
+  .status-line > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+  .status-line .usage { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+
+  /* ── 结尾停在「思考中」时的尾部 ────────────────────────────────
+     这一版原型补的场景：一轮的最后停在模型的思考上（它正在想，屏幕上看不到别的新东西）。
+     问题是**这一块会一直长**，而画面钉在底部 —— 它每高一像素，上面的内容就被推上去一像素，
+     所以读者看到的是一整列字在抖。两种画法：
+       · data-think="now"：现在的实现 —— 取末尾三行，行数随内容在 1~3 之间变，高度就是内容说了算；
+       · data-think="slot"：建议 —— 三行**定高**的槽，文字贴底、长了从上面裁。槽高不随内容变，
+         于是转录一个字都不动（新内容从槽底往上顶）。
+     顶上那层渐隐是「上面还有」的提示，不是装饰：槽定高了，就得让读者知道字被裁过。 */
+  .live-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--secondary); }
+  .live-count { font-variant-numeric: tabular-nums; color: var(--tertiary); }
+  .live-text { margin: 4px 0 0; line-height: 1.55; white-space: pre-wrap; overflow: hidden; }
+  #window[data-think="slot"] .live-text {
+    height: calc(3 * 1.55em);          /* 三行，和上面的行高同一个数 */
+    display: flex; align-items: flex-end;   /* 文字贴底：短了不动，长了从顶部溢出 */
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);
+            mask-image: linear-gradient(to bottom, transparent, #000 18px);
+  }
+
+  .proto-play {
+    font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 7px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.18); color: #fff;
+  }
+  .proto-play[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .proto-play:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<svg class="vh" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="i-speech" viewBox="0 0 16 16"><path d="M2.6 3.2h10.8a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1H7.2l-3.6 2.6v-2.6H2.6a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  <symbol id="i-think" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.4v1.6M8 13v1.6M1.4 8h1.6M13 8h1.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-read" viewBox="0 0 16 16"><path d="M4 2.4h5l3 3v8.2H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 2.4v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  <symbol id="i-write" viewBox="0 0 16 16"><path d="M3 13l1.2-3.4 6.4-6.4 2.2 2.2-6.4 6.4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M10.6 3.2l2.2 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-grep" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-exec" viewBox="0 0 16 16"><rect x="2.2" y="3" width="11.6" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.6 6.4 6.6 8.2 4.6 10M8 10.6h3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.2 8.4 6.4 11.6 12.8 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.2 14.2 13H1.8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.4v3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".8" fill="currentColor"/></symbol>
+  <symbol id="i-deny" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 11.8 11.8 4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4.2c0 3-2.2 5.2-5 6.4-2.8-1.2-5-3.4-5-6.4V3.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 16 16"><path d="M8 13V3.4M4 7.2 8 3.2l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M8 1.8a3.2 3.2 0 0 0-3.2 3.2c0 1.3.8 2.2 1.4 3l.3 3.2 1.5 1.5 1.5-1.5.3-3.2c.6-.8 1.4-1.7 1.4-3A3.2 3.2 0 0 0 8 1.8Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-network" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 8h10.8M8 2.4c1.6 1.6 1.6 9.6 0 11.2M8 2.4c-1.6 1.6-1.6 9.6 0 11.2" fill="none" stroke="currentColor" stroke-width="1.1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.4" y="7" width="9.2" height="6.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 7V5.4a2.4 2.4 0 0 1 4.8 0V7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 5.2a1.4 1.4 0 0 1 1.4-1.4h2.4l1.4 1.6h5.4A1.4 1.4 0 0 1 14 6.8v5.2a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 12z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.4" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="12.6" cy="8" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-dotted" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="1.6 1.8"/></symbol>
+</svg>
+
+<div class="proto-bar" role="group" aria-label="原型对照条：切换后，同一个控件在同一处对比">
+  <span class="proto-title">会话页原型</span>
+
+  <span class="proto-group"><span class="lbl">密度</span>
+    <span class="seg" role="group" aria-label="布局密度">
+      <button type="button" data-prop="density" data-value="loose" aria-pressed="true">松</button>
+      <button type="button" data-prop="density" data-value="compact" aria-pressed="false">紧</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">分栏</span>
+    <span class="seg" role="group" aria-label="三栏比例">
+      <button type="button" data-prop="cols" data-value="wide" aria-pressed="true">建议</button>
+      <button type="button" data-prop="cols" data-value="narrow" aria-pressed="false">窄中栏</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">栏头间距</span>
+    <span class="seg" role="group" aria-label="栏头与搜索框的间距">
+      <button type="button" data-prop="headgap" data-value="tight" aria-pressed="false">现在</button>
+      <button type="button" data-prop="headgap" data-value="comfortable" aria-pressed="true">建议</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">标题条</span>
+    <span class="seg" role="group" aria-label="标题条的位置">
+      <button type="button" data-prop="title" data-value="inline" aria-pressed="true">栏内</button>
+      <button type="button" data-prop="title" data-value="bar" aria-pressed="false">工具栏同行</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">动作块</span>
+    <span class="seg" role="group" aria-label="动作块的重量">
+      <button type="button" data-prop="actions" data-value="card" aria-pressed="true">卡片</button>
+      <button type="button" data-prop="actions" data-value="line" aria-pressed="false">轻行</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">插话</span>
+    <span class="seg" role="group" aria-label="插话怎么归组">
+      <button type="button" data-prop="steer" data-value="inline" aria-pressed="true">留在本轮</button>
+      <button type="button" data-prop="steer" data-value="round" aria-pressed="false">另起一轮</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">时间分隔</span>
+    <span class="seg" role="group" aria-label="时间分隔的密度">
+      <button type="button" data-prop="times" data-value="sparse" aria-pressed="true">跨度大才显示</button>
+      <button type="button" data-prop="times" data-value="all" aria-pressed="false">每条都显示</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">长内容</span>
+    <span class="seg" role="group" aria-label="长内容默认展开还是折叠">
+      <button type="button" data-prop="long" data-value="folded" aria-pressed="true">默认折叠</button>
+      <button type="button" data-prop="long" data-value="open" aria-pressed="false">默认展开</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">末尾状态</span>
+    <span class="seg" role="group" aria-label="末尾那一轮的状态">
+      <button type="button" data-prop="status" data-value="running" aria-pressed="true">运行中</button>
+      <button type="button" data-prop="status" data-value="waiting" aria-pressed="false">等待确认</button>
+      <button type="button" data-prop="status" data-value="denied" aria-pressed="false">被拒绝</button>
+      <button type="button" data-prop="status" data-value="error" aria-pressed="false">出错</button>
+      <button type="button" data-prop="status" data-value="done" aria-pressed="false">完成</button>
+      <button type="button" data-prop="status" data-value="thinking" aria-pressed="false">思考中</button>
+    </span></span>
+
+  <!-- 这一版新加的对照：结尾停在「模型正在想」的时候，尾部那一块该怎么画。
+       不是两张静态图 —— 点「播放流式」会真的往里灌字，两种画法用同一份流，
+       右边那个读数会说「上面那些内容这一帧动了多少」。抖动只有动起来才看得见。 -->
+  <span class="proto-group"><span class="lbl">思考尾部</span>
+    <span class="seg" role="group" aria-label="流式思考怎么画">
+      <button type="button" data-prop="think" data-value="now" aria-pressed="false">现在：末尾三行</button>
+      <button type="button" data-prop="think" data-value="slot" aria-pressed="true">建议：三行定高槽</button>
+    </span></span>
+
+  <span class="proto-group">
+    <button class="proto-play" type="button" id="playStream" aria-pressed="false">播放流式</button>
+  </span>
+
+  <span class="proto-group"><span class="lbl">第三栏</span>
+    <span class="seg" role="group" aria-label="第三栏的内容">
+      <button type="button" data-prop="pane" data-value="session" aria-pressed="true">会话</button>
+      <button type="button" data-prop="pane" data-value="empty" aria-pressed="false">空状态</button>
+      <button type="button" data-prop="pane" data-value="noworkspace" aria-pressed="false">缺工作区</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">配色</span>
+    <span class="seg" role="group" aria-label="深浅色">
+      <button type="button" data-prop="scheme" data-value="system" aria-pressed="true">跟随系统</button>
+      <button type="button" data-prop="scheme" data-value="light" aria-pressed="false">浅色</button>
+      <button type="button" data-prop="scheme" data-value="dark" aria-pressed="false">深色</button>
+    </span></span>
+
+  <span class="proto-group"><span class="lbl">对比度</span>
+    <span class="seg" role="group" aria-label="增强对比度">
+      <button type="button" data-prop="contrast" data-value="system" aria-pressed="true">跟随系统</button>
+      <button type="button" data-prop="contrast" data-value="more" aria-pressed="false">增强</button>
+    </span></span>
+
+  <span class="proto-readouts"><span id="headgapReadout">栏头间距 12pt</span><span aria-hidden="true">·</span><span id="colsReadout">中栏 280pt</span><span aria-hidden="true">·</span><span id="tailReadout">尾部 —</span></span>
+</div>
+
+<div class="window" id="window" data-density="loose" data-cols="wide" data-headgap="comfortable"
+     data-title="inline" data-actions="card" data-steer="inline" data-times="sparse"
+     data-status="running" data-pane="session">
+
+  <div class="titlebar">
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="title">Wei Agent</span>
+    <span class="sub">3 条会话</span>
+  </div>
+
+  <div class="toolbar">
+    <span class="lead">
+      <button class="icon-btn" type="button" aria-label="设置"><svg class="glyph" aria-hidden="true"><use href="#i-gear"/></svg></button>
+    </span>
+
+    <!-- 标题条的第二种排法：抬到工具栏同一行，左边线与它描述的那一栏对齐，
+         右边留出分段控件与「更多」的落脚处（现状的做法）。 -->
+    <div class="toolbar-title">
+      <span class="dh-title">打磨会话页的层级</span>
+      <span class="dh-sub">deepseek-flash · Wei Agent</span>
+    </div>
+
+    <span class="grow"></span>
+
+    <span class="end">
+      <span class="tabs" role="tablist" aria-label="工作区视图">
+        <button type="button" role="tab" aria-selected="true">对话</button>
+        <button type="button" role="tab" aria-selected="false" disabled title="这个原型只画对话栏">改动</button>
+        <button type="button" role="tab" aria-selected="false" disabled title="这个原型只画对话栏">步骤</button>
+      </span>
+      <button class="icon-btn" type="button" id="moreButton" aria-haspopup="true" aria-expanded="false" aria-label="更多">
+        <svg class="glyph" aria-hidden="true"><use href="#i-more"/></svg>
+      </button>
+      <div class="menu" id="moreMenu" role="menu" aria-label="更多会话操作" hidden>
+        <button type="button" role="menuitem">新建会话</button>
+        <button type="button" role="menuitem" id="forkItem">Fork</button>
+        <button type="button" role="menuitem">Pin</button>
+        <hr>
+        <button type="button" role="menuitem" class="danger" id="deleteItem">删除会话</button>
+      </div>
+    </span>
+  </div>
+
+  <div class="columns">
+
+    <!-- 第一栏：工作区 -->
+    <nav class="col ws" aria-label="工作区">
+      <div class="brand">
+        <svg class="mark" width="29" height="18" viewBox="0 0 52 32" role="img" aria-label="Wei">
+          <path d="M52 7 L52 20.4138 C52 26.8127 46.6274 32 40 32 L12 32 C5.37258 32 0 26.8127 0 20.4138 L0 7 C0 7 15.7808 9.80708 26 10 C36.1818 10.1922 52 7 52 7 Z" style="fill:var(--mark-fill)"/>
+          <path d="M14.5 0 C19.1944 0 23 3.80558 23 8.5 L23 17.5 C23 22.1944 19.1944 26 14.5 26 C9.80558 26 6 22.1944 6 17.5 L6 10 L0 7 C3.14084 7.52347 6.0084 4.7933 8.20312 2.48633 C9.66048 0.954598 11.7188 0 14 0 Z" style="fill:var(--mark-ink)"/>
+          <path d="M37.5 0 C32.8056 0 29 3.80558 29 8.5 L29 17.5 C29 22.1944 32.8056 26 37.5 26 C42.19442 26 46 22.1944 46 17.5 L46 10 L52 7 C48.85916 7.52347 45.9916 4.7933 43.79688 2.48633 C42.33952 0.954598 40.2812 0 38 0 Z" style="fill:var(--mark-ink)"/>
+        </svg>
+        <span class="brand-name">Wei</span>
+      </div>
+      <div class="search">
+        <div class="field">
+          <svg class="glyph" aria-hidden="true"><use href="#i-grep"/></svg>
+          <input type="search" placeholder="搜索所有会话" aria-label="搜索所有会话">
+        </div>
+      </div>
+
+      <div class="section-title" role="heading" aria-level="2">工作区</div>
+      <ul class="rows">
+        <li><button class="row" type="button"><span class="row-icon" aria-hidden="true"><svg class="glyph"><use href="#i-plus"/></svg></span><span class="row-name">添加工作区…</span></button></li>
+        <li><button class="row" type="button" aria-current="true"><span class="row-icon" aria-hidden="true"><svg class="glyph"><use href="#i-folder"/></svg></span><span class="row-name">Wei Agent</span><span class="count">3</span></button></li>
+        <li><button class="row" type="button"><span class="row-icon" aria-hidden="true"><svg class="glyph"><use href="#i-folder"/></svg></span><span class="row-name">wei-site</span><span class="count">1</span></button></li>
+        <li><button class="row" type="button"><span class="row-icon" aria-hidden="true"><svg class="glyph"><use href="#i-folder"/></svg></span><span class="row-name">design-notes</span><span class="count">2</span></button></li>
+      </ul>
+    </nav>
+
+    <!-- 第二栏：会话 -->
+    <section class="col ss" aria-label="会话列表">
+      <div class="rows" style="padding-top:8px">
+        <button class="row" type="button"><span class="row-icon" aria-hidden="true"><svg class="glyph"><use href="#i-plus"/></svg></span><span class="row-name">新建会话</span></button>
+      </div>
+      <div class="section-title" role="heading" aria-level="2">置顶</div>
+      <ul class="rows">
+        <li><button class="sess" type="button"><span class="sess-title">把设置页的措辞过一遍</span><span class="sess-meta"><svg class="glyph" aria-hidden="true"><use href="#i-pin"/></svg>昨天</span></button></li>
+      </ul>
+      <div class="section-title" role="heading" aria-level="2">今天</div>
+      <ul class="rows">
+        <li><button class="sess" type="button" aria-current="true"><span class="sess-title">打磨会话页的层级</span><span class="sess-meta"><span class="chip">运行中</span>刚刚</span></button></li>
+        <li><button class="sess" type="button"><span class="sess-title">核对改动记录里的三条授权</span><span class="sess-meta">14 分钟前</span></button></li>
+        <li><button class="sess" type="button"><span class="sess-title">整理 glossary 的同义词</span><span class="sess-meta">1 小时前</span></button></li>
+      </ul>
+      <div class="section-title" role="heading" aria-level="2">更早</div>
+      <ul class="rows">
+        <li><button class="sess" type="button"><span class="sess-title">把模型名从配置里读出来</span><span class="sess-meta">昨天</span></button></li>
+        <li><button class="sess" type="button"><span class="sess-title">清除旧的 SUMMARY.md</span><span class="sess-meta">10 月 9 日</span></button></li>
+      </ul>
+    </section>
+
+    <!-- 第三栏：对话 -->
+    <main class="col detail" aria-label="对话">
+      <div class="warn-row" id="warnRow" hidden>
+        <span class="warn-glyph" aria-hidden="true"><svg class="glyph"><use href="#i-warn"/></svg></span>
+        <span class="warn-text">还没有工作区：Wei 需要一个文件夹才能干活。</span>
+        <button class="btn" type="button">选择文件夹</button>
+      </div>
+
+      <div class="detail-head" id="detailHead">
+        <div class="dh-title">打磨会话页的层级</div>
+        <div class="dh-sub">deepseek-flash · Wei Agent</div>
+      </div>
+
+      <div class="transcript" id="transcript" role="log" aria-label="对话记录">
+
+        <div class="time-sep" role="separator" aria-label="时间：昨天 21:40">
+          <span class="ts">昨天 21:40</span><span class="rule" aria-hidden="true"></span>
+        </div>
+
+        <section class="round" aria-label="第 1 轮">
+          <article class="msg user" aria-label="你：会话页的动作块太重了，一眼分不出哪句是模型说的、哪些是它干的活。给个原型，把层级拉开。">
+            <span class="stamp" aria-hidden="true">21:40</span>
+            <span class="stack-right">
+              <p class="bubble">会话页的动作块太重了，一眼分不出哪句是模型说的、哪些是它干的活。给个原型，把层级拉开。</p>
+            </span>
+          </article>
+
+          <article class="msg assistant" aria-label="Wei：问题不是动作块多，是它和正文用了同一套排版。">
+            <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-speech"/></svg></span>
+            <div class="content">
+              <div class="fold">
+                <p class="fold-text md is-clamped">问题不是动作块多，是它和正文用了同一套排版。把「说」和「做」分成两条线：正文是段落，动作是行。<br>动作缩到正文线后面，平时压成一行；要看输出时才立成卡片。<br>再往下有三处要定：<br>1. 一轮的边界：轮内收紧、轮间拉开。<br>2. 时间分隔：只在跨度超过十分钟或跨天时补一条。<br>3. 长内容：正文默认折三行，输出默认折两行，点头部展开。</p>
+                <button class="fold-btn" type="button" aria-expanded="false" data-more="显示全文（约 150 字）" data-less="收起">显示全文（约 150 字）</button>
+              </div>
+            </div>
+            <span class="stamp" aria-hidden="true">21:40</span>
+          </article>
+
+          <article class="thinking" aria-label="Wei 的思考过程">
+            <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-think"/></svg></span>
+            <div class="content">
+              <div class="fold clamp-2">
+                <p class="fold-text think-text is-clamped">读者要在两秒内分清「说」和「做」。动作不能和正文抢同一套排版：正文是段落，动作是行。卡片只在需要展开输出时立起来，平时压成一行，图标回答「读、写还是运行」。</p>
+                <button class="fold-btn" type="button" aria-expanded="false" data-more="思考过程" data-less="收起思考过程">思考过程</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="act" aria-label="动作：读取 docs/settings-prototype.html，完成">
+            <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-read"/></svg></span>
+            <div class="surface">
+              <div class="head">
+                <span class="title">读取 docs/settings-prototype.html</span>
+                <span class="badge done"><svg class="glyph" aria-hidden="true"><use href="#i-check"/></svg><span class="vh">完成</span></span>
+              </div>
+              <div class="detail">2.9 KB · 577 行</div>
+              <div class="out-block">
+                <div class="out-label">输出</div>
+                <div class="fold clamp-2">
+                  <div class="fold-text out is-clamped">  --accent: #30714A;          /* 白底 5.86:1 */
+  --on-accent: #FFFFFF;
+  --wash: #EBFBF1;
+  --selection: #D7F7E4;
+  --window: #ECECEC;
+  --sidebar: #F1F1F1;</div>
+                  <button class="fold-btn" type="button" aria-expanded="false" data-more="显示全部（12 行）" data-less="收起">显示全部（12 行）</button>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="act" aria-label="动作：搜索「--accent」，完成">
+            <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-grep"/></svg></span>
+            <div class="surface">
+              <div class="head">
+                <span class="title">搜索「--accent」</span>
+                <span class="badge done"><svg class="glyph" aria-hidden="true"><use href="#i-check"/></svg><span class="vh">完成</span></span>
+              </div>
+              <div class="detail">在 3 个文件里命中 14 处</div>
+              <div class="out-block">
+                <div class="out-label">输出</div>
+                <div class="fold clamp-2">
+                  <div class="fold-text out is-clamped">settings-prototype.html:24:  <span class="hl">--accent</span>: #30714A;   /* Brand.pine */
+settings-prototype.html:43:  <span class="hl">--accent</span>: #78E5A4;   /* Brand.mint */
+settings-prototype.html:56:  <span class="hl">--accent</span>: #245B3B;   /* pineDeep */</div>
+                  <button class="fold-btn" type="button" aria-expanded="false" data-more="显示全部（14 处）" data-less="收起">显示全部（14 处）</button>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="msg user steer" aria-label="你插话：顺便把时间分隔也收一收，别每条都挂时间。">
+            <span class="stack-right">
+              <span class="steer-label">插话</span>
+              <p class="bubble">顺便把时间分隔也收一收，别每条都挂时间。</p>
+            </span>
+          </article>
+
+          <article class="act" aria-label="动作：运行命令 node scripts/check.mjs，完成">
+            <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-exec"/></svg></span>
+            <div class="surface">
+              <div class="head">
+                <span class="title">运行命令：node scripts/check.mjs</span>
+                <span class="badge done"><svg class="glyph" aria-hidden="true"><use href="#i-check"/></svg><span class="vh">完成</span></span>
+              </div>
+              <div class="detail">命令已完成（退出码 0）</div>
+              <div class="out-block">
+                <div class="out-label">打印输出</div>
+                <div class="fold clamp-2">
+                  <div class="fold-text out is-clamped">检查 3 个原型文件…
+settings-prototype.html  通过
+conversation-prototype.html  通过</div>
+                  <button class="fold-btn" type="button" aria-expanded="false" data-more="显示全部（5 行）" data-less="收起">显示全部（5 行）</button>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="act" aria-label="动作：写入 docs/conversation-prototype.html，完成">
+            <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-write"/></svg></span>
+            <div class="surface">
+              <div class="head">
+                <span class="title">写入 docs/conversation-prototype.html</span>
+                <span class="badge done"><svg class="glyph" aria-hidden="true"><use href="#i-check"/></svg><span class="vh">完成</span></span>
+              </div>
+              <div class="detail">新增 1 个文件 · 41 KB</div>
+            </div>
+          </article>
+        </section>
+
+        <div class="time-sep" role="separator" aria-label="时间：今天 09:12">
+          <span class="ts">今天 09:12</span><span class="rule" aria-hidden="true"></span>
+        </div>
+
+        <section class="round" aria-label="第 2 轮">
+          <article class="msg user" aria-label="你：把错误和空状态也画出来，别只画顺利路径。">
+            <span class="stamp" aria-hidden="true">09:12</span>
+            <span class="stack-right">
+              <p class="bubble">把错误和空状态也画出来，别只画顺利路径。</p>
+            </span>
+          </article>
+
+          <div class="tail-card" data-status-card="running">
+            <article class="msg assistant" aria-label="Wei 正在回复">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-speech"/></svg></span>
+              <div class="content"><p class="md">五处一起画：正在跑、等待确认、被拒绝、出错，以及跑完。<span class="caret" aria-hidden="true"></span></p></div>
+            </article>
+            <article class="act" aria-label="动作：读取 Sources/WeiApp/Composer.swift，进行中">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-exec"/></svg></span>
+              <div class="surface">
+                <div class="head">
+                  <span class="title">读取 Sources/WeiApp/Composer.swift</span>
+                  <span class="badge running"><svg class="glyph spin" aria-hidden="true"><use href="#i-dotted"/></svg>进行中</span>
+                </div>
+                <div class="detail">正在读 · 12.6 KB</div>
+              </div>
+            </article>
+          </div>
+
+
+          <!-- 结尾停在「模型正在想」：这一版补的场景。
+               它和「运行中」不是一件事 —— 运行中可能是在读文件、在跑命令，屏幕上还有别的东西在动；
+               而这里的最后一件在动的事是模型的思考本身，正文一个字都还没出来。 -->
+          <div class="tail-card" data-status-card="thinking" hidden>
+            <article class="msg assistant" aria-label="Wei：五处一起画：正在跑、等待确认、被拒绝、出错，以及跑完。">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-speech"/></svg></span>
+              <div class="content"><p class="md">五处一起画：正在跑、等待确认、被拒绝、出错，以及跑完。</p></div>
+            </article>
+            <article class="thinking live" aria-label="Wei 正在思考" id="liveThink">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-think"/></svg></span>
+              <div class="content">
+                <div class="live-head">
+                  <span>思考中…</span>
+                  <span class="live-count" id="liveCount">0 字</span>
+                </div>
+                <!-- 流式文字对读屏是**关掉的**：一秒变八次的东西，读屏跟不上，只会把别的话淹掉。
+                     它旁边那句「Wei 正在思考」才是给读屏的入口（aria-label 在上面那条 article 上）。 -->
+                <p class="live-text think-text" id="liveText" aria-hidden="true"></p>
+              </div>
+            </article>
+          </div>
+          <div class="tail-card" data-status-card="waiting" hidden>
+            <article class="act" aria-label="动作：需要确认，改动工作区之外的权限">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-shield"/></svg></span>
+              <div class="surface">
+                <div class="head">
+                  <span class="title">需要确认：改动工作区之外的权限</span>
+                  <span class="badge waiting"><svg class="glyph" aria-hidden="true"><use href="#i-clock"/></svg>等待确认</span>
+                </div>
+                <div class="detail">允许后，这一步可以写 ~/Library/Application Support/wei 下的文件。拒绝后 Wei 跳过这一步，继续其余部分。</div>
+                <div class="actions">
+                  <button class="btn primary" type="button">允许</button>
+                  <button class="btn" type="button">拒绝</button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="tail-card" data-status-card="denied" hidden>
+            <article class="act" aria-label="动作：已拒绝改动工作区之外的权限">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-deny"/></svg></span>
+              <div class="surface">
+                <div class="head">
+                  <span class="title">已拒绝改动工作区之外的权限</span>
+                  <span class="badge denied"><svg class="glyph" aria-hidden="true"><use href="#i-deny"/></svg>已拒绝</span>
+                </div>
+                <div class="detail">这一步没有执行。把要写的东西挪进工作区，或到设置里放宽范围。</div>
+                <div class="actions"><button class="btn link" type="button">打开设置</button></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="tail-card" data-status-card="error" hidden>
+            <article class="act" aria-label="动作：出错了">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-warn"/></svg></span>
+              <div class="surface">
+                <div class="head">
+                  <span class="title">出错了</span>
+                  <span class="badge failed"><svg class="glyph" aria-hidden="true"><use href="#i-warn"/></svg>失败</span>
+                </div>
+                <div class="detail">连接模型失败：服务地址没有响应。检查服务地址，或换一个模型再发一次。</div>
+                <div class="actions"><button class="btn link" type="button">打开设置</button></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="tail-card" data-status-card="done" hidden>
+            <article class="msg assistant" aria-label="Wei：五处已经画好。">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-speech"/></svg></span>
+              <div class="content">
+                <p class="md">五处已经画好，写进 <code>docs/conversation-prototype.html</code>。每个状态都有图标、文字和颜色三种表达，把颜色关掉也读得出来。</p>
+              </div>
+            </article>
+            <article class="act" aria-label="动作：写入 docs/conversation-prototype.html，完成">
+              <span class="gutter" aria-hidden="true"><svg class="glyph"><use href="#i-write"/></svg></span>
+              <div class="surface">
+                <div class="head">
+                  <span class="title">写入 docs/conversation-prototype.html</span>
+                  <span class="badge done"><svg class="glyph" aria-hidden="true"><use href="#i-check"/></svg><span class="vh">完成</span></span>
+                </div>
+                <div class="detail">新增 1 个文件 · 41 KB</div>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+
+      <div class="empty-state" id="emptyView" hidden>
+        <div class="es-icon" aria-hidden="true"><svg class="glyph"><use href="#i-speech"/></svg></div>
+        <div class="es-title">说一句你想让它做的事</div>
+        <div class="es-desc">运行中再发一条消息就是插话，不会打断当前步骤。</div>
+        <div class="es-actions">
+          <button class="btn" type="button">统计这个工作区里还剩多少待办</button>
+          <button class="btn" type="button">给这个项目补一份 README</button>
+        </div>
+      </div>
+
+      <div class="composer-wrap" id="composerWrap">
+        <div class="composer" id="composerCard">
+          <div class="attachments">
+            <div class="thumb" role="img" aria-label="已附上 截屏 2026-10-11 14.08.png">
+              <span class="thumb-art" aria-hidden="true"></span>
+              <button class="thumb-x" type="button" aria-label="拿掉「截屏 2026-10-11 14.08.png」"><svg class="glyph" aria-hidden="true"><use href="#i-x"/></svg></button>
+            </div>
+          </div>
+          <textarea id="goalInput" rows="2" placeholder="想让 Wei 做什么？" aria-label="目标"></textarea>
+          <p class="steer-note" id="steerNote">插话（下一轮生效）</p>
+          <div class="composer-bar">
+            <button class="icon-btn" type="button" aria-label="加一张图" title="加一张图"><svg class="glyph" aria-hidden="true"><use href="#i-plus"/></svg></button>
+            <button class="chip-btn" type="button" aria-label="改动范围：可改工作区"><svg class="glyph" aria-hidden="true"><use href="#i-shield"/></svg>可改工作区</button>
+            <button class="chip-btn" type="button" aria-label="允许联网：关闭"><svg class="glyph" aria-hidden="true"><use href="#i-lock"/></svg>未联网</button>
+            <span class="grow"></span>
+            <button class="btn" type="button" id="cancelBtn">取消</button>
+            <button class="send" type="button" id="sendBtn" aria-label="执行（⌘↩）"><svg class="glyph" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+          </div>
+        </div>
+        <div class="status-line" aria-live="polite">
+          <span id="statusRunning"><svg class="glyph spin" aria-hidden="true"><use href="#i-dotted"/></svg>正在请求 deepseek-flash</span>
+          <span id="statusThinking" hidden><svg class="glyph spin" aria-hidden="true"><use href="#i-dotted"/></svg>正在思考</span>
+          <span id="statusIdle"><svg class="glyph" aria-hidden="true"><use href="#i-check"/></svg>就绪</span>
+          <span class="grow"></span>
+          <span class="usage">第 3 轮 · 已花 $0.04 / $1.00 · 上下文 12.4k（估算） · 缓存 8.2k · 71% 命中 · 出 356</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = {
+    density: "loose", cols: "wide", headgap: "comfortable", title: "inline",
+    actions: "card", steer: "inline", times: "sparse", long: "folded",
+    status: "running", think: "slot", pane: "session", scheme: "system", contrast: "system"
+  };
+  // 流式思考的模拟。这一版原型要回答的是一句抱怨：「结尾停在思考中的时候，内容一直抖」。
+  // 所以这里不画两张静态图，而是**真的往里灌字**：两种画法用同一份流，
+  // 一个每帧都在推上面的内容，一个纹丝不动。抖动只有动起来才看得见。
+  //
+  // 这段字是一份**像真的**思考：先复述要求，再定取舍，再自我怀疑一次 —— 模型想事情的样子。
+  var streamSource = "读者说的是结尾停在思考中的时候会抖。" +
+    "先把这两件事分开：运行中可能是在读文件、在跑命令，屏幕上还有别的东西在动；" +
+    "而这里最后一件在动的事是思考本身，正文一个字都还没出来。" +
+    "\n抖动的原因不在内容，在版式：这一块的高度是内容说了算的 —— 末尾三行，行数还会在 1 到 3 之间变。" +
+    "画面钉在底部，它每高一像素，上面的内容就被推上去一像素。" +
+    "\n所以解法不是少写点字，而是把高度钉死：三行的槽，文字贴底、长了从上面裁。" +
+    "\n还要留一个「上面还有」的线索，否则读者不知道自己错过了字。" +
+    "\n等一下 —— 折起来之后那一行会不会又跳一下？会，但那是**一次**，不是每秒八次。";
+  var streamAt = 0;
+  var streamTimer = null;
+  /// 本次播放里尾部高度的最小/最大值。**幅度**就是那块地在多大范围里跳。
+  var minHeight = Infinity;
+  var maxHeight = 0;
+
+  /// 末尾三行。**这就是现在的实现**：按 `\n` 切，取最后三条。
+  function tailLines(text, count) {
+    var lines = text.split("\n");
+    return lines.slice(Math.max(0, lines.length - count)).join("\n");
+  }
+
+  /// 把流灌进去。两种画法只差「显示哪一段、高度谁说了算」，用的是同一份文本。
+  ///
+  /// 读数报的是**尾部这一块的高度幅度**：从这次播放开始到现在，它最小多少、最大多少。
+  /// 这一条是量出来的、人人可复核的 —— 幅度 60px 就是「上面那一列字被推来推去 60 像素」。
+  function renderStream() {
+    var liveText = document.getElementById("liveText");
+    var liveCount = document.getElementById("liveCount");
+    var readout = document.getElementById("tailReadout");
+    var transcript = document.getElementById("transcript");
+    var block = document.getElementById("liveThink");
+    if (!liveText) return;
+
+    // 「现在」画末尾三行（和实现逐字一致）；「建议」画末尾一段，多出来的由槽自己裁。
+    liveText.textContent = state.think === "now" ? tailLines(streamText(), 3) : streamText().slice(-160);
+    liveCount.textContent = streamText().length + " 字";
+
+    // 画面对齐到**底部**，和实现里的 defaultScrollAnchor(.bottom) 是同一件事 ——
+    // 不钉底，长度变化只会往下长，上面的内容一动不动，那就不叫抖了。
+    if (state.status === "thinking") transcript.scrollTop = transcript.scrollHeight;
+
+    var height = Math.round(block.getBoundingClientRect().height);
+    if (height < minHeight) minHeight = height;
+    if (height > maxHeight) maxHeight = height;
+    readout.textContent = "尾部 " + height + "px · 本次幅度 " + minHeight + "–" + maxHeight + "px";
+  }
+
+  function streamText() { return streamSource.slice(0, streamAt); }
+
+  function tickStream() {
+    if (streamAt >= streamSource.length) { stopStream(); return; }
+    // 一次几个字：真推流也是这个颗粒度，一次一个字的抖和一次五个字的抖是两回事。
+    streamAt = Math.min(streamSource.length, streamAt + 3 + Math.floor(Math.random() * 4));
+    renderStream();
+  }
+
+  function startStream() {
+    if (streamTimer) return;
+    if (streamAt >= streamSource.length) { streamAt = 0; minHeight = Infinity; maxHeight = 0; }
+    streamTimer = setInterval(tickStream, 120);
+    var button = document.getElementById("playStream");
+    button.setAttribute("aria-pressed", "true");
+    button.textContent = "停止";
+  }
+
+  function stopStream() {
+    if (streamTimer) clearInterval(streamTimer);
+    streamTimer = null;
+    var button = document.getElementById("playStream");
+    button.setAttribute("aria-pressed", "false");
+    button.textContent = streamAt >= streamSource.length ? "重放流式" : "播放流式";
+  }
+
+  function setFold(fold, open) {
+    var text = fold.querySelector(".fold-text");
+    if (text) text.classList.toggle("is-clamped", !open);
+    var btn = fold.querySelector(".fold-btn");
+    if (btn) {
+      btn.setAttribute("aria-expanded", String(open));
+      btn.textContent = open ? (btn.getAttribute("data-less") || "收起") : (btn.getAttribute("data-more") || "显示全部");
+    }
+  }
+
+  function apply() {
+    var root = document.documentElement;
+    var win = document.getElementById("window");
+
+    ["density", "cols", "headgap", "title", "actions", "steer", "times", "status", "think", "pane"].forEach(function (key) {
+      win.setAttribute("data-" + key, state[key]);
+    });
+
+    if (state.scheme === "system") root.removeAttribute("data-scheme");
+    else root.setAttribute("data-scheme", state.scheme);
+    if (state.contrast === "system") root.removeAttribute("data-contrast");
+    else root.setAttribute("data-contrast", state.contrast);
+
+    document.querySelectorAll(".seg button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(state[b.getAttribute("data-prop")] === b.getAttribute("data-value")));
+    });
+
+    var openFolds = state.long === "open";
+    document.querySelectorAll(".fold").forEach(function (fold) { setFold(fold, openFolds); });
+
+    document.querySelectorAll("[data-status-card]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-status-card") !== state.status;
+    });
+
+    var pane = state.pane;
+    document.getElementById("transcript").hidden = pane !== "session";
+    document.getElementById("emptyView").hidden = pane !== "empty" && pane !== "noworkspace";
+    document.getElementById("warnRow").hidden = pane !== "noworkspace";
+
+    // 「运行中」与「思考中」都是**还在跑**：输入区、取消、禁止删除这些行为一样。
+    // 它们的区别只在那句话说的是什么 —— 一个在跑命令，一个在想。
+    var active = state.status === "running" || state.status === "thinking";
+    document.getElementById("statusRunning").hidden = state.status !== "running";
+    document.getElementById("statusThinking").hidden = state.status !== "thinking";
+    document.getElementById("statusIdle").hidden = active;
+    document.getElementById("steerNote").hidden = !active;
+    document.getElementById("cancelBtn").hidden = !active;
+    document.getElementById("forkItem").disabled = active;
+    document.getElementById("deleteItem").disabled = active;
+
+    // 换状态或换画法时幅度重新起算：不然「现在」那边的 60px 会被记到「建议」头上。
+    minHeight = Infinity;
+    maxHeight = 0;
+    if (state.status === "thinking") {
+      // 进这个场景时先给一段已有的思考，否则那一块是空的，看着像坏了。
+      if (streamAt === 0) streamAt = 72;
+      renderStream();
+    } else {
+      stopStream();
+      document.getElementById("tailReadout").textContent = "尾部 —";
+    }
+
+    var noWorkspace = pane === "noworkspace";
+    document.getElementById("composerCard").classList.toggle("is-blocked", noWorkspace);
+    document.getElementById("sendBtn").disabled = noWorkspace;
+    document.getElementById("goalInput").disabled = noWorkspace;
+    document.querySelectorAll("#emptyView .btn").forEach(function (b) { b.disabled = noWorkspace; });
+
+    document.getElementById("headgapReadout").textContent = state.headgap === "tight" ? "栏头间距 4pt" : "栏头间距 12pt";
+    document.getElementById("colsReadout").textContent = state.cols === "narrow" ? "中栏 248pt" : "中栏 280pt";
+  }
+
+  document.querySelectorAll(".seg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      state[b.getAttribute("data-prop")] = b.getAttribute("data-value");
+      apply();
+    });
+  });
+
+  document.querySelectorAll(".fold-btn").forEach(function (b) {
+    b.addEventListener("click", function () {
+      setFold(b.closest(".fold"), b.getAttribute("aria-expanded") !== "true");
+    });
+  });
+
+  // 「播放流式」：这一个按钮是**给这一版原型用的**，不属于 App。
+  // 它顺手把场景切到「思考中」—— 否则在别的状态上按下去什么也看不见，读者会以为坏了。
+  document.getElementById("playStream").addEventListener("click", function () {
+    if (streamTimer) { stopStream(); return; }
+    if (state.status !== "thinking") { state.status = "thinking"; apply(); }
+    startStream();
+  });
+
+  var moreButton = document.getElementById("moreButton");
+  var moreMenu = document.getElementById("moreMenu");
+  moreButton.addEventListener("click", function (event) {
+    event.stopPropagation();
+    var willOpen = moreMenu.hidden;
+    moreMenu.hidden = !willOpen;
+    moreButton.setAttribute("aria-expanded", String(willOpen));
+  });
+  moreMenu.addEventListener("click", function (event) { event.stopPropagation(); });
+  document.addEventListener("click", function () {
+    if (!moreMenu.hidden) {
+      moreMenu.hidden = true;
+      moreButton.setAttribute("aria-expanded", "false");
+    }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !moreMenu.hidden) {
+      moreMenu.hidden = true;
+      moreButton.setAttribute("aria-expanded", "false");
+      moreButton.focus();
+    }
+  });
+
+  apply();
+})();
+</script>
+</body>
+</html>

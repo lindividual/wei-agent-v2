@@ -31,7 +31,15 @@ final class ProviderTests: XCTestCase {
     let record = EventLog.Record(seq: 0, timestampMillis: 0,
                                  event: .codeRun(requestID: "c1", source: "print(1)", outcome: outcome))
     let messages = Projection.messages(from: [record], systemPrompt: "sys")
-    guard case let .tool(_, content)? = messages.last else { return XCTFail("应投影出 tool 结果") }
+    // 这条记录是单独一条 codeRun，没有配对的 assistant tool_calls —— 真实日志里这种形状出现在
+    // 压缩把一次调用和它的结果切开之后。它在协议上不能是 role=tool（provider 会拒掉整条请求），
+    // 所以投影把它降级成一条 user 侧的事实；**内容一个字都不能丢**，这才是这条测试守的东西。
+    let content: String
+    switch messages.last {
+    case let .tool(_, text)?: content = text
+    case let .user(text, _)?: content = text
+    default: return XCTFail("应投影出结果，实际最后一条是 \(String(describing: messages.last))")
+    }
     XCTAssertTrue(content.contains("找到 11 处"), "print 输出必须回灌。实际: \(content)")
     XCTAssertTrue(content.contains("42"))
     XCTAssertTrue(content.contains("effect"))
@@ -41,6 +49,25 @@ final class ProviderTests: XCTestCase {
     let decoded = try JSONDecoder().decode(RunOutcome.self, from: Data(legacy.utf8))
     XCTAssertEqual(decoded.log, "", "缺 log 的旧事件要能解码，否则历史会话直接失效")
     XCTAssertEqual(decoded.value, "old")
+  }
+
+  /// 思考必须先被解析出来 —— 本地原来的实现只读 `content`，
+  /// 于是模型想事情的那几分钟里推给界面的东西是空的，看起来就是卡死。
+  func testReasoningContentIsParsed() throws {
+    let deepseek = #"{"choices":[{"message":{"content":"答案","reasoning_content":"先想一下"}}]}"#
+    let parsed = try OpenAICompatProvider.parse(Data(deepseek.utf8))
+    XCTAssertEqual(parsed.text, "答案")
+    XCTAssertEqual(parsed.reasoning, "先想一下")
+
+    // 别家叫 reasoning；两个名字都要认
+    let other = #"{"choices":[{"message":{"content":"答案","reasoning":"换个名字"}}]}"#
+    XCTAssertEqual(try OpenAICompatProvider.parse(Data(other.utf8)).reasoning, "换个名字")
+
+    // 没有思考的响应不能因此变成空
+    let plain = #"{"choices":[{"message":{"content":"只有正文"}}]}"#
+    let bare = try OpenAICompatProvider.parse(Data(plain.utf8))
+    XCTAssertEqual(bare.text, "只有正文")
+    XCTAssertEqual(bare.reasoning, "")
   }
 
   func testDescribeFallsBackToRawBody() {

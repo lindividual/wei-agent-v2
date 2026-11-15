@@ -42,6 +42,8 @@
 
 - iOS 用系统字体 SF Pro 与系统 Text Style（`body` / `headline` / `callout` / `footnote` / `caption1`），**不要写死字号**；这样才自动支持 Dynamic Type。
 - iOS/iPadOS 正文默认 17pt，最小 11pt；Web 正文不小于 16px。
+- **本项目不再有自己的排版标尺。** 字号、间距、圆角、材质一律用平台默认：文字只写系统 Text Style（`.body` / `.headline` / `.callout` / `.subheadline` / `.title2`），间距用 stack 自己的默认间距与 `.padding()`，浮层用 `.glassEffect`。**禁止再引入 `TypeScale` / `Space` / `Radius` 这类命名的尺度枚举** —— 那是设计系统，本项目已经清掉；要调就调在调用点，让那个数字显眼。
+- macOS 上系统 Text Style 的实测尺寸：`.largeTitle` 26 / `.title` 22 / `.title2` 17 / `.title3` 15 / `.headline` 13 粗 / `.subheadline` 11 / `.body` 13 / `.callout` 12 / `.footnote` 10 / `.caption` 10 / `.caption2` 10。macOS 正文是 13pt，不是 iOS 的 17pt —— 引用 iOS 的数字前先看这条。
 - 字重只用 Regular / Medium / Semibold / Bold，避免 Thin、Light、Ultralight（消息气泡正文尤其）。
 - 层级靠字号+字重+颜色三者区分，并在用户放大字号后仍成立；同屏少用字体家族数量。
 - 必须支持 Dynamic Type：布局要能在大字号下把横向并排的元素（时间戳、状态徽标）改为纵向堆叠，多列减为单列，宁可换行不要截断。
@@ -50,6 +52,7 @@
 - 不要内嵌系统字体文件，也不要用彩色 emoji 堆装饰。
 - 颜色优先用系统语义色（`label` / `secondaryLabel` / `systemRed` / `separator`），它们自带 vibrancy、深浅色与 Increase Contrast 变体。
 - 自定义色必须同时提供：浅色版、深色版、以及各自的高对比版本；只做一个外观视为缺陷。
+  - 现状：品牌绿**四套都齐了** —— `Wei.Appearance` 存浅色 / 深色 / 高对比浅色 / 高对比深色四个值，`Wei.Palette.dynamic` 用 `bestMatch` 一次问清（含 `accessibilityHighContrast*`）。`DesignTests` 把每条比值算出来，文字色按 **7:1** 守着。`Wei.Appearance.fixed` 是唯一的例外，给**不是文字**的东西（标志）：它四种情形共用一组色，因为它是一张图。
 - 同一颜色不要在界面里表示两件不同的事（品牌色既表示"可点"又用来装饰正文，会造成误读）。
 - 地图视图等大面积背景会改变相邻控件的观感：内容层与控件层的配色要一起测试，半透明栏体上的颜色要单独复核。
 - 让用户选色时用系统 `ColorPicker`，不自绘取色器。
@@ -131,6 +134,7 @@
 - [ ] 错误/空状态给了下一步动作而不是只报告问题？
 - [ ] 按下即有反馈，手势可打断、可改向？高频路径没有多余的等待与动画？
 - [ ] 通知有明确目的、当前会话可见时不重复打扰、没有启动即索权？
+- [ ] 没有重新引入设计系统标尺（`TypeScale` / `Space` / `Radius`），字号只写系统 Text Style？
 
 ## 出处
 

@@ -62,7 +62,7 @@ final class EndToEndTests: XCTestCase {
     // 第一次：两个 effect 都真执行。用作用域保证 EventLog 的 flock 在重开前释放
     do {
       let first = try makeStack(workspace: workspace, journalPath: journalPath)
-      let firstReport = try first.loop.run(goal: "统计 TODO 并写入 SUMMARY.md", maxTurns: 5)
+      let firstReport = try first.loop.run(goal: "统计 TODO 并写入 SUMMARY.md", limits: .init(maxTurns: 5))
       XCTAssertTrue(firstReport.finished)
       XCTAssertEqual(firstReport.turns, 3)
       XCTAssertEqual(first.journal.executions, 2, "write 与 exec 都应真执行")
@@ -75,7 +75,7 @@ final class EndToEndTests: XCTestCase {
 
     // 第二次：全新对象、同一个 journal 文件 —— 模拟进程重启后的重跑
     let resumed = try makeStack(workspace: workspace, journalPath: journalPath)
-    let resumedReport = try resumed.loop.run(goal: "统计 TODO 并写入 SUMMARY.md", maxTurns: 5)
+    let resumedReport = try resumed.loop.run(goal: "统计 TODO 并写入 SUMMARY.md", limits: .init(maxTurns: 5))
     XCTAssertTrue(resumedReport.finished)
     XCTAssertEqual(resumed.journal.executions, 0, "重放不得产生任何新执行")
     XCTAssertEqual(resumed.journal.replayHits, 2, "write 与 exec 都应命中记录")

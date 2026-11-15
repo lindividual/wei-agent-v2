@@ -80,7 +80,7 @@ final class DurabilityTests: XCTestCase {
     let id = "sess"
     do {
       let log = try EventLog(directory: dir, sessionID: id)
-      try log.append(.userPrompt(text: "数一下仓库里的 TODO"))
+      try log.append(.userPrompt(text: "数一下仓库里的 TODO", images: []))
       try log.append(.modelTurn(text: "好的", requests: [
         PrimitiveRequest(id: "r1", primitive: .runCode, arguments: "(() => 1 + 1)()")
       ]))
@@ -91,7 +91,7 @@ final class DurabilityTests: XCTestCase {
     let records = try reopened.load()
     XCTAssertEqual(records.count, 3)
     XCTAssertEqual(records.map(\.seq), [0, 1, 2])
-    XCTAssertEqual(records.first?.event, .userPrompt(text: "数一下仓库里的 TODO"))
+    XCTAssertEqual(records.first?.event, .userPrompt(text: "数一下仓库里的 TODO", images: []))
     XCTAssertEqual(records[2].event, .summary(fromSeq: 0, toSeq: 0, text: "用户要求统计 TODO"))
   }
 
@@ -115,7 +115,7 @@ final class DurabilityTests: XCTestCase {
     do {
       let log = try EventLog(directory: dir, sessionID: "s")
       fileURL = log.sessionFileURL
-      try log.append(.userPrompt(text: "hello"))
+      try log.append(.userPrompt(text: "hello", images: []))
     }
     // 模拟崩溃留下的半行
     let handle = try FileHandle(forWritingTo: fileURL)

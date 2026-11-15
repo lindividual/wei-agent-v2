@@ -4,28 +4,38 @@ import Foundation
 public struct ModelReply: Sendable {
   public let text: String
   public let requests: [PrimitiveRequest]
+  /// provider 报的用量。不是所有 provider、所有传输都报（流式尤其），
+  /// 读不到就是 nil —— 那时上下文占用退回纯估算，功能不因此失效。
+  public let usage: Usage?
+  /// 模型的**思考**。它不进上下文（见 `SessionEvent.reasoning`），
+  /// 存在的理由是屏幕：一次提问可能跑十几次模型调用，只推流正文的话，
+  /// 模型想事情的那几分钟里界面一片空白，看起来就是卡死。
+  public let reasoning: String
 
-  public init(text: String, requests: [PrimitiveRequest]) {
-    self.text = text; self.requests = requests
+  public init(text: String, requests: [PrimitiveRequest], usage: Usage? = nil,
+              reasoning: String = "") {
+    self.text = text; self.requests = requests; self.usage = usage; self.reasoning = reasoning
   }
 }
 
 public protocol Provider: Sendable {
   /// `onTextDelta` 有值时走流式；nil 时一次性返回。UI 靠它显示实时文本。
+  /// `onReasoningDelta` 是思考增量，只喂界面、不进上下文。
   /// `onNotice` 用于把「正在重试」这类中间状态透出去，不影响动作语义。
   func complete(messages: [ChatMessage],
                 onTextDelta: (@Sendable (String) -> Void)?,
+                onReasoningDelta: (@Sendable (String) -> Void)?,
                 onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply
 }
 
 public extension Provider {
   func complete(messages: [ChatMessage]) throws -> ModelReply {
-    try complete(messages: messages, onTextDelta: nil, onNotice: nil)
+    try complete(messages: messages, onTextDelta: nil, onReasoningDelta: nil, onNotice: nil)
   }
 
   func complete(messages: [ChatMessage],
                 onTextDelta: (@Sendable (String) -> Void)?) throws -> ModelReply {
-    try complete(messages: messages, onTextDelta: onTextDelta, onNotice: nil)
+    try complete(messages: messages, onTextDelta: onTextDelta, onReasoningDelta: nil, onNotice: nil)
   }
 }
 
@@ -87,18 +97,28 @@ public final class ScriptedProvider: Provider, @unchecked Sendable {
 
   public func complete(messages: [ChatMessage],
                        onTextDelta: (@Sendable (String) -> Void)?,
+                       onReasoningDelta: (@Sendable (String) -> Void)?,
                        onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
     lock.lock()
     promptsSeen.append(messages)
     let reply = replies.isEmpty ? ModelReply(text: "done", requests: []) : replies.removeFirst()
     lock.unlock()
 
-    if simulateStreaming, let onTextDelta {
-      for chunk in reply.text.split(separator: " ") {
-        onTextDelta(chunk + " ")
-        Thread.sleep(forTimeInterval: 0.03)
+    if simulateStreaming {
+      if let onReasoningDelta, !reply.reasoning.isEmpty {
+        for chunk in reply.reasoning.split(separator: " ") {
+          onReasoningDelta(chunk + " ")
+          Thread.sleep(forTimeInterval: 0.03)
+        }
+      }
+      if let onTextDelta {
+        for chunk in reply.text.split(separator: " ") {
+          onTextDelta(chunk + " ")
+          Thread.sleep(forTimeInterval: 0.03)
+        }
       }
     } else {
+      if let onReasoningDelta, !reply.reasoning.isEmpty { onReasoningDelta(reply.reasoning) }
       onTextDelta?(reply.text)
     }
     return reply
@@ -112,10 +132,15 @@ public struct OpenAICompatProvider: Provider {
     public var apiKey: String
     public var model: String
     public var temperature: Double
+    /// 这个模型能不能看图。默认由模型名推出来（`ImageSupport`），也可以明说 ——
+    /// 测试要能分别构造「能看」和「不能看」两种，而不必真的去猜一个名字。
+    public var seesImages: Bool
 
-    public init(endpoint: URL, apiKey: String, model: String, temperature: Double = 0.2) {
+    public init(endpoint: URL, apiKey: String, model: String, temperature: Double = 0.2,
+                seesImages: Bool? = nil) {
       self.endpoint = endpoint; self.apiKey = apiKey
       self.model = model; self.temperature = temperature
+      self.seesImages = seesImages ?? ImageSupport.seesImages(model: model)
     }
 
     /// 默认服务地址与模型名。界面、命令行、配置三处的兜底值都引用这里，避免各写一份。
@@ -144,7 +169,12 @@ public struct OpenAICompatProvider: Provider {
   }
 
   private let config: Config
-  private let tools: [[String: Any]]
+  /// 工具 schema。
+  ///
+  /// `nonisolated(unsafe)` 是**有意的逃生门**：`Any` 不是 Sendable，编译器查不了。
+  /// 这里安全是因为它是 `let`、初始化后再不改动，而内容是 `Toolkit.toolSchemas()` 造的
+  /// 纯值字面量（字符串与数组），没有一个引用类型。改这个字段之前先看这条。
+  nonisolated(unsafe) private let tools: [[String: Any]]
 
   public init(config: Config, tools: [[String: Any]]) {
     self.config = config; self.tools = tools
@@ -152,18 +182,28 @@ public struct OpenAICompatProvider: Provider {
 
   public func complete(messages: [ChatMessage],
                        onTextDelta: (@Sendable (String) -> Void)?,
+                       onReasoningDelta: (@Sendable (String) -> Void)?,
                        onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
     var lastError: Error?
     for attempt in 1...RetryPolicy.maxAttempts {
       let emitted = EmittedFlag()
-      let wrapped: (@Sendable (String) -> Void)? = onTextDelta.map { sink in
-        { piece in
+      // 思考与正文共用同一个「已经吐过东西」的标记：思考推出去之后重发，
+      // 屏幕上会出现两遍思考，那和正文重复是同一种坏。
+      // 闭包类型写出来而不是让它推断：推断出来的那层是非 Sendable 的，
+      // 再转成 @Sendable 会触发「may introduce data races」。
+      func watch(_ sink: (@Sendable (String) -> Void)?) -> (@Sendable (String) -> Void)? {
+        guard let sink else { return nil }
+        let wrapped: @Sendable (String) -> Void = { piece in
           emitted.value = true
           sink(piece)
         }
+        return wrapped
       }
+      let wrapped = watch(onTextDelta)
+      let wrappedReasoning = watch(onReasoningDelta)
       do {
-        return try perform(messages: messages, onTextDelta: wrapped)
+        return try perform(messages: messages, onTextDelta: wrapped,
+                           onReasoningDelta: wrappedReasoning)
       } catch {
         lastError = error
         guard attempt < RetryPolicy.maxAttempts,
@@ -179,11 +219,12 @@ public struct OpenAICompatProvider: Provider {
   }
 
   private func perform(messages: [ChatMessage],
-                       onTextDelta: (@Sendable (String) -> Void)?) throws -> ModelReply {
+                       onTextDelta: (@Sendable (String) -> Void)?,
+                       onReasoningDelta: (@Sendable (String) -> Void)?) throws -> ModelReply {
     var body: [String: Any] = [
       "model": config.model,
       "temperature": config.temperature,
-      "messages": messages.map(Self.encode),
+      "messages": messages.map { Self.encode($0, seesImages: config.seesImages) },
       "tools": tools,
       "tool_choice": "auto",
     ]
@@ -196,7 +237,7 @@ public struct OpenAICompatProvider: Provider {
     if let onTextDelta {
       body["stream"] = true
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
-      return try Self.stream(request, onTextDelta: onTextDelta)
+      return try Self.stream(request, onTextDelta: onTextDelta, onReasoningDelta: onReasoningDelta)
     }
     request.httpBody = try JSONSerialization.data(withJSONObject: body)
     let (data, response) = try Self.send(request)
@@ -212,11 +253,14 @@ public struct OpenAICompatProvider: Provider {
   /// 这里用 Task + 信号量把异步的 URLSession.bytes 桥回同步函数 —— 调用方是 agent 线程而不是主线程，
   /// 所以阻塞它是安全的（主线程绝不能进来）。
   static func stream(_ request: URLRequest,
-                     onTextDelta: @escaping @Sendable (String) -> Void) throws -> ModelReply {
+                     onTextDelta: @escaping @Sendable (String) -> Void,
+                     onReasoningDelta: (@Sendable (String) -> Void)? = nil) throws -> ModelReply {
     let semaphore = DispatchSemaphore(value: 0)
     nonisolated(unsafe) var text = ""
+    nonisolated(unsafe) var reasoning = ""
     nonisolated(unsafe) var calls: [Int: (id: String, name: String, arguments: String)] = [:]
     nonisolated(unsafe) var failure: Error?
+    nonisolated(unsafe) var latestUsage: Usage?
 
     Task {
       do {
@@ -236,10 +280,20 @@ public struct OpenAICompatProvider: Provider {
           let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
           if payload == "[DONE]" { break }
           guard let data = payload.data(using: .utf8),
-                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let delta = (root["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]
+                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+          else { continue }
+          // usage 常常单独一条、没有 choices —— 先读它，否则会被下面那个 guard 跳过
+          if let usage = root["usage"] as? [String: Any] { latestUsage = Self.usage(from: usage) }
+          guard let delta = (root["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]
           else { continue }
 
+          // DeepSeek 叫 reasoning_content，别家叫 reasoning。先读它 ——
+          // 思考不进上下文，但没有它，模型想事情的那几分钟里屏幕是空的。
+          if let piece = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String),
+             !piece.isEmpty {
+            reasoning += piece
+            onReasoningDelta?(piece)
+          }
           if let piece = delta["content"] as? String, !piece.isEmpty {
             text += piece
             onTextDelta(piece)
@@ -263,19 +317,22 @@ public struct OpenAICompatProvider: Provider {
     semaphore.wait()
 
     if let failure { throw failure }
-    let requests = calls.sorted { $0.key < $1.key }.compactMap { _, call -> PrimitiveRequest? in
-      guard let primitive = Primitive(rawValue: call.name) else { return nil }
-      return PrimitiveRequest(id: call.id.isEmpty ? "call-\(UUID().uuidString.prefix(6))" : call.id,
-                              primitive: primitive,
+    let requests = calls.sorted { $0.key < $1.key }.map { _, call -> PrimitiveRequest in
+      PrimitiveRequest.decode(id: call.id.isEmpty ? "call-\(UUID().uuidString.prefix(6))" : call.id,
+                              name: call.name,
                               arguments: call.arguments.isEmpty ? "{}" : call.arguments)
     }
-    return ModelReply(text: text, requests: requests)
+    return ModelReply(text: text, requests: requests, usage: latestUsage, reasoning: reasoning)
   }
 
-  static func encode(_ message: ChatMessage) -> [String: Any] {
+  /// 一条消息 → 请求体里的一项。
+  ///
+  /// `seesImages` 只对提问有用，理由见 `ImageSupport`：图片是随提问走的，
+  /// 而「这个模型看不看得见」是这一条消息要不要变成 content parts 的唯一理由。
+  static func encode(_ message: ChatMessage, seesImages: Bool = true) -> [String: Any] {
     switch message {
     case let .system(text): return ["role": "system", "content": text]
-    case let .user(text): return ["role": "user", "content": text]
+    case let .user(text, images): return user(text: text, images: images, seesImages: seesImages)
     case let .assistant(text, calls):
       guard !calls.isEmpty else { return ["role": "assistant", "content": text] }
       return [
@@ -290,6 +347,36 @@ public struct OpenAICompatProvider: Provider {
     }
   }
 
+  /// 读者的提问，带上它附的图。
+  ///
+  /// **没有图时 content 是一个字符串，不是数组。** 那是上游的默认形状，也是录制下来的请求
+  /// 夹具的形状；数组只有图片这一件事需要它，为它把所有消息都改成数组是白改。
+  ///
+  /// 图按 `data:` URL 送出去 —— 这是 OpenAI 兼容family（DeepSeek 也在内）认的形状：
+  /// `{"type":"image_url","image_url":{"url":"data:image/png;base64,…"}}`。
+  ///
+  /// 模型看不见图时，**图不会静默消失**：它在那个位置留下一句「附图已省略」。
+  /// 静默丢掉是最坏的一种处理 —— 读者以为它看了，而模型答的是别的东西，
+  /// 双方都没有任何线索说明中间少了什么。
+  static func user(text: String, images: [ImagePart], seesImages: Bool) -> [String: Any] {
+    guard !images.isEmpty else { return ["role": "user", "content": text] }
+    var parts: [[String: Any]] = []
+    // 文字在前：先说要它做什么，再说看什么 —— 和读者写下这句话的顺序一致。
+    if !text.isEmpty { parts.append(["type": "text", "text": text]) }
+    for image in images {
+      if seesImages {
+        parts.append(["type": "image_url", "image_url": ["url": image.dataURL]])
+      } else {
+        parts.append(["type": "text", "text": omittedImage])
+      }
+    }
+    return ["role": "user", "content": parts]
+  }
+
+  /// 看不见图的模型读到的那一句话。它同时告诉模型「这里本来有张图」，
+  /// 这样它至少可以说「我看不了图」，而不是对着空内容编。
+  static let omittedImage = "（附图已省略：当前模型看不了图）"
+
   static func parse(_ data: Data) throws -> ModelReply {
     guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let choices = root["choices"] as? [[String: Any]],
@@ -299,13 +386,26 @@ public struct OpenAICompatProvider: Provider {
     var requests: [PrimitiveRequest] = []
     for (index, call) in ((message["tool_calls"] as? [[String: Any]]) ?? []).enumerated() {
       guard let function = call["function"] as? [String: Any],
-            let name = function["name"] as? String,
-            let primitive = Primitive(rawValue: name) else { continue }
-      let arguments = function["arguments"] as? String ?? "{}"
-      requests.append(PrimitiveRequest(id: call["id"] as? String ?? "call-\(index)",
-                                       primitive: primitive, arguments: arguments))
+            let name = function["name"] as? String else { continue }
+      requests.append(PrimitiveRequest.decode(id: call["id"] as? String ?? "call-\(index)",
+                                              name: name,
+                                              arguments: function["arguments"] as? String ?? "{}"))
     }
-    return ModelReply(text: message["content"] as? String ?? "", requests: requests)
+    return ModelReply(text: message["content"] as? String ?? "", requests: requests,
+                      usage: (root["usage"] as? [String: Any]).map(Self.usage(from:)),
+                      reasoning: (message["reasoning_content"] as? String)
+                        ?? (message["reasoning"] as? String) ?? "")
+  }
+
+  /// 用量字段各家的名字不一样：DeepSeek 是 `prompt_cache_hit_tokens`，
+  /// OpenAI 是 `prompt_tokens_details.cached_tokens`。两个都读，读不到就是 0。
+  static func usage(from object: [String: Any]) -> Usage {
+    let cached = (object["prompt_cache_hit_tokens"] as? Int)
+      ?? ((object["prompt_tokens_details"] as? [String: Any])?["cached_tokens"] as? Int)
+      ?? 0
+    return Usage(promptTokens: object["prompt_tokens"] as? Int ?? 0,
+                 completionTokens: object["completion_tokens"] as? Int ?? 0,
+                 cachedTokens: cached)
   }
 
   /// URLSession 的同步桥：turn 循环自身是同步的，唯一长时间阻塞的点在这里。

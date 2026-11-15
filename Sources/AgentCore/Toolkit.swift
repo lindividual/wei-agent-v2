@@ -20,6 +20,13 @@ public final class Toolkit {
   public var approver: Approver?
   /// 每次裁决的通知口，TurnLoop 用它把决定写进 Context Log（可审计）。
   public var approvalObserver: ((ApprovalRequest, ApprovalDecision) -> Void)?
+  /// 这个工作目录的 MCP 服务器。
+  ///
+  /// 为 nil、或一台都没配时，网关既不在能力表里，也不在发给模型的 schema 里 ——
+  /// 于是没有服务器的机器发出去的请求与这个功能出现之前逐字节相同。
+  public var mcp: MCPHub?
+  /// 这个工作目录里能看到的技能。为 nil、或一个都没有时，system prompt 一字节不变。
+  public var skills: SkillLibrary?
 
   /// 能力表：改动这里会同时改掉注入面、schema 与投影。
   /// summary 里必须写清空集与边界，否则模型只能靠猜（真实运行中踩过 grep 哨兵串的坑）。
@@ -40,6 +47,14 @@ public final class Toolkit {
     .init("job_stop", ["id"], summary: "终止某个后台 job，返回状态"),
   ]
 
+  /// 这个实例真正拿在手上的能力表：内置的那些，加上（只在配置了 MCP 服务器时）MCP 网关。
+  ///
+  /// **有条件的只有网关**，理由见 `MCPProtocol`：一台服务器都没配的机器，不该在提示词里读到、
+  /// 也不该在请求体里带上一个够不到任何地方的 mcp。其余能力一字不动。
+  public var capabilities: [CodeRuntime.Capability] {
+    Self.capabilities + (mcp?.hasConfiguredServers == true ? [MCPProtocol.capability()] : [])
+  }
+
   /// 幂等等级。读类不过门（重放它们没有代价），写类必须过门。
   /// `session` 表示「会话内的进程监管」：进程随宿主消失，重启后无从重放，
   /// 而且内容寻址去重会挡住合法的重复启动（同一命令起两个服务）。所以不进 journal。
@@ -47,13 +62,18 @@ public final class Toolkit {
     "read": .pure, "list": .pure, "grep": .pure,
     "write": .idempotent, "edit": .idempotent, "exec": .needsKey,
     "request_access": .needsKey,
+    // 网关：服务器那边的工具是任意代码，可能写、可能取、可能问人 —— 与 exec 同一档。
+    "mcp": .needsKey,
     "job_start": .session, "job_output": .session, "job_wait": .session, "job_stop": .session,
   ]
 
   public init(workspace: Workspace, journal: Journal, policy: SandboxPolicy,
               sessionID: String, limits: CodeRuntime.Limits = .init(),
               budget: ContextBudget = .init(windowTokens: 65_536),
-              executor: Executor = Executor()) {
+              executor: Executor = Executor(),
+              mcp: MCPHub? = nil, skills: SkillLibrary? = nil) {
+    self.mcp = mcp
+    self.skills = skills
     self.workspace = workspace
     self.journal = journal
     self.policy = policy
@@ -72,6 +92,10 @@ public final class Toolkit {
   /// 这个进程内实例现在只用于生成 surface 文档与测试；真正执行脚本走 `runScript`。
   public private(set) lazy var runtime: CodeRuntime = makeRuntime(limits: limits)
 
+  /// 工具 schema 每个请求都进请求体，是每个请求的固定开销。缓存它：它只由能力表决定，
+  /// 而能力表是 static let。
+  public private(set) lazy var toolSchemaTokens = Projection.toolSchemaTokens(toolSchemas())
+
   /// 是否用 seatbelt 包住 helper。诊断时可关。
   public var sandboxHelper = true
   /// 显式指定 helper 路径（测试注入用）。nil 时按「与当前可执行文件同目录」查找。
@@ -88,7 +112,7 @@ public final class Toolkit {
   public func runScript(_ source: String, shouldCancel: (() -> Bool)? = nil) -> CodeRuntime.Outcome {
     let outcome: CodeRuntime.Outcome
     if let runner = outOfProcess {
-      outcome = runner.execute(source, capabilities: Self.capabilities,
+      outcome = runner.execute(source, capabilities: capabilities,
                                handlers: handlers(), shouldCancel: shouldCancel)
     } else {
       // 降级必须说出来：静默地在主进程里跑不可信代码是最糟的失败方式
@@ -104,12 +128,12 @@ public final class Toolkit {
   }
 
   public func makeRuntime(limits: CodeRuntime.Limits) -> CodeRuntime {
-    CodeRuntime(limits: limits, capabilities: Self.capabilities, handlers: handlers())
+    CodeRuntime(limits: limits, capabilities: capabilities, handlers: handlers())
   }
 
   public func handlers() -> [String: CodeRuntime.Handler] {
     var table: [String: CodeRuntime.Handler] = [:]
-    for capability in Self.capabilities {
+    for capability in capabilities {
       table[capability.name] = { [weak self] args in
         guard let self else { return "runtime 已释放" }
         guard args.count == capability.parameters.count else {
@@ -136,7 +160,9 @@ public final class Toolkit {
       return (result.text, EffectOutcome(status: result.ok ? .applied : .failed, detail: result.text))
     }
 
-    let identity = Self.identity(kind: kind, arguments: arguments)
+    let identity = kind == "mcp" && arguments.count == 3
+      ? Self.mcpIdentity(server: arguments[0], tool: arguments[1], arguments: arguments[2])
+      : Self.identity(kind: kind, arguments: arguments)
     switch journal.claim(kind: kind, identity: identity, sessionID: sessionID) {
     case let .execute(slot):
       let result = perform(kind: kind, arguments: arguments)
@@ -239,6 +265,8 @@ public final class Toolkit {
       return attempt { try workspace.edit(args[0], find: args[1], replace: args[2]) }
     case ("exec", let args) where args.count == 1:
       return runCommand(args[0])
+    case ("mcp", let args) where args.count == 3:
+      return mcpCall(server: args[0], tool: args[1], arguments: args[2])
     case ("job_start", let args) where args.count == 1:
       return attempt { try jobs.start(command: args[0], policy: policy, workspace: workspace.root) }
     case ("job_output", let args) where args.count == 1:
@@ -273,8 +301,45 @@ public final class Toolkit {
     }
   }
 
+  /// 网关的落地：问一台服务器有什么，或者调它的一个工具。
+  ///
+  /// 三种「够不到」都回一条**能照着改**的话，而不是一句错误：没有配置服务器、没有这台服务器、
+  /// 这台服务器没有这个工具。这个方法的读者是模型 —— 一句点了「现在有什么」的拒绝，是它能行动的。
+  private func mcpCall(server: String, tool: String, arguments: String) -> (text: String, ok: Bool) {
+    guard let hub = mcp, hub.hasConfiguredServers else {
+      return ("没有配置 MCP 服务器，什么也没做。在 ~/.wei/mcp.json 或工作区里的 .mcp.json 里写一台，再重试。",
+              false)
+    }
+    // 起进程可能慢（一次握手有时限），但这一步得在这里兜一下：TOOLKIT 这一层不认识 TurnLoop
+    // 在第一次请求之前做过什么，而 "配置是这一轮才改的" 是真实存在的。
+    hub.startIfNeeded()
+    guard let connection = hub.connection(named: server) else {
+      return (MCPProtocol.unknownServerMessage(server, servers: hub.allServers), false)
+    }
+    // 只给 server 不给 tool = 先问它有什么。这一步是「按需」的落点：
+    // 完整的参数 schema 只在这一刻才花出去。
+    if tool.isEmpty { return (MCPProtocol.describeMessage(connection.server), true) }
+    guard connection.tools.contains(where: { $0.name == tool }) else {
+      return (MCPProtocol.unknownToolMessage(connection.server, name: tool), false)
+    }
+    do {
+      let (text, isError) = try connection.call(tool: tool, argumentsJSON: arguments)
+      return (budgetClamp(text), !isError)
+    } catch {
+      return ("调用 \(server) 的 \(tool) 没有成功：\(error)", false)
+    }
+  }
+
   private func attempt(_ work: () throws -> String) -> (text: String, ok: Bool) {
     do { return (try work(), true) } catch { return ("错误: \(error)", false) }
+  }
+
+  /// 网关调用的身份：服务器、工具名、以及参数的摘要。
+  ///
+  /// 它不走通用的那条（那条只保留第一个参数的原样，其余做摘要）：对网关来说第一个参数是服务器名，
+  /// 第二个是工具名 —— 把工具名摘要掉，审计记录里就只剩一个哈希，读不出调的是谁。
+  public static func mcpIdentity(server: String, tool: String, arguments: String) -> String {
+    "\(server)|\(tool)|\(contentHash(arguments))"
   }
 
   /// 内容寻址身份必须跨进程稳定：Swift 的 `hashValue` 每进程随机加盐，用它做身份会让重放永远失效。
@@ -292,10 +357,10 @@ public final class Toolkit {
   // MARK: - 发给模型的 tool schema（由同一张能力表派生）
 
   public func toolSchemas() -> [[String: Any]] {
-    let surface = Self.capabilities
+    let surface = capabilities
       .map { "\($0.name)(\($0.parameters.joined(separator: ", ")))" }
       .joined(separator: "; ")
-    return [
+    var schemas: [[String: Any]] = [
       [
         "type": "function",
         "function": [
@@ -317,7 +382,7 @@ public final class Toolkit {
           "parameters": [
             "type": "object",
             "properties": [
-              "kind": ["type": "string", "enum": Self.capabilities.map(\.name)],
+              "kind": ["type": "string", "enum": capabilities.map(\.name)],
               "arguments": ["type": "array", "items": ["type": "string"]],
             ],
             "required": ["kind", "arguments"],
@@ -349,24 +414,42 @@ public final class Toolkit {
         ],
       ],
     ]
+    // 网关只在真的有服务器可够时才声明。否则模型会拿到一个够不到任何地方的 mcp，
+    // 而这个工作目录没配服务器却改变了请求字节 —— 「没用到就不欠一次前缀失效」的规矩就破了。
+    if mcp?.hasConfiguredServers == true { schemas.append(MCPProtocol.schema()) }
+    return schemas
   }
 }
 
 /// system prompt 走实测路线：Pi 约 400 token。这里只留不可推导的东西 ——
 /// 环境契约由能力表生成，不写「什么时候用哪个工具」的判别性说明。
 public enum SystemPrompt {
-  public static func text(workspace: URL, surfaceDoc: String, policy: SandboxPolicy) -> String {
+  /// 一次 system prompt 的拼装。
+  ///
+  /// 技能名单与 MCP 目录**只在非空时**追加，而且各自是纯函数：一个技能都没找到、一台服务器都没配的
+  /// 机器，发出去的是与这两个功能出现之前逐字节相同的一段文字 —— 连一次前缀缓存失效都不欠。
+  /// 反过来，它们的内容变了（读者加了一个技能、把一台服务器关了）提示词就该变，
+  /// 那正是「提示词不许与现实漂移」这条规矩要的方向：一次前缀失效远比一份说错的话便宜。
+  public static func text(workspace: URL, surfaceDoc: String, policy: SandboxPolicy,
+                          skills: [Skill] = [],
+                          mcpServers: [MCPProtocol.Server] = []) -> String {
+    // 网关那一行跟着「有没有服务器」走：没有服务器却让模型读到第五个动作，
+    // 是在教它去够一个不存在的东西。
+    let mcpAction = mcpServers.isEmpty ? "" : """
+
+    - mcp：够到本工作目录配置的 MCP 服务器上的工具。只给 server 就先问它有什么；    给 server + tool + arguments 就是调用。见下面的「MCP 服务器」一节。
     """
+    var text = """
     你是在用户 macOS 机器上工作的编码 agent。工作区：\(workspace.path)
 
     可用能力（这些同时也是 run_code 里能调用的函数）：
     \(surfaceDoc)
 
-    四个动作：
+    动作：
     - run_code：写 JavaScript 调用上面的能力做搜索、聚合、批处理。运行时没有文件系统、网络、定时器，也不能 import；print(...) 的输出会回传。
     - effect：不写代码直接执行一次具名能力（kind 取上面能力名之一，arguments 是参数数组）。
     - exec：沙箱内跑 shell（档位 \(policy.level.rawValue)\(policy.allowNetwork ? "，允许网络" : "，无网络")）。
-    - wait：等待后台任务或用户插话。
+    - wait：等待后台任务或用户插话。\(mcpAction)
 
     规则：
     1. 所有 path 都是工作区内的相对路径（如 `src/main.swift`）。绝对路径会被拒绝。
@@ -376,5 +459,10 @@ public enum SystemPrompt {
     5. 返回值形态以能力说明为准（例如 grep 无匹配返回空串）。若某个结果看起来不可靠，用另一种方式核实后再下结论。
     6. 需要联网或取消沙箱时，先调用 request_access 征得同意；不要在被拒后反复重试同一件事。
     """
+    let skillSection = SkillFile.catalog(skills)
+    if !skillSection.isEmpty { text += "\n\n" + skillSection }
+    let mcpSection = MCPProtocol.catalogPrompt(mcpServers)
+    if !mcpSection.isEmpty { text += "\n\n" + mcpSection }
+    return text
   }
 }

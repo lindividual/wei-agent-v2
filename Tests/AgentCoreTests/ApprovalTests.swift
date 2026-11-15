@@ -78,7 +78,7 @@ final class ApprovalTests: XCTestCase {
     ])
     let loop = TurnLoop(provider: provider, toolkit: toolkit, log: log)
 
-    _ = try loop.run(goal: "装个依赖", maxTurns: 3)
+    _ = try loop.run(goal: "装个依赖", limits: .init(maxTurns: 3))
 
     let decisions = try log.load().compactMap { record -> SessionEvent? in
       if case .approval = record.event { return record.event }

@@ -8,11 +8,26 @@ let package = Package(
   platforms: [.macOS(.v26)],
   products: [
     .library(name: "AgentCore", targets: ["AgentCore"]),
-    .executable(name: "wei", targets: ["wei"]),
+    // 开发用 CLI；不能再叫 wei，否则和 App target Wei 在大小写不敏感的文件系统上串台。
+    .executable(name: "wei-cli", targets: ["wei-cli"]),
     .executable(name: "wei-runtime", targets: ["WeiRuntime"]),
-    .executable(name: "WeiApp", targets: ["WeiApp"]),
+    // 唯一的产品 App。打包成 Wei.app，见 scripts/build-app.sh。
+    .executable(name: "Wei", targets: ["Wei"]),
+    // 图标生成器：把 WeiDesign 里的标志写成打包用的 .icns / PNG。单独一个可执行文件，
+    // 因为它要在命令行里跑（build-app.sh），不能拖上一个 SwiftUI 的 runloop。
+    .executable(name: "WeiIcon", targets: ["WeiIcon"]),
   ],
   targets: [
+    // 品牌资产单独一个 target：品牌色、标志的路径、以及对比度算术 —— 它们是能被检查的事实
+    // （品牌色过不过 AA、两条笔画对不对得成镜像），而检查必须放在能链接到它们的地方。
+    // **样式不在这里**：字号、间距、圆角、材质一律交还给平台，见 AGENTS.md §4。
+    .target(name: "WeiDesign"),
+    // markdown 的解析单独一层：**纯逻辑、不碰 IO**，所以两个前端和测试都能链接它。
+    // 它只把文本翻成「块 + 行内 span」，怎么画是 WeiApp 的事 —— 见 Markdown.swift 开头的理由。
+    .target(name: "WeiMarkdown"),
+    // 内核：纯逻辑，**不许碰 IO**。这条边界由 `KernelBoundaryTests` 每次 `swift test` 守着 ——
+    // Swift 没有 MoonBit 那种「编到 js/wasm 就编译不过」的强制，所以用一条会跑的检查代替。
+    .target(name: "WeiKernel", swiftSettings: [.swiftLanguageMode(.v5)]),
     .target(
       name: "CQuickJS",
       cSettings: [
@@ -24,13 +39,14 @@ let package = Package(
     ),
     .target(
       name: "AgentCore",
-      dependencies: ["CQuickJS"],
+      dependencies: ["CQuickJS", "WeiKernel"],
       swiftSettings: [.swiftLanguageMode(.v5)],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     .executableTarget(
-      name: "wei",
+      name: "wei-cli",
       dependencies: ["AgentCore"],
+      path: "Legacy/wei-cli",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
@@ -38,14 +54,31 @@ let package = Package(
       dependencies: ["AgentCore"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
+    // 旧三栏外壳：只做参考和测试，不再作为产品打包。
     .executableTarget(
-      name: "WeiApp",
-      dependencies: ["AgentCore"],
+      name: "WeiClassic",
+      dependencies: ["AgentCore", "WeiDesign", "WeiMarkdown"],
+      path: "Legacy/WeiApp",
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    // 产品 App：一个助理、一条对话、多个任务。
+    .executableTarget(
+      name: "Wei",
+      dependencies: ["AgentCore", "WeiDesign"],
+      path: "Sources/Wei",
+      swiftSettings: [.swiftLanguageMode(.v5)],
+      linkerSettings: [.linkedLibrary("sqlite3")]
+    ),
+    // 图标生成器。只依赖 WeiDesign：标志的坐标全在那边，这里不重抄一份。
+    .executableTarget(
+      name: "WeiIcon",
+      dependencies: ["WeiDesign"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
       name: "AgentCoreTests",
-      dependencies: ["AgentCore"],
+      // WeiClassic 也进来：旧外壳那套「每条会话一份运行态」的规则还在测。
+      dependencies: ["AgentCore", "WeiDesign", "WeiMarkdown", "WeiClassic"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
   ]

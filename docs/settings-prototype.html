@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wei 设置 · 原型</title>
+<style>
+  /*
+    这个文件是**原型**，不是产品界面：它要回答的是「设置页怎么分组、上限怎么填」，
+    所以颜色与排版照 macOS 系统设置的样子做（系统字体、13pt 正文、分组卡片），
+    用语义色，深浅色与增强对比度四套都写出来。
+    产品界面本身是 SwiftUI，字号一律回系统 Text Style（见 AGENTS.md §4）。
+  */
+  :root {
+    color-scheme: light dark;
+    --window: #ECECEC;
+    --sidebar: #F1F1F1;
+    --card: #FFFFFF;
+    --label: #000000;
+    --secondary: #6E6E73;
+    --tertiary: #A8A8AD;
+    --separator: rgba(0,0,0,.10);
+    --hairline: rgba(0,0,0,.16);
+    --accent: #30714A;          /* 白底 5.86:1（Brand.pine） */
+    --on-accent: #FFFFFF;
+    --wash: #EBFBF1;            /* mint 15% 叠白 */
+    --selection: #D7F7E4;       /* mint 30% 叠白 */
+    --field: #FFFFFF;
+    --field-border: rgba(0,0,0,.18);
+    --warning: #9A4B00;         /* 白底 4.6:1 */
+    --shadow: 0 1px 2px rgba(0,0,0,.10), 0 6px 18px rgba(0,0,0,.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --window: #323232;
+      --sidebar: #2A2A2A;
+      --card: #1E1E1E;
+      --label: #FFFFFF;
+      --secondary: #9B9B9B;
+      --tertiary: #6D6D6D;
+      --separator: rgba(255,255,255,.12);
+      --hairline: rgba(255,255,255,.22);
+      --accent: #78E5A4;        /* 深底 10.75:1（Brand.mint） */
+      --on-accent: #0E2A1B;
+      --wash: #324A3B;
+      --selection: #395A46;
+      --field: #1C1C1C;
+      --field-border: rgba(255,255,255,.22);
+      --warning: #FFB340;
+      --shadow: 0 1px 2px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.45);
+    }
+  }
+  /* 增强对比度：同一个色相的另一组值（更暗 / 更亮），洗色更实 —— 淡到看不见就等于没选中。 */
+  @media (prefers-contrast: more) {
+    :root {
+      --accent: #245B3B;          /* 白底 7.97:1 */
+      --wash: #DCF8E7;
+      --selection: #C4F4D7;
+      --separator: rgba(0,0,0,.24);
+      --secondary: #4A4A4F;
+    }
+  }
+  @media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+    :root { --accent: #A6F2C6; --wash: #3D624C; --selection: #467659; --secondary: #C7C7C7; }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--label);
+    background: #8A8A8E;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 16px 40px;
+  }
+  @media (prefers-color-scheme: dark) { body { background: #1A1A1A; } }
+
+  /* ── 原型自己的对照条：不属于 App ────────────────────────────── */
+  .proto-bar { width: 760px; max-width: 100%; display: flex; align-items: center; gap: 10px; }
+  .proto-bar .proto-title { font-weight: 600; }
+  .proto-bar .hint { color: rgba(255,255,255,.75); font-size: 11px; margin-left: auto; }
+  @media (prefers-color-scheme: dark) { .proto-bar .hint { color: rgba(255,255,255,.6); } }
+  .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.35); border-radius: 7px; overflow: hidden; }
+  .seg button {
+    font: inherit; font-size: 12px; padding: 3px 10px; border: 0; cursor: pointer;
+    background: rgba(255,255,255,.18); color: #fff;
+  }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .seg button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+  /* ── 窗口 ─────────────────────────────────────────────────── */
+  .window {
+    width: 760px; max-width: 100%; height: 560px;
+    background: var(--window); border-radius: 10px; overflow: hidden;
+    box-shadow: var(--shadow); display: flex; flex-direction: column;
+  }
+  .titlebar {
+    height: 38px; flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; background: var(--window); border-bottom: 1px solid var(--separator);
+  }
+  .lights { display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #FF5F57; } .lights i:nth-child(2) { background: #FEBC2E; }
+  .lights i:nth-child(3) { background: #28C840; }
+  .titlebar .title { font-weight: 600; }
+  .body { flex: 1; display: flex; min-height: 0; }
+
+  /* ── 侧栏（默认布局） ──────────────────────────────────────── */
+  .sidebar {
+    flex: none; width: 176px; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--sidebar); border-right: 1px solid var(--separator); overflow: auto;
+  }
+  .sidebar button {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    font: inherit; color: var(--label); background: transparent; border: 0; cursor: pointer;
+    padding: 5px 8px; border-radius: 6px;
+  }
+  .sidebar button:hover { background: var(--separator); }
+  .sidebar button[aria-selected="true"] { background: var(--selection); }
+  .sidebar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .sidebar .icon { width: 18px; text-align: center; color: var(--accent); font-size: 12px; }
+
+  /* ── 顶部标签（对照布局：同一份 DOM，只换排布） ───────────── */
+  .window[data-layout="tabs"] .body { flex-direction: column; }
+  .window[data-layout="tabs"] .sidebar {
+    width: auto; flex-direction: row; gap: 4px; padding: 6px 10px;
+    border-right: 0; border-bottom: 1px solid var(--separator); overflow-x: auto;
+  }
+  .window[data-layout="tabs"] .sidebar button { width: auto; white-space: nowrap; }
+  .window[data-layout="tabs"] .sidebar .icon { display: none; }
+
+  /* ── 详情 ─────────────────────────────────────────────────── */
+  .detail { flex: 1; overflow: auto; padding: 14px 16px 24px; min-width: 0; }
+  .group { margin-bottom: 18px; }
+  .group > h2 { font-size: 11px; font-weight: 600; color: var(--secondary); margin: 0 0 6px 2px; }
+  .card { background: var(--card); border-radius: 9px; box-shadow: 0 0 0 .5px var(--hairline); overflow: hidden; }
+  .row { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; }
+  .row + .row { border-top: 1px solid var(--separator); }
+  .row .main { flex: 1; min-width: 0; }
+  .row .help { font-size: 11px; color: var(--secondary); margin-top: 2px; }
+  .row .control { flex: none; display: flex; align-items: center; gap: 6px; padding-top: 1px; }
+  .footer { font-size: 11px; color: var(--secondary); padding: 6px 2px 0; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+  .stack { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+  .btn {
+    font: inherit; padding: 2px 10px; border-radius: 6px; cursor: pointer;
+    background: var(--card); color: var(--label); border: 1px solid var(--field-border);
+  }
+  .btn:hover { background: var(--wash); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type="text"], input[type="password"] {
+    font: inherit; color: var(--label); background: var(--field);
+    border: 1px solid var(--field-border); border-radius: 6px; padding: 2px 6px; min-width: 0;
+  }
+  /* 占位符**不是装饰**：空框里那三个数就是「默认值」，是要读的信息。
+     所以它按正文的次要色（浅色 5.2:1 / 深色 4.9:1），不按更淡的第三级色（2.4:1）。 */
+  input::placeholder { color: var(--secondary); opacity: 1; }
+  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input.wide { width: 220px; }
+  input.num { width: 78px; text-align: right; }
+
+  /* 开关：macOS 的样子，但底层是真的 checkbox —— 键盘与读屏都走原生那条路 */
+  .switch { position: relative; display: inline-flex; align-items: center; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .switch .track {
+    width: 38px; height: 22px; border-radius: 11px; background: var(--hairline);
+    transition: background .12s linear; display: block;
+  }
+  .switch .knob {
+    position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+    /* 滑块用「画在 accent 上的颜色」，不是固定的白：深色外观的 accent 是亮 mint，
+       白滑块压在它上面几乎看不见 —— 与 App 里 onAccent 是同一条规则。 */
+    background: var(--on-accent); box-shadow: 0 1px 2px rgba(0,0,0,.35); transition: transform .12s ease-out;
+  }
+  .switch input:checked ~ .track { background: var(--accent); }
+  .switch input:checked ~ .knob { transform: translateX(16px); }
+  .switch input:focus-visible ~ .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .switch .track, .switch .knob { transition: none; } }
+
+  .radio { display: flex; flex-direction: column; gap: 6px; }
+  .radio label { display: flex; align-items: flex-start; gap: 8px; }
+  .radio input { margin: 2px 0 0; accent-color: var(--accent); }
+  .radio .choice-help { font-size: 11px; color: var(--secondary); }
+
+  .note { width: 760px; max-width: 100%; color: rgba(255,255,255,.85); font-size: 12px; line-height: 1.6; }
+  @media (prefers-color-scheme: dark) { .note { color: rgba(255,255,255,.62); } }
+  .note code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .warn { display: flex; gap: 6px; align-items: flex-start; color: var(--warning); font-size: 11px; }
+  .warn .glyph { flex: none; }
+  .preview { font-size: 11px; color: var(--secondary); background: var(--wash); border-radius: 7px; padding: 8px 10px; }
+  .preview b { color: var(--label); font-weight: 600; }
+  .preview ul { margin: 4px 0 0; padding-left: 16px; }
+  .hidden { display: none !important; }
+  .nowrap { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <span class="proto-title">设置原型</span>
+  <div class="seg" role="group" aria-label="布局对照">
+    <button type="button" data-layout="sidebar" aria-pressed="true">左侧分类</button>
+    <button type="button" data-layout="tabs" aria-pressed="false">顶部标签</button>
+  </div>
+  <span class="hint">两种布局是同一份内容，只是排布不同 —— 用来定这一件事</span>
+</div>
+
+<div class="window" id="window" data-layout="sidebar">
+  <div class="titlebar">
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="title">设置</span>
+  </div>
+  <div class="body">
+    <nav class="sidebar" id="sidebar" role="tablist" aria-label="设置分类"></nav>
+    <main class="detail" id="detail"></main>
+  </div>
+</div>
+
+<p class="note">
+  原型说明：点分类切换页面；上限那页<b>留空就是用默认值</b>（灰字就是那个默认值），数字可以改，
+  下面的「在用的上限」和提示会跟着变；右上角可以切换「左侧分类 / 顶部标签」两种布局来对比。<br>
+  产品实现是 SwiftUI（<code>SettingsView</code>），这份 HTML 只用来定分组、措辞与数值的单位。
+</p>
+
+<script>
+/* 分类。名字与图标和 SwiftUI 里那一份一一对应。 */
+var PANES = [
+  { id: "model",     title: "模型",         icon: "◆" },
+  { id: "workspace", title: "工作区",       icon: "▤" },
+  { id: "access",    title: "可改动的范围", icon: "⛨" },
+  { id: "limits",    title: "运行上限",     icon: "◎" },
+  { id: "advanced",  title: "高级",         icon: "⚙" }
+];
+
+/* 出厂默认。产品里是 SessionLimits.builtIn 一处常量，这里的三个数必须和它一致。 */
+var DEFAULTS = { turns: 100, cost: 1, seconds: 1200 };
+
+/* 内置价目表（美元 / 百万 token，取高峰价）。界面在模型没有单价时会把话说出来。 */
+var CATALOG = {
+  "deepseek-chat":   { input: 0.30, cached: 0.006, output: 1.20 },
+  "deepseek-flash":  { input: 0.30, cached: 0.006, output: 1.20 },
+  "deepseek-v4-pro": { input: 1.32, cached: 0.044, output: 3.96 },
+  "gpt-4o":          null
+};
+
+/* 界面的状态。`turns` / `cost` / `minutes` 为 0 = **用户没说**（留空），用 DEFAULTS。 */
+var state = {
+  pane: "model",
+  model: "deepseek-chat",
+  serviceAddress: "https://api.deepseek.com",
+  offline: true,
+  workspace: "/Users/haolin/Documents/Wei Agent",
+  access: "workspaceWrite",
+  allowNetwork: false,
+  turns: 0, cost: 0, minutes: 0,
+  priceInput: 0, priceCached: 0, priceOutput: 0
+};
+
+function money(v) {
+  if (v <= 0) return "$0.00";
+  if (v < 0.01) return "$" + v.toFixed(4);
+  return "$" + v.toFixed(2);
+}
+function durationText(seconds) {
+  return (seconds >= 60 && seconds % 60 === 0) ? (seconds / 60) + " 分钟" : seconds + " 秒";
+}
+function trimmed(v) { return v === Math.round(v) ? String(Math.round(v)) : String(v); }
+/* 在用的三条上限：没填的补默认值。产品里这一段是 SessionLimits.withDefaultsApplied。 */
+function inForce() {
+  return {
+    turns: state.turns > 0 ? state.turns : DEFAULTS.turns,
+    cost: state.cost > 0 ? state.cost : DEFAULTS.cost,
+    seconds: (state.minutes > 0 ? state.minutes : DEFAULTS.seconds / 60) * 60
+  };
+}
+function blanks() {
+  var n = 0;
+  if (state.turns <= 0) n += 1;
+  if (state.cost <= 0) n += 1;
+  if (state.minutes <= 0) n += 1;
+  return n;
+}
+function summaryText() {
+  var l = inForce();
+  var s = "在用的上限：" + [l.turns + " 轮", money(l.cost), durationText(l.seconds)].join(" · ");
+  var n = blanks();
+  if (n === 3) s += "（三项都是默认值）";
+  else if (n > 0) s += "（留空的 " + n + " 项用默认值）";
+  return s;
+}
+function priceOf(model) { return CATALOG[model] || null; }
+function customPrice() { return state.priceInput > 0 || state.priceCached > 0 || state.priceOutput > 0; }
+function effectivePrice() { return customPrice() ? { input: state.priceInput, cached: state.priceCached, output: state.priceOutput } : priceOf(state.model); }
+function priceSource() {
+  if (customPrice()) return "自己填的";
+  return priceOf(state.model) ? "内置价目表" : "没有单价";
+}
+/* 停止提示：与 TurnLoop 里那一份逐字相同。 */
+function stopNotices() {
+  var l = inForce(), out = [];
+  out.push("已停止：这次运行到了 " + l.turns + " 轮上限。可以再发一条消息接着做，或到设置里调高上限。");
+  // 花掉的那个数**不是**上限本身：判定发生在调用之前，所以最多会超出一次调用的量。
+  // 预览里用一个略高于上限的数，正是为了让这两个数不会看起来像同一个。
+  out.push("已停止：这次运行花到约 " + money(l.cost + 0.02) + "，到了 " + money(l.cost) + " 的花费上限。再发一条消息会重新计数，或到设置里调高上限。");
+  out.push("已停止：这次运行已经 " + durationText(l.seconds) + "，到了用时上限。再发一条消息会重新计数，或到设置里调高上限。");
+  return out;
+}
+
+function el(tag, attrs, children) {
+  var node = document.createElement(tag);
+  attrs = attrs || {};
+  Object.keys(attrs).forEach(function (k) {
+    if (k === "text") node.textContent = attrs[k];
+    else if (attrs[k] === true) node.setAttribute(k, "");
+    else if (attrs[k] !== false && attrs[k] != null) node.setAttribute(k, attrs[k]);
+  });
+  (children || []).forEach(function (c) { node.appendChild(c); });
+  return node;
+}
+function switchControl(checked, onToggle, label) {
+  var input = el("input", { type: "checkbox", role: "switch", "aria-label": label });
+  input.checked = checked;
+  input.addEventListener("change", function () { onToggle(input.checked); });
+  return el("span", { "class": "switch" }, [input, el("span", { "class": "track" }), el("span", { "class": "knob" })]);
+}
+function row(label, help, control) {
+  var main = el("div", { "class": "main" }, [
+    el("div", { "class": "label", text: label }),
+    help ? el("div", { "class": "help", text: help }) : null
+  ].filter(Boolean));
+  return el("div", { "class": "row" }, [main, el("div", { "class": "control" }, control ? [control] : [])]);
+}
+function group(title, cardChildren, footer) {
+  var children = [];
+  if (title) children.push(el("h2", { text: title }));
+  children.push(el("div", { "class": "card" }, cardChildren));
+  if (footer) children.push(el("div", { "class": "footer", text: footer }));
+  return el("div", { "class": "group" }, children);
+}
+function textInput(value, onInput, cls, labelText) {
+  var input = el("input", { type: "text", "class": cls || "", "aria-label": labelText });
+  input.value = value;
+  input.addEventListener("input", function () { onInput(input.value); });
+  return input;
+}
+
+/* 数字框：**文本**，因为「空」是一个有意义的状态（用户没说）。
+   输入时只更新读数，不整页重画 —— 重画会把正在敲字的框弄丢焦点。 */
+function numberDraft(key, placeholder, labelText, onChanged) {
+  var input = el("input", { type: "text", inputmode: "decimal", "class": "num",
+                            placeholder: placeholder, "aria-label": labelText });
+  input.value = state[key] > 0 ? trimmed(state[key]) : "";
+  input.addEventListener("input", function () {
+    var raw = input.value.trim();
+    var v = raw === "" ? 0 : (parseFloat(raw) || 0);
+    state[key] = v > 0 ? v : 0;
+    onChanged();
+  });
+  return input;
+}
+
+/* ── 各页 ─────────────────────────────────────────────────── */
+
+function paneModel() {
+  var rows = [];
+  rows.push(row("服务地址", "模型服务的网址，可以带 /chat/completions。",
+    textInput(state.serviceAddress, function (v) { state.serviceAddress = v; }, "wide", "服务地址")));
+  var select = el("select", { "aria-label": "模型" });
+  ["deepseek-chat", "deepseek-flash", "deepseek-v4-pro", "gpt-4o"].forEach(function (m) {
+    var o = el("option", { value: m, text: m + (priceOf(m) ? "" : "（没有内置单价）") });
+    if (m === state.model) o.selected = true;
+    select.appendChild(o);
+  });
+  select.addEventListener("change", function () { state.model = select.value; render(); });
+  rows.push(row("模型", "要调用的模型名。换模型之后，运行上限那一页的单价会跟着换。", select));
+  var keyField = el("input", { type: "password", placeholder: "API key", "aria-label": "API key", "class": "wide" });
+  rows.push(el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+    el("div", { "class": "control" }, [keyField, el("button", { "class": "btn", text: "保存" }), el("button", { "class": "btn", text: "测试连接" })])
+  ])]));
+  rows.push(el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+    el("div", { "class": "help", text: "还没有 API key。填好保存后就能连接模型。" })
+  ])]));
+  rows.push(el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+    el("div", { "class": "help", text: "key 存放位置" }),
+    el("div", { "class": "mono", text: "~/Library/Application Support/wei/credentials.json" }),
+    el("div", { "class": "help", text: "只有你的账户可读（0600），不会上传。环境变量 WEI_API_KEY 优先于这个文件。" })
+  ])]));
+  rows.push(row("用示例模型运行", "开启后不发网络请求，用内置脚本跑：适合先看看界面和流程。它会在工作区里生成一个 SUMMARY.md。",
+    switchControl(state.offline, function (v) { state.offline = v; render(); }, "用示例模型运行")));
+  return [group(null, rows, null)];
+}
+
+function paneWorkspace() {
+  var card = el("div", { "class": "card" }, [
+    el("div", { "class": "stack" }, [
+      el("div", { "class": "mono", text: state.workspace }),
+      el("div", {}, [el("button", { "class": "btn", text: "选择文件夹…" })])
+    ])
+  ]);
+  return [group(null, [card], "agent 只在这个文件夹里干活。换到这里之后，下一次运行就在新文件夹里跑。")];
+}
+
+function paneAccess() {
+  var choices = [
+    { id: "readOnly", label: "仅可读", help: "只看文件，不改任何东西" },
+    { id: "workspaceWrite", label: "可改工作区", help: "只在工作区里读写，别处不动" },
+    { id: "fullAccess", label: "完全访问", help: "这台机器上任意位置都可以改，命令也不再受限（包括读到你保存的 key）" }
+  ];
+  var radio = el("div", { "class": "radio", role: "radiogroup", "aria-label": "允许 Wei 改到哪里" });
+  choices.forEach(function (c) {
+    var input = el("input", { type: "radio", name: "access", value: c.id });
+    input.checked = state.access === c.id;
+    input.addEventListener("change", function () { state.access = c.id; render(); });
+    radio.appendChild(el("label", {}, [input, el("span", {}, [
+      el("div", { text: c.label }),
+      el("div", { "class": "choice-help", text: c.help })
+    ])]));
+  });
+  var first = group("能改到哪里", [el("div", { "class": "row" }, [el("div", { "class": "main" }, [radio])])]);
+  var netRows = [row("允许联网", "开启后可以安装依赖、查文档。这项放宽会被记下来。",
+    switchControl(state.allowNetwork, function (v) { state.allowNetwork = v; render(); }, "允许联网"))];
+  if (state.access === "fullAccess" || state.allowNetwork) {
+    netRows.push(el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+      el("div", { "class": "help", text: "ⓘ 当前的放宽会在改动记录里留下一条授权事件。" })
+    ])]));
+  }
+  return [first, group("联网", netRows)];
+}
+
+/* 读数只在原处更新，不整页重画 —— 读者可能正在某个框里敲字。 */
+function refreshLimitReadouts() {
+  var summary = document.getElementById("limits-summary");
+  if (summary) summary.textContent = summaryText();
+  var source = document.getElementById("price-source");
+  if (source) source.textContent = "现在按「" + priceSource() + "」算。";
+  var warn = document.getElementById("price-warn");
+  if (warn) warn.classList.toggle("hidden", !!effectivePrice());
+  var list = document.getElementById("preview-list");
+  if (list) {
+    list.textContent = "";
+    stopNotices().forEach(function (t) { list.appendChild(el("li", { text: t })); });
+  }
+}
+
+function limitRow(title, unit, key, placeholder, help) {
+  return row(title, help, el("span", { "class": "nowrap" }, [
+    numberDraft(key, placeholder, title, refreshLimitReadouts),
+    el("span", { "class": "help", text: unit })
+  ]));
+}
+
+function paneLimits() {
+  var rows = [
+    limitRow("最多轮次", "轮", "turns", String(DEFAULTS.turns),
+      "一轮是一次模型调用。跑满就停，再发一条消息可以接着做。留空就用默认的 " + DEFAULTS.turns + " 轮。"),
+    limitRow("最多花费", "美元", "cost", trimmed(DEFAULTS.cost),
+      "按下面的单价估算，估算会略高于实际账单。到顶就停。留空就用默认的 " + money(DEFAULTS.cost) + "。"),
+    limitRow("最长用时", "分钟", "minutes", String(DEFAULTS.seconds / 60),
+      "从发出目标算起，包含等你确认权限的时间。到点就停。留空就用默认的 " + (DEFAULTS.seconds / 60) + " 分钟。"),
+    el("div", { "class": "row" }, [
+      el("div", { "class": "main" }, [el("div", { "class": "help", id: "limits-summary", text: summaryText() })]),
+      el("div", { "class": "control" }, [resetButton()])
+    ])
+  ];
+  var limitsGroup = group("一次运行的上限", rows,
+    "三条一定生效，没有关掉它们的开关：留空或填 0 就用默认值。任意一条到顶，这次运行就停，并说明是哪一条。改完对下一次运行生效：正在跑的那一次不会中途变松。");
+
+  var priceRows = [
+    priceRow("输入", "priceInput", "没命中缓存的那部分。"),
+    priceRow("缓存命中", "priceCached", "命中前缀缓存的那部分，通常便宜一个数量级。"),
+    priceRow("输出", "priceOutput", "模型写出来的部分，含思考。"),
+    el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+      el("div", { "class": "help", id: "price-source", text: "现在按「" + priceSource() + "」算。　核对官方价目表 ↗" })
+    ])]),
+    el("div", { "class": "row" + (effectivePrice() ? " hidden" : ""), id: "price-warn" }, [
+      el("div", { "class": "main" }, [
+        el("div", { "class": "warn" }, [el("span", { "class": "glyph", text: "⚠" }),
+          el("span", { text: "这个模型没有单价：花费上限不会生效。填上任意一项单价后生效。" })])
+      ])
+    ])
+  ];
+  var priceGroup = group("模型单价", priceRows,
+    "单位是美元 / 百万 token。三项都留 0 就用内置价目表；填了任意一项，就整份按你填的算。");
+
+  var previewList = el("ul", { id: "preview-list" });
+  stopNotices().forEach(function (t) { previewList.appendChild(el("li", { text: t })); });
+  var preview = el("div", { "class": "group" }, [
+    el("h2", { text: "到顶时这样说（预览）" }),
+    el("div", { "class": "preview" }, [el("b", { text: "对话里会多出一行，并且落进日志：" }), previewList])
+  ]);
+  return [limitsGroup, priceGroup, preview];
+}
+
+function priceRow(title, key, help) {
+  return row(title, help, el("span", { "class": "nowrap" }, [
+    numberDraft(key, "0", title, refreshLimitReadouts),
+    el("span", { "class": "help", text: "美元 / 百万 token" })
+  ]));
+}
+function resetButton() {
+  var b = el("button", { "class": "btn", text: "恢复默认值" });
+  b.addEventListener("click", function () {
+    // 恢复默认 = **清空三个框**，不是把默认值抄进去：抄进去之后默认值再改就与这些设置无关了。
+    state.turns = 0; state.cost = 0; state.minutes = 0;
+    render();
+  });
+  return b;
+}
+
+function paneAdvanced() {
+  var rows = [
+    el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+      el("div", { "class": "help", text: "本会话的标识" }),
+      el("div", { "class": "mono", text: "20261010-2159-a3f1" })
+    ])]),
+    el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+      el("div", { "class": "help", text: "运行数据位置" }),
+      el("div", { "class": "mono", text: "~/Library/Application Support/wei" })
+    ])]),
+    el("div", { "class": "row" }, [el("div", { "class": "main" }, [
+      el("div", {}, [el("button", { "class": "btn", text: "重新看一遍初次设置" })])
+    ])])
+  ];
+  return [group(null, rows, null)];
+}
+
+var RENDERERS = { model: paneModel, workspace: paneWorkspace, access: paneAccess, limits: paneLimits, advanced: paneAdvanced };
+
+function render() {
+  var sidebar = document.getElementById("sidebar");
+  sidebar.textContent = "";
+  PANES.forEach(function (p) {
+    var b = el("button", { type: "button", role: "tab", "aria-selected": state.pane === p.id ? "true" : "false", "data-pane": p.id });
+    b.appendChild(el("span", { "class": "icon", text: p.icon, "aria-hidden": "true" }));
+    b.appendChild(el("span", { text: p.title }));
+    b.addEventListener("click", function () { state.pane = p.id; render(); });
+    b.addEventListener("keydown", function (e) {
+      var i = PANES.findIndex(function (x) { return x.id === state.pane; });
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") { state.pane = PANES[(i + 1) % PANES.length].id; render(); focusPane(); e.preventDefault(); }
+      if (e.key === "ArrowUp" || e.key === "ArrowLeft") { state.pane = PANES[(i - 1 + PANES.length) % PANES.length].id; render(); focusPane(); e.preventDefault(); }
+    });
+    sidebar.appendChild(b);
+  });
+
+  var detail = document.getElementById("detail");
+  detail.textContent = "";
+  var section = el("section", { role: "tabpanel", "aria-label": currentTitle() });
+  RENDERERS[state.pane]().forEach(function (n) { section.appendChild(n); });
+  detail.appendChild(section);
+}
+function currentTitle() {
+  var found = PANES.filter(function (p) { return p.id === state.pane; })[0];
+  return found ? found.title : "设置";
+}
+function focusPane() {
+  var b = document.querySelector(".sidebar button[aria-selected='true']");
+  if (b) b.focus();
+}
+
+document.querySelectorAll(".seg button").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var layout = b.getAttribute("data-layout");
+    document.getElementById("window").setAttribute("data-layout", layout);
+    document.querySelectorAll(".seg button").forEach(function (o) {
+      o.setAttribute("aria-pressed", o === b ? "true" : "false");
+    });
+  });
+});
+
+render();
+</script>
+</body>
+</html>
