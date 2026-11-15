@@ -225,9 +225,11 @@ public struct OpenAICompatProvider: Provider {
       "model": config.model,
       "temperature": config.temperature,
       "messages": messages.map { Self.encode($0, seesImages: config.seesImages) },
-      "tools": tools,
-      "tool_choice": "auto",
     ]
+    if !tools.isEmpty {
+      body["tools"] = tools
+      body["tool_choice"] = "auto"
+    }
     var request = URLRequest(url: config.endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")

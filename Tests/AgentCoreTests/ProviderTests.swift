@@ -113,4 +113,31 @@ final class ProviderTests: XCTestCase {
     XCTAssertEqual(calls[0]?.arguments, #"{"source":"1+1"}"#)
     XCTAssertEqual(Primitive(rawValue: calls[0]?.name ?? ""), .runCode)
   }
+
+  func testForegroundTaskDispatchToolCallIsParsed() throws {
+    let raw = """
+    {
+      "choices": [{
+        "message": {
+          "role": "assistant",
+          "content": "好的，我来帮你处理。",
+          "tool_calls": [{
+            "id": "call-dispatch-1",
+            "type": "function",
+            "function": {
+              "name": "dispatch_task",
+              "arguments": "{\\"title\\":\\"对比三年期合同\\",\\"brief\\":\\"对比三年期合同报价，给出建议\\"}"
+            }
+          }]
+        }
+      }]
+    }
+    """
+    let reply = try OpenAICompatProvider.parse(Data(raw.utf8))
+    XCTAssertEqual(reply.text, "好的，我来帮你处理。")
+    XCTAssertEqual(reply.requests.count, 1)
+    XCTAssertEqual(reply.requests.first?.name, "dispatch_task")
+    XCTAssertEqual(reply.requests.first?.id, "call-dispatch-1")
+    XCTAssertTrue(reply.requests.first?.arguments.contains("对比三年期合同") == true)
+  }
 }

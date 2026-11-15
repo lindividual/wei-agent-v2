@@ -169,3 +169,48 @@ enum WeiTools {
     }
   }
 }
+
+/// 前台主对话 Agent 的工具面：只做「调度与编排」，不直接碰工作台文件。
+enum ForegroundTools {
+  static let schemas: [[String: Any]] = [
+    [
+      "type": "function",
+      "function": [
+        "name": "dispatch_task",
+        "description": "把需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作派发为后台任务。日常闲聊或普通问答直接回复，不要派发任务。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "title": [
+              "type": "string",
+              "description": "简短任务标题，20字以内，例如：对比三年期合同、整理9月报销发票"
+            ],
+            "brief": [
+              "type": "string",
+              "description": "任务的具体执行要求与目标，供后台任务 agent 执行"
+            ]
+          ],
+          "required": ["title", "brief"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "cancel_task",
+        "description": "取消一个正在排队或正在运行的后台任务。用户要求停止或放弃任务时调用。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "task_id": [
+              "type": "string",
+              "description": "要取消的任务 ID；若不知道具体 ID 可为空"
+            ]
+          ],
+          "required": []
+        ]
+      ]
+    ]
+  ]
+}
+

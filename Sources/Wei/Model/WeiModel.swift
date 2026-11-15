@@ -200,6 +200,10 @@ final class WeiModel {
       draft = "你好，先用一句话介绍一下你自己，不用派任务。"
       send(asTask: false)
     }
+    if ProcessInfo.processInfo.arguments.contains("--demo-chat-dispatch") {
+      draft = "帮我把三年期的合同报价对比一下，给一个建议。"
+      send(asTask: false)
+    }
     if ProcessInfo.processInfo.arguments.contains("--demo-mixed") {
       draft = "你好，先简单介绍一下你能做什么。"
       send(asTask: false)
@@ -286,16 +290,21 @@ final class WeiModel {
     items.append(userItem)
     try? store.insertItem(userItem)
 
-    let id = "t_" + String(Int(now.timeIntervalSince1970)) + "_" + UUID().uuidString.prefix(6)
     let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
     let title = firstLine.count > 26 ? String(firstLine.prefix(26)) + "…" : firstLine
 
-    let task = TaskRecord(id: String(id), title: title, brief: text, status: .queued,
+    _ = createAndEnqueueTask(title: title, brief: text, context: context, now: now)
+  }
+
+  @discardableResult
+  private func createAndEnqueueTask(title: String, brief: String, context: String?, now: Date = Date()) -> TaskRecord {
+    let id = "t_" + String(Int(now.timeIntervalSince1970)) + "_" + UUID().uuidString.prefix(6)
+    let task = TaskRecord(id: String(id), title: title, brief: brief, status: .queued,
                           text: "", steps: [], error: nil,
                           folderPath: desk.taskFolder(String(id)).path,
                           createdAt: now, startedAt: nil, finishedAt: nil,
                           topicID: topicIDForLatestConversation())
-    try? desk.writeBrief(String(id), "# " + title + "\n\n" + text)
+    try? desk.writeBrief(String(id), "# " + title + "\n\n" + brief)
     tasks.append(task)
     try? store.insertTask(task)
     queue.append(task.id)
@@ -305,6 +314,7 @@ final class WeiModel {
     try? store.insertItem(card)
 
     pump()
+    return task
   }
 
   // MARK: - 前台对话
@@ -336,14 +346,17 @@ final class WeiModel {
 
     let provider: Provider
     do {
-      provider = try makeChatProvider()
+      provider = try makeChatProvider(tools: ForegroundTools.schemas, prompt: job.text)
     } catch {
       finishChat(job.itemID, error: String(describing: error))
       return
     }
 
+    let prompt = makeChatSystemPrompt()
+    let itemContext = items.first(where: { $0.id == job.itemID })?.context
+
     Task.detached(priority: .userInitiated) {
-      var messages: [ChatMessage] = [.system(Self.chatSystemPrompt)]
+      var messages: [ChatMessage] = [.system(prompt)]
       messages.append(contentsOf: job.history)
       messages.append(.user(text: job.text, images: []))
       do {
@@ -355,7 +368,7 @@ final class WeiModel {
           onReasoningDelta: nil,
           onNotice: nil
         )
-        Task { @MainActor in self.finishChat(job.itemID, final: reply.text) }
+        Task { @MainActor in self.finishChat(job.itemID, reply: reply, context: itemContext) }
       } catch {
         Task { @MainActor in self.finishChat(job.itemID, error: String(describing: error)) }
       }
@@ -367,13 +380,38 @@ final class WeiModel {
     items[index].text += piece
   }
 
-  private func finishChat(_ id: String, final: String? = nil, error: String? = nil) {
+  private func finishChat(_ id: String, reply: ModelReply? = nil, context: String? = nil, error: String? = nil) {
     if let index = items.firstIndex(where: { $0.id == id }) {
       if let error {
         items[index].text = "出错了：" + error
-      } else if let final {
-        let trimmed = final.trimmingCharacters(in: .whitespacesAndNewlines)
-        items[index].text = trimmed.isEmpty ? "（没有返回文本）" : trimmed
+      } else if let reply {
+        var text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for request in reply.requests {
+          switch request.name {
+          case "dispatch_task":
+            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
+            let brief = (json["brief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawTitle = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let title = rawTitle.isEmpty ? (brief.split(whereSeparator: \.isNewline).first.map(String.init) ?? "新任务") : rawTitle
+            let safeTitle = title.count > 26 ? String(title.prefix(26)) + "…" : title
+            _ = createAndEnqueueTask(title: safeTitle, brief: brief.isEmpty ? safeTitle : brief, context: context)
+            if text.isEmpty {
+              text = "已在后台为你创建任务「" + safeTitle + "」，开始处理。"
+            }
+          case "cancel_task":
+            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
+            let taskID = json["task_id"] as? String ?? ""
+            if let task = findTaskToCancel(taskID: taskID) {
+              cancel(task.id)
+              if text.isEmpty {
+                text = "已取消任务「" + task.title + "」。"
+              }
+            }
+          default:
+            break
+          }
+        }
+        items[index].text = text.isEmpty ? "（没有返回文本）" : text
       }
     }
     if let item = items.first(where: { $0.id == id }) {
@@ -383,11 +421,37 @@ final class WeiModel {
     startNextChat()
   }
 
-  nonisolated private static let chatSystemPrompt = """
-  你是 Wei，一个助理。现在是在对话，不是派任务。
-  直接回答；如果这件事需要实际动手（读文件、写文件、查资料、跑命令），提醒用户点「派任务」。
-  简洁，先结论后依据；不要客套。
-  """
+  private func findTaskToCancel(taskID: String) -> TaskRecord? {
+    let active = tasks.filter { $0.status == .running || $0.status == .queued }
+    guard !active.isEmpty else { return nil }
+    if !taskID.isEmpty {
+      if let exact = active.first(where: { $0.id == taskID }) {
+        return exact
+      }
+      if let match = active.last(where: { $0.title.contains(taskID) || taskID.contains($0.title) }) {
+        return match
+      }
+    }
+    return active.last
+  }
+
+  private func makeChatSystemPrompt() -> String {
+    let active = tasks.filter { $0.status == .running || $0.status == .queued }
+    var taskSection = ""
+    if !active.isEmpty {
+      let lines = active.map { "- ID: \($0.id) · 标题：\($0.title)（\($0.status.label)）" }
+      taskSection = "\n当前正在排队或执行的后台任务：\n" + lines.joined(separator: "\n") + "\n"
+    }
+    return """
+    你是 Wei，一个会自己整理工作台、调度任务与上下文的助理。
+    \(taskSection)
+    职责：
+    1. 普通问答、简短解释、日常交流：直接回答，不要调用任何工具。
+    2. 需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
+    3. 如果用户要求停止或取消某个正在跑的任务：调用 cancel_task 工具。
+    4. 简洁，先结论后依据；主动语态，不要客套。
+    """
+  }
 
   func cancel(_ taskID: String) {
     if let index = tasks.firstIndex(where: { $0.id == taskID }) {
@@ -969,16 +1033,37 @@ final class WeiModel {
     return try makeRemoteProvider(tools: WeiTools.schemas)
   }
 
-  private func makeChatProvider() throws -> Provider {
+  private func makeChatProvider(tools: [[String: Any]] = [], prompt: String = "") throws -> Provider {
     if settings.offline {
-      let scripted = ScriptedProvider([
-        ModelReply(text: "这是示例模式下的对话回复。要我真的去做，点旁边的「派任务」。",
-                   requests: [])
-      ])
-      scripted.simulateStreaming = true
-      return scripted
+      let isTaskPrompt = prompt.contains("帮我") || prompt.contains("整理") || prompt.contains("对比") || prompt.contains("任务") || prompt.contains("做") || ProcessInfo.processInfo.arguments.contains("--demo-chat-dispatch")
+      let isCancelPrompt = prompt.contains("取消") || prompt.contains("停")
+
+      if isCancelPrompt {
+        let call = Self.demoCall("call_cancel", "cancel_task", ["task_id": ""])
+        let scripted = ScriptedProvider([
+          ModelReply(text: "已为你取消后台任务。", requests: [call])
+        ])
+        scripted.simulateStreaming = true
+        return scripted
+      } else if isTaskPrompt {
+        let firstLine = prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? prompt
+        let title = firstLine.count > 20 ? String(firstLine.prefix(20)) + "…" : firstLine
+        let call = Self.demoCall("call_dispatch", "dispatch_task", ["title": title, "brief": prompt])
+        let scripted = ScriptedProvider([
+          ModelReply(text: "已在后台为你创建任务「" + title + "」，开始处理。", requests: [call])
+        ])
+        scripted.simulateStreaming = true
+        return scripted
+      } else {
+        let scripted = ScriptedProvider([
+          ModelReply(text: "这是示例模式下的对话回复。直接说你想做的事（例如「帮我对比合同」），我会自动在后台为你派发任务。",
+                     requests: [])
+        ])
+        scripted.simulateStreaming = true
+        return scripted
+      }
     }
-    return try makeRemoteProvider(tools: [])
+    return try makeRemoteProvider(tools: tools)
   }
 
   private func makeRemoteProvider(tools: [[String: Any]]) throws -> Provider {
