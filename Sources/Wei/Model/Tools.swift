@@ -210,6 +210,27 @@ enum ForegroundTools {
           "required": []
         ]
       ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "steer_task",
+        "description": "向一个正在执行或排队的后台任务补充说明、额外要求或插话改向。用户在对话中对后台任务补充细节或修改条件时调用。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "task_id": [
+              "type": "string",
+              "description": "要插话的目标任务 ID；若不确定具体 ID 可留空，系统会自动匹配当前任务"
+            ],
+            "message": [
+              "type": "string",
+              "description": "补充的具体要求、说明或修改内容"
+            ]
+          ],
+          "required": ["message"]
+        ]
+      ]
     ]
   ]
 }

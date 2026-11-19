@@ -425,6 +425,9 @@ struct TaskCard: View {
   let model: WeiModel
   @State private var showContext = false
   @State private var didAutoOpen = false
+  @State private var showSteer = false
+  @State private var steerText = ""
+  @FocusState private var steerFocused: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 11) {
@@ -441,11 +444,28 @@ struct TaskCard: View {
         }
         Spacer()
         if task.status == .running {
+          Button("插话") {
+            withAnimation(.spring(response: 0.25, dampingFraction: 1.0)) {
+              showSteer.toggle()
+            }
+            if showSteer { steerFocused = true }
+          }
+          .buttonStyle(.link)
+          .font(.caption)
+
           Button("停") { model.cancel(task.id) }
             .buttonStyle(.link)
             .font(.caption)
         }
         Menu {
+          if task.status == .running || task.status == .queued {
+            Button("补充要求") {
+              withAnimation(.spring(response: 0.25, dampingFraction: 1.0)) {
+                showSteer = true
+              }
+              steerFocused = true
+            }
+          }
           Button("查看工作集") { showContext = true }
           Button("在 Finder 中显示") { model.reveal(task.id) }
           if task.status == .running || task.status == .queued {
@@ -457,6 +477,39 @@ struct TaskCard: View {
         }
         .menuStyle(.borderlessButton)
         .frame(width: 18)
+      }
+
+      if showSteer && (task.status == .running || task.status == .queued) {
+        HStack(spacing: 8) {
+          TextField("给任务补充一句话…", text: $steerText)
+            .textFieldStyle(.plain)
+            .font(.callout)
+            .focused($steerFocused)
+            .onSubmit(submitSteer)
+
+          Button("发送", action: submitSteer)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(steerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+          Button("取消") {
+            withAnimation(.spring(response: 0.25, dampingFraction: 1.0)) {
+              showSteer = false
+              steerText = ""
+            }
+          }
+          .buttonStyle(.plain)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .stroke(Color(nsColor: .separatorColor))
+        )
       }
 
       if task.text.isEmpty {
@@ -550,6 +603,16 @@ struct TaskCard: View {
     case .done: return .green
     case .failed: return .red
     case .queued, .cancelled: return .secondary
+    }
+  }
+
+  private func submitSteer() {
+    let trimmed = steerText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    model.steer(taskID: task.id, message: trimmed)
+    steerText = ""
+    withAnimation(.spring(response: 0.25, dampingFraction: 1.0)) {
+      showSteer = false
     }
   }
 }

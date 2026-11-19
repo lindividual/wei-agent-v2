@@ -140,4 +140,31 @@ final class ProviderTests: XCTestCase {
     XCTAssertEqual(reply.requests.first?.id, "call-dispatch-1")
     XCTAssertTrue(reply.requests.first?.arguments.contains("对比三年期合同") == true)
   }
+
+  func testForegroundTaskSteerToolCallIsParsed() throws {
+    let raw = """
+    {
+      "choices": [{
+        "message": {
+          "role": "assistant",
+          "content": "已转达补充说明。",
+          "tool_calls": [{
+            "id": "call-steer-1",
+            "type": "function",
+            "function": {
+              "name": "steer_task",
+              "arguments": "{\\"task_id\\":\\"task-123\\",\\"message\\":\\"先看总价，别漏了附加条款\\"}"
+            }
+          }]
+        }
+      }]
+    }
+    """
+    let reply = try OpenAICompatProvider.parse(Data(raw.utf8))
+    XCTAssertEqual(reply.text, "已转达补充说明。")
+    XCTAssertEqual(reply.requests.count, 1)
+    XCTAssertEqual(reply.requests.first?.name, "steer_task")
+    XCTAssertEqual(reply.requests.first?.id, "call-steer-1")
+    XCTAssertTrue(reply.requests.first?.arguments.contains("先看总价") == true)
+  }
 }

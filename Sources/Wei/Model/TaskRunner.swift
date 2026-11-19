@@ -23,6 +23,32 @@ final class Cancellation: @unchecked Sendable {
   }
 }
 
+/// 插话/补充要求队列。支持任务运行中被外部线程压入新说明，在 step 边界出队注入上下文。
+final class SteerQueue: @unchecked Sendable {
+  private let lock = NSLock()
+  private var pending: [String] = []
+
+  func push(_ text: String) {
+    lock.lock()
+    pending.append(text)
+    lock.unlock()
+  }
+
+  func drain() -> [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    let items = pending
+    pending.removeAll()
+    return items
+  }
+
+  var hasSteers: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return !pending.isEmpty
+  }
+}
+
 /// 一个任务自己的模型循环：系统提示 + 工作集 + 少而明确的文件工具。
 ///
 /// 它不共享任何可变状态：provider、Desk、任务文件夹都是这个任务自己的。
@@ -38,6 +64,7 @@ final class TaskRunner: @unchecked Sendable {
   let recentConversation: String
   let maxSteps: Int
   let cancellation = Cancellation()
+  let steerQueue = SteerQueue()
 
   init(taskID: String, title: String, brief: String, desk: Desk, store: SQLiteStore,
        provider: Provider, recentConversation: String, maxSteps: Int = 10) {
@@ -52,6 +79,10 @@ final class TaskRunner: @unchecked Sendable {
   }
 
   func cancel() { cancellation.cancel() }
+
+  func steer(_ text: String) {
+    steerQueue.push(text)
+  }
 
   func run(onUpdate: @escaping @Sendable (TaskUpdate) -> Void) {
     do {
@@ -69,6 +100,12 @@ final class TaskRunner: @unchecked Sendable {
         step += 1
         messages[0] = .system(systemPrompt())
 
+        let steers = steerQueue.drain()
+        for s in steers {
+          onUpdate(.step("插话 · " + oneLine(s)))
+          messages.append(.user(text: "[用户补充要求] " + s, images: []))
+        }
+
         let reply = try provider.complete(
           messages: messages,
           onTextDelta: { piece in onUpdate(.delta(piece)) },
@@ -85,7 +122,12 @@ final class TaskRunner: @unchecked Sendable {
         }
         messages.append(.assistant(text: reply.text, toolCalls: calls))
 
-        if reply.requests.isEmpty { break }
+        if reply.requests.isEmpty {
+          if steerQueue.hasSteers {
+            continue
+          }
+          break
+        }
 
         for request in reply.requests {
           if cancellation.isCancelled { break }
@@ -147,7 +189,8 @@ final class TaskRunner: @unchecked Sendable {
       "1. 任务开始时，先用 update_context 写下工作集：已知、假设、待查、来源。阶段切换或拿到重要信息后更新它。",
       "2. 需要材料时用 read_file / list_files；不要假装读过没读过的文件。",
       "3. 产物写到任务文件夹里（write_file）；可以用 make_folder / move_file 整理目录。最终结果写到 RESULT.md。",
-      "4. 每次回复先给结论，再给依据；不要客套。完成时不要再调用工具，用一段话总结结果和产物路径。"
+      "4. 每次回复先给结论，再给依据；不要客套。完成时不要再调用工具，用一段话总结结果和产物路径。",
+      "5. 如果用户在执行中途发来了补充要求（[用户补充要求]），必须在接下来的操作和最终结果中一并满足。"
     ].joined(separator: "\n")
   }
 

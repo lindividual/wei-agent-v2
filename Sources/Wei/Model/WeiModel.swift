@@ -21,7 +21,7 @@ enum TaskStatus: String, Codable, Sendable {
 struct TaskRecord: Identifiable, Codable, Sendable {
   let id: String
   let title: String
-  let brief: String
+  var brief: String
   var status: TaskStatus
   var text: String
   var steps: [String]
@@ -407,6 +407,16 @@ final class WeiModel {
                 text = "已取消任务「" + task.title + "」。"
               }
             }
+          case "steer_task":
+            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
+            let taskID = json["task_id"] as? String ?? ""
+            let message = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !message.isEmpty, let task = findTaskToCancel(taskID: taskID) {
+              steer(taskID: task.id, message: message)
+              if text.isEmpty {
+                text = "已向任务「" + task.title + "」转达补充说明：\(message)"
+              }
+            }
           default:
             break
           }
@@ -449,7 +459,8 @@ final class WeiModel {
     1. 普通问答、简短解释、日常交流：直接回答，不要调用任何工具。
     2. 需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
     3. 如果用户要求停止或取消某个正在跑的任务：调用 cancel_task 工具。
-    4. 简洁，先结论后依据；主动语态，不要客套。
+    4. 如果用户对正在执行的任务补充细节、修改要求或追加指令：调用 steer_task 工具向该任务插话。
+    5. 简洁，先结论后依据；主动语态，不要客套。
     """
   }
 
@@ -468,6 +479,26 @@ final class WeiModel {
         runners[taskID]?.cancel()
         tasks[index].steps.append("正在取消…")
       }
+    }
+  }
+
+  func steer(taskID: String, message: String) {
+    let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    if let runner = runners[taskID] {
+      runner.steer(trimmed)
+      if let index = tasks.firstIndex(where: { $0.id == taskID }) {
+        let stepLine = "插话：" + (trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed)
+        tasks[index].steps.append(stepLine)
+        try? store.appendStep(taskID: taskID, line: stepLine)
+      }
+    } else if let index = tasks.firstIndex(where: { $0.id == taskID }), tasks[index].status == .queued {
+      tasks[index].brief += "\n\n[用户补充要求] " + trimmed
+      let stepLine = "插话：" + (trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed)
+      tasks[index].steps.append(stepLine)
+      try? store.updateTask(tasks[index])
+      try? store.appendStep(taskID: taskID, line: stepLine)
+      try? desk.writeBrief(taskID, "# " + tasks[index].title + "\n\n" + tasks[index].brief)
     }
   }
 
@@ -1037,11 +1068,19 @@ final class WeiModel {
     if settings.offline {
       let isTaskPrompt = prompt.contains("帮我") || prompt.contains("整理") || prompt.contains("对比") || prompt.contains("任务") || prompt.contains("做") || ProcessInfo.processInfo.arguments.contains("--demo-chat-dispatch")
       let isCancelPrompt = prompt.contains("取消") || prompt.contains("停")
+      let isSteerPrompt = prompt.contains("顺便") || prompt.contains("补充") || prompt.contains("改一下") || prompt.contains("改成")
 
       if isCancelPrompt {
         let call = Self.demoCall("call_cancel", "cancel_task", ["task_id": ""])
         let scripted = ScriptedProvider([
           ModelReply(text: "已为你取消后台任务。", requests: [call])
+        ])
+        scripted.simulateStreaming = true
+        return scripted
+      } else if isSteerPrompt {
+        let call = Self.demoCall("call_steer", "steer_task", ["task_id": "", "message": prompt])
+        let scripted = ScriptedProvider([
+          ModelReply(text: "已向后台任务补充说明。", requests: [call])
         ])
         scripted.simulateStreaming = true
         return scripted
