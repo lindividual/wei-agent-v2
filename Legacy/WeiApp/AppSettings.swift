@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import Foundation
 import Observation
 import SwiftUI

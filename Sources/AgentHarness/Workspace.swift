@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 工作区：code mode 里唯一被允许真实触碰的文件范围。
 ///

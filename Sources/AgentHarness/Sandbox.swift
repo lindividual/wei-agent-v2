@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// exec 那一档：外部程序是权限面最大的原语，所以它单独走 seatbelt，
 /// 而不是和其他只读能力混在一起。模型写代码能碰到的世界边界是这里，不是 QuickJS。

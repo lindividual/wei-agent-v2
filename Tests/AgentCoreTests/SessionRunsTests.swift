@@ -1,6 +1,7 @@
 import XCTest
 @testable import WeiClassic
 import AgentCore
+import AgentHarness
 
 /// 外壳的多会话规则。
 ///

@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 首次使用的向导状态机。
 ///

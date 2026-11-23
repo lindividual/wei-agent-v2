@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 技能：可复用的一页说明书，按需加载。
 ///

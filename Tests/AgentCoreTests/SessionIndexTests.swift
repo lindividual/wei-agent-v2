@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import XCTest
 
 /// 会话索引的回归测试：列表内容、排序、标题来源，以及删除的三道闸

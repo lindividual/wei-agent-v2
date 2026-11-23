@@ -1,5 +1,6 @@
 import Foundation
 import WeiKernel
+import AgentCore
 
 extension ContextBudget {
   /// 窗口按三级解析：环境变量 `WEI_CONTEXT_WINDOW` > 已知模型的窗口 > 保守默认（64K）。

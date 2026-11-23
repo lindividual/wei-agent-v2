@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import Foundation
 
 // wei-runtime —— 把模型写的脚本关进独立进程执行。

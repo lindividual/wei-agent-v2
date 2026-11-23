@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import XCTest
 
 /// 一次运行的三条上限：各自能停、停在正确的地方、说得清为什么停。

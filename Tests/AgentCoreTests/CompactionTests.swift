@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 @testable import WeiKernel
 import XCTest
 

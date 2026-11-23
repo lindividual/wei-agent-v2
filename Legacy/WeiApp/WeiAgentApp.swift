@@ -1,3 +1,4 @@
+import AgentHarness
 import AppKit
 import SwiftUI
 import WeiDesign

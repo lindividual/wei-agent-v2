@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 父子进程之间的帧。按行分隔的 JSON —— 脚本源码里必然有换行，
 /// 所以必须让 JSON 负责转义，不能自己切分隔符。

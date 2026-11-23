@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import Foundation
 
 // wei —— 最小可跑的 agent 入口。

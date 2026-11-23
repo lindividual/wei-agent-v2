@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import XCTest
 
 final class ProviderTests: XCTestCase {

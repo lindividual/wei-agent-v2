@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import XCTest
 
 /// 越权申请接缝：默认拒绝、批准放宽本会话、拒绝粘住不再问、裁决留痕。

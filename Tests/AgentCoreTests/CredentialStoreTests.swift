@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import XCTest
 
 /// key 的存放与解析：文件权限、优先级、以及「坏文件要响亮失败」。

@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import XCTest
 
 /// 协议层的三条不变量。它们坏掉时**都不会当场报错** ——

@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 后台进程监管：让 agent 能起一条长命令（build / test / dev server）再轮询，
 /// 而不是被 exec 的短超时卡住。

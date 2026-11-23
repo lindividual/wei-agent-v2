@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import XCTest
 
 /// 首次使用向导的放行条件、跳过规则与回退路径。

@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import XCTest
 
 /// 两件事的回归：

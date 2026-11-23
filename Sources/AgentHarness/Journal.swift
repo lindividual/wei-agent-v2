@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import AgentCore
 
 /// Control Journal：SQLite 里的执行记录，恢复语义的唯一依据。
 ///

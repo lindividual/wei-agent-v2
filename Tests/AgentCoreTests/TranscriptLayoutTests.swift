@@ -1,5 +1,6 @@
 @testable import WeiClassic
 import AgentCore
+import AgentHarness
 import SwiftUI
 import XCTest
 

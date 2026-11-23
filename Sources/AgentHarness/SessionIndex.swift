@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 会话索引：把 `sessions` 目录里的 JSONL 文件翻译成「可以回看的对话列表」。
 ///

@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import Darwin
 import XCTest
 

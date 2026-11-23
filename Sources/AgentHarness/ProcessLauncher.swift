@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import AgentCore
 
 /// 自成进程组的子进程：收尾时 `killpg` 能一次收掉整棵进程树。
 ///

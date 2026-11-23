@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 把脚本执行搬出主进程。
 ///

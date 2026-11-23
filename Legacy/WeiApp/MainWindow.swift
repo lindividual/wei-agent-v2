@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import SwiftUI
 import UniformTypeIdentifiers
 import WeiDesign

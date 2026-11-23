@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import SwiftUI
 
 /// 「它改了什么」。一条记录对应世界的一次改动。

@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 到磁盘上去找技能。
 ///

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import AgentCore
 
 /// 能力面装配。三处共用同一份能力表，所以不可能漂移：
 /// 1. 注入 QuickJS 的宿主函数（模型写代码时调用）

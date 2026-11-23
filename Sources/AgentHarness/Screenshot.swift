@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import AgentCore
 
 /// 一次截图是三件事之一：拿到了图、读者改主意了、有人拒绝了。
 ///

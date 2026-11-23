@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// Turn 循环 = 持久化状态机。
 ///

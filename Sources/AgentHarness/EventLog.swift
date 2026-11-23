@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// Context Log：append-only JSONL。每行一个事件。
 ///

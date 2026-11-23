@@ -1,4 +1,5 @@
 @testable import AgentCore
+@testable import AgentHarness
 import XCTest
 
 /// 三个 P0 缺陷的回归测试。每条都对应一个「曾经的错误行为现在必须不成立」的断言。

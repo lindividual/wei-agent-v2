@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import AgentCore
 
 /// 一台已经握手的 MCP 服务器：怎么跟它说话，以及它声明了什么。
 ///

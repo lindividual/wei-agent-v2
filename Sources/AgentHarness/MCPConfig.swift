@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 一台能不能启动的 MCP 服务器，从配置文件里读出来的样子。
 public struct MCPStdioServer: Equatable, Sendable {

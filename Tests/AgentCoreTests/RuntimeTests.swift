@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import XCTest
 
 final class RuntimeTests: XCTestCase {

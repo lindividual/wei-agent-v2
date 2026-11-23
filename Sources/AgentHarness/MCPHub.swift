@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 一个工作目录的 MCP 服务器，以及它们的生死。
 ///

@@ -1,6 +1,7 @@
 import XCTest
 @testable import WeiClassic
 import AgentCore
+import AgentHarness
 
 /// 一轮里「既想了又说」时，那两行各自**只能有一行**。
 ///

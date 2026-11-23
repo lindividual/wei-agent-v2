@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// MCP：读者配置的服务器上的工具，按需取用。
 ///

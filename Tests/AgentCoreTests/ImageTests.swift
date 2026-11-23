@@ -1,6 +1,7 @@
 import XCTest
 
 @testable import AgentCore
+@testable import AgentHarness
 
 /// 图片这条链路的两半：**写进日志**（旧会话还要能读）和**发上线**（模型看到的是图还是替代文字）。
 ///

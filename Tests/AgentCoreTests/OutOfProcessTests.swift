@@ -1,4 +1,5 @@
 import AgentCore
+import AgentHarness
 import XCTest
 
 /// 测试用的线程安全开关（AgentCore 里的 EmittedFlag 是 internal，测试模块看不到）

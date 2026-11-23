@@ -1,4 +1,5 @@
 @preconcurrency import AgentCore
+import AgentHarness
 import AppKit
 import Foundation
 import Observation

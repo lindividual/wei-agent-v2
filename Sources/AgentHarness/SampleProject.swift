@@ -1,4 +1,5 @@
 import Foundation
+import AgentCore
 
 /// 「先用示例项目试用」用的种子项目。
 ///
