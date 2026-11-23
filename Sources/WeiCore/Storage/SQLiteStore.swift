@@ -26,6 +26,12 @@ final class SQLiteStore: @unchecked Sendable {
   private let db: OpaquePointer?
   private let lock = NSLock()
 
+  /// 搜索索引是否可用：触发器已建好、索引已迁移时才算可用。
+  /// 不可用时 search 抛错，调用方退回内存扫描。
+  private var searchIndexReady = false
+  /// FTS5 trigram 是否可用。不可用时 search_doc 的只读 LIKE 扫描兜底。
+  private var searchFTSUsable = false
+
   // MARK: - 打开
 
   init(path: URL) throws {
@@ -108,13 +114,16 @@ final class SQLiteStore: @unchecked Sendable {
     // 话题区间从「数组下标」改成「item id」：下标会在启动过滤空 assistant 占位后漂移。
     try ensureColumn(table: "topic_range", column: "start_item_id", type: "TEXT")
     try ensureColumn(table: "topic_range", column: "end_item_id", type: "TEXT")
-    // FTS5 不可用时静默跳过，搜索会退回内存扫描。
+    // 搜索索引：写入时由触发器增量维护，查询只读（review/app.md P1-5）。
+    // trigram 分词器支持中文/ASCII 的任意 ≥3 字子串；1–2 字的查询退回 LIKE。
+    // FTS5 或 trigram 不可用时静默降级：search_doc 仍由触发器维护，查询走 LIKE。
     try? execute("""
       CREATE TABLE IF NOT EXISTS search_doc(
         id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, ref_id TEXT,
         title TEXT, body TEXT, created_at REAL, UNIQUE(type, ref_id))
       """)
-    try? execute("CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(title, body, type UNINDEXED, ref_id UNINDEXED, content='search_doc', content_rowid='id')")
+    try? execute("CREATE TABLE IF NOT EXISTS search_meta(key TEXT PRIMARY KEY, value TEXT)")
+    createSearchIndexLocked()
   }
 
   private func ensureColumn(table: String, column: String, type: String) throws {
@@ -351,6 +360,15 @@ final class SQLiteStore: @unchecked Sendable {
 
 
   // MARK: - 搜索
+  //
+  // 设计（review/app.md P1-5）：
+  // - search_doc 一份文档一行；item/task/topic/output 的触发器在写入时增量
+  //   upsert / delete，查询路径不再重建索引。
+  // - search_fts 是 search_doc 的 external-content FTS5 索引，用 trigram 分词器：
+  //   中文没有空格，unicode61 会把整段当一个 token，查「合同」永远查不到；
+  //   trigram 支持任意至少 3 个 Unicode 字符的子串，ASCII 大小写不敏感。
+  // - trigram 不索引 1–2 字的查询，这类查询用只读 LIKE 扫描 search_doc 兜底。
+  // - 老库分词器不对或索引为空时，启动时一次性重建。
 
   struct SearchRow: Sendable {
     let type: String
@@ -359,51 +377,65 @@ final class SQLiteStore: @unchecked Sendable {
     let body: String
   }
 
-  func rebuildSearch(items: [TimelineItem], topics: [TopicRecord],
-                     tasks: [TaskRecord], outputs: [OutputRecord]) throws {
+  /// 索引/分词器版本：老库（unicode61、没有触发器维护的 search_doc）靠它触发一次性重建。
+  private static let searchIndexVersion = "2"
+
+  /// 只读查询。每个词都至少 3 个字符且 trigram 可用时走 FTS，否则 LIKE 扫 search_doc。
+  /// 索引没有迁移成功时抛错，调用方可以退回内存扫描。
+  func search(_ query: String, limit: Int = 60) throws -> [SearchRow] {
+    let terms = Self.searchTerms(query)
+    guard !terms.isEmpty else { return [] }
     lock.lock(); defer { lock.unlock() }
-    try execute("BEGIN IMMEDIATE")
-    do {
-      try execute("DELETE FROM search_doc")
-      func insert(_ type: String, _ refID: String, _ title: String, _ body: String, _ date: Date) throws {
-        let statement = try prepareLocked("INSERT INTO search_doc(type, ref_id, title, body, created_at)"
-          + " VALUES(?,?,?,?,?)",
-          [.text(type), .text(refID), .text(title), .text(body), .real(date.timeIntervalSince1970)])
-        defer { sqlite3_finalize(statement) }
-        try stepDoneLocked(statement, "insert search doc")
-      }
-      for item in items {
-        try insert("message", item.id, item.text, item.text, item.date)
-      }
-      for topic in topics {
-        let body = [topic.title, topic.summary, topic.compactedSummary].filter { !$0.isEmpty }.joined(separator: " ")
-        try insert("topic", topic.id, topic.title, body, topic.updatedAt)
-      }
-      for task in tasks {
-        try insert("task", task.id, task.title, task.title + " " + task.brief + " " + task.text, task.createdAt)
-      }
-      for output in outputs {
-        try insert("output", output.id, output.title, output.title + " " + output.path, output.createdAt)
-      }
-      try execute("INSERT INTO search_fts(search_fts) VALUES('rebuild')")
-      try execute("COMMIT")
-    } catch {
-      try? execute("ROLLBACK")
-      throw error
+    guard searchIndexReady else {
+      throw StoreError.sqlFailed("搜索索引不可用", "search")
     }
+    if searchFTSUsable, terms.allSatisfy({ $0.unicodeScalars.count >= 3 }) {
+      if let rows = try? searchFTSLocked(terms, limit: limit) { return rows }
+    }
+    return try likeSearchLocked(terms, limit: limit)
   }
 
-  func searchFTS(_ query: String) throws -> [SearchRow] {
-    let terms = query.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-    guard !terms.isEmpty else { return [] }
+  private static func searchTerms(_ query: String) -> [String] {
+    query.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+  }
+
+  private func searchFTSLocked(_ terms: [String], limit: Int) throws -> [SearchRow] {
     let match = terms.map { "\"" + $0 + "\"" }.joined(separator: " AND ")
-    lock.lock(); defer { lock.unlock() }
     let statement = try prepareLocked("SELECT type, ref_id, title, body FROM search_fts"
-                                      + " WHERE search_fts MATCH ? ORDER BY rank LIMIT 60",
-                                      [.text(match)])
+                                      + " WHERE search_fts MATCH ? ORDER BY rank LIMIT ?",
+                                      [.text(match), .int(Int64(limit))])
     defer { sqlite3_finalize(statement) }
+    return try readSearchRowsLocked(statement)
+  }
+
+  /// 1–2 字查询走这里：只读扫描 search_doc。instr 不解释通配符，
+  /// lower 只折叠 ASCII —— 和 SQLite LIKE 的大小写折叠范围一致。
+  private func likeSearchLocked(_ terms: [String], limit: Int) throws -> [SearchRow] {
+    let conditions = Array(repeating: "(instr(lower(title), lower(?)) > 0"
+                           + " OR instr(lower(body), lower(?)) > 0)",
+                           count: terms.count).joined(separator: " AND ")
+    var values: [Value] = []
+    for term in terms {
+      values.append(.text(term))
+      values.append(.text(term))
+    }
+    values.append(.int(Int64(limit)))
+    let statement = try prepareLocked("SELECT type, ref_id, title, body FROM search_doc WHERE " + conditions
+                                      + " ORDER BY CASE type WHEN 'message' THEN 0 WHEN 'topic' THEN 1"
+                                      + " WHEN 'task' THEN 2 ELSE 3 END, created_at DESC LIMIT ?",
+                                      values)
+    defer { sqlite3_finalize(statement) }
+    return try readSearchRowsLocked(statement)
+  }
+
+  private func readSearchRowsLocked(_ statement: OpaquePointer) throws -> [SearchRow] {
     var rows: [SearchRow] = []
-    while sqlite3_step(statement) == SQLITE_ROW {
+    while true {
+      let step = sqlite3_step(statement)
+      if step == SQLITE_DONE { break }
+      guard step == SQLITE_ROW else {
+        throw StoreError.sqlFailed(String(cString: sqlite3_errmsg(db)), "read search row")
+      }
       guard let type = columnText(statement, 0),
             let refID = columnText(statement, 1),
             let title = columnText(statement, 2),
@@ -412,6 +444,270 @@ final class SQLiteStore: @unchecked Sendable {
     }
     return rows
   }
+
+  // MARK: 索引维护
+
+  /// 启动时建索引/迁移（调用方持锁）。顺序很重要：
+  /// 换分词器 → 建 FTS → 必要时重建 search_doc → 建同步触发器并回填 FTS → 建源表触发器。
+  private func createSearchIndexLocked() {
+    let existingSQL = objectSQLLocked("search_fts")
+    // 索引表不存在（新库，或上次降级时删掉了）也要重建一次内容；
+    // 老库的分词器不是 trigram：中文子串查不到，必须换掉。
+    var needsRebuild = existingSQL == nil
+    if let existingSQL, !existingSQL.lowercased().contains("trigram") {
+      for trigger in Self.searchDocTriggers {
+        try? execute("DROP TRIGGER IF EXISTS " + trigger)
+      }
+      try? execute("DROP TABLE search_fts")
+      needsRebuild = true
+    }
+
+    do {
+      try execute("CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5("
+        + "title, body, type UNINDEXED, ref_id UNINDEXED, content='search_doc',"
+        + " content_rowid='id', tokenize='trigram')")
+      searchFTSUsable = true
+    } catch {
+      searchFTSUsable = false
+    }
+
+    let storedVersion = try? metaValueLocked("index_version")
+    let docCount = (try? intLocked("SELECT COUNT(*) FROM search_doc")) ?? 0
+    let sourceCount = (try? intLocked("SELECT (SELECT COUNT(*) FROM item) + (SELECT COUNT(*) FROM task)"
+                                      + " + (SELECT COUNT(*) FROM topic) + (SELECT COUNT(*) FROM output)")) ?? 0
+    if storedVersion != Self.searchIndexVersion || (docCount == 0 && sourceCount > 0) {
+      needsRebuild = true
+    }
+
+    if needsRebuild {
+      // 重建前必须先摘掉同步触发器：external-content FTS 的 'delete' 命令要求
+      // 该行确实在索引里，在空索引上删旧行会被 FTS5 判成索引损坏。
+      for trigger in Self.searchDocTriggers {
+        try? execute("DROP TRIGGER IF EXISTS " + trigger)
+      }
+      do {
+        try rebuildSearchDocLocked()
+      } catch {
+        searchIndexReady = false
+        return
+      }
+    }
+
+    if searchFTSUsable {
+      do {
+        for sql in Self.searchDocTriggerSQL { try execute(sql) }
+        if needsRebuild { try execute("INSERT INTO search_fts(search_fts) VALUES('rebuild')") }
+      } catch {
+        // 索引无法和 search_doc 保持同步：整体退回 LIKE / 内存扫描，不返回陈旧结果。
+        searchFTSUsable = false
+        for trigger in Self.searchDocTriggers {
+          try? execute("DROP TRIGGER IF EXISTS " + trigger)
+        }
+        try? execute("DROP TABLE search_fts")
+      }
+    }
+
+    // 源表触发器建好之后索引才算真正可用；任何一步失败都不写版本号，
+    // 下次启动会重新迁移，而不是带着半套索引跑。
+    do {
+      for sql in Self.sourceTriggerSQL { try execute(sql) }
+    } catch {
+      searchIndexReady = false
+      return
+    }
+
+    do {
+      let versionStatement = try prepareLocked(
+        "INSERT OR REPLACE INTO search_meta(key, value) VALUES('index_version', ?)",
+        [.text(Self.searchIndexVersion)])
+      defer { sqlite3_finalize(versionStatement) }
+      try stepDoneLocked(versionStatement, "write search index version")
+    } catch {
+      searchIndexReady = false
+      return
+    }
+
+    searchIndexReady = true
+  }
+
+  /// 一次性重建 search_doc：把四类源表的内容灌回去。FTS 由调用方随后回填。
+  /// 只在启动/迁移时调用，查询路径绝不走这里。
+  private func rebuildSearchDocLocked() throws {
+    try execute("DELETE FROM search_doc")
+    try execute("""
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      SELECT 'message', id, COALESCE(text, ''), COALESCE(text, ''), COALESCE(created_at, 0) FROM item
+      """)
+    try execute("""
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      SELECT 'topic', id, COALESCE(title, ''),
+             COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || COALESCE(compacted_summary, ''),
+             COALESCE(updated_at, 0) FROM topic
+      """)
+    try execute("""
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      SELECT 'task', id, COALESCE(title, ''),
+             COALESCE(title, '') || ' ' || COALESCE(brief, '') || ' ' || COALESCE(text, ''),
+             COALESCE(created_at, 0) FROM task
+      """)
+    try execute("""
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      SELECT 'output', id, COALESCE(title, ''),
+             COALESCE(title, '') || ' ' || COALESCE(path, ''), COALESCE(created_at, 0) FROM output
+      """)
+  }
+
+  private func objectSQLLocked(_ name: String) -> String? {
+    guard let statement = try? prepareLocked("SELECT sql FROM sqlite_master WHERE name=?", [.text(name)])
+    else { return nil }
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+    return columnText(statement, 0)
+  }
+
+  private func metaValueLocked(_ key: String) throws -> String? {
+    let statement = try prepareLocked("SELECT value FROM search_meta WHERE key=?", [.text(key)])
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+    return columnText(statement, 0)
+  }
+
+  private static let searchDocTriggers = ["search_doc_ai", "search_doc_ad", "search_doc_au"]
+
+  /// search_doc 是 FTS5 external-content 表：内容表的每次增删改都要同步到 FTS。
+  private static let searchDocTriggerSQL = [
+    """
+    CREATE TRIGGER IF NOT EXISTS search_doc_ai AFTER INSERT ON search_doc BEGIN
+      INSERT INTO search_fts(rowid, title, body, type, ref_id)
+      VALUES (new.id, new.title, new.body, new.type, new.ref_id);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS search_doc_ad AFTER DELETE ON search_doc BEGIN
+      INSERT INTO search_fts(search_fts, rowid, title, body, type, ref_id)
+      VALUES ('delete', old.id, old.title, old.body, old.type, old.ref_id);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS search_doc_au AFTER UPDATE ON search_doc BEGIN
+      INSERT INTO search_fts(search_fts, rowid, title, body, type, ref_id)
+      VALUES ('delete', old.id, old.title, old.body, old.type, old.ref_id);
+      INSERT INTO search_fts(rowid, title, body, type, ref_id)
+      VALUES (new.id, new.title, new.body, new.type, new.ref_id);
+    END
+    """,
+  ]
+
+  /// 源表触发器：写入时增量维护 search_doc，不再依赖查询前 rebuild。
+  private static let sourceTriggerSQL = [
+    """
+    CREATE TRIGGER IF NOT EXISTS item_search_ai AFTER INSERT ON item BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('message', new.id, COALESCE(new.text, ''), COALESCE(new.text, ''),
+              COALESCE(new.created_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS item_search_au AFTER UPDATE OF text, created_at ON item
+    WHEN old.text IS NOT new.text OR old.created_at IS NOT new.created_at BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('message', new.id, COALESCE(new.text, ''), COALESCE(new.text, ''),
+              COALESCE(new.created_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS item_search_ad AFTER DELETE ON item BEGIN
+      DELETE FROM search_doc WHERE type = 'message' AND ref_id = old.id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS task_search_ai AFTER INSERT ON task BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('task', new.id, COALESCE(new.title, ''),
+              COALESCE(new.title, '') || ' ' || COALESCE(new.brief, '') || ' ' || COALESCE(new.text, ''),
+              COALESCE(new.created_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS task_search_au AFTER UPDATE OF title, brief, text, created_at ON task
+    WHEN old.title IS NOT new.title OR old.brief IS NOT new.brief
+      OR old.text IS NOT new.text OR old.created_at IS NOT new.created_at BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('task', new.id, COALESCE(new.title, ''),
+              COALESCE(new.title, '') || ' ' || COALESCE(new.brief, '') || ' ' || COALESCE(new.text, ''),
+              COALESCE(new.created_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS task_search_ad AFTER DELETE ON task BEGIN
+      DELETE FROM search_doc WHERE type = 'task' AND ref_id = old.id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS topic_search_ai AFTER INSERT ON topic BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('topic', new.id, COALESCE(new.title, ''),
+              COALESCE(new.title, '') || ' ' || COALESCE(new.summary, '')
+              || ' ' || COALESCE(new.compacted_summary, ''),
+              COALESCE(new.updated_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS topic_search_au AFTER UPDATE OF title, summary, compacted_summary, updated_at ON topic
+    WHEN old.title IS NOT new.title OR old.summary IS NOT new.summary
+      OR old.compacted_summary IS NOT new.compacted_summary OR old.updated_at IS NOT new.updated_at BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('topic', new.id, COALESCE(new.title, ''),
+              COALESCE(new.title, '') || ' ' || COALESCE(new.summary, '')
+              || ' ' || COALESCE(new.compacted_summary, ''),
+              COALESCE(new.updated_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS topic_search_ad AFTER DELETE ON topic BEGIN
+      DELETE FROM search_doc WHERE type = 'topic' AND ref_id = old.id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS output_search_ai AFTER INSERT ON output BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('output', new.id, COALESCE(new.title, ''),
+              COALESCE(new.title, '') || ' ' || COALESCE(new.path, ''),
+              COALESCE(new.created_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS output_search_au AFTER UPDATE OF title, path, created_at ON output
+    WHEN old.title IS NOT new.title OR old.path IS NOT new.path
+      OR old.created_at IS NOT new.created_at BEGIN
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES ('output', new.id, COALESCE(new.title, ''),
+              COALESCE(new.title, '') || ' ' || COALESCE(new.path, ''),
+              COALESCE(new.created_at, 0))
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS output_search_ad AFTER DELETE ON output BEGIN
+      DELETE FROM search_doc WHERE type = 'output' AND ref_id = old.id;
+    END
+    """,
+  ]
 
   // MARK: - 产出
 

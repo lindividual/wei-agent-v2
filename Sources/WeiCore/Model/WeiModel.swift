@@ -1052,13 +1052,13 @@ final class WeiModel {
     let itemIndex: Int?
   }
 
+  /// 只读搜索：索引在写入时增量维护，这里不再重建（review/app.md P1-5）。
+  /// 索引不可用时退回内存扫描；命中结果按类型映射成 SearchHit，接口保持不变。
   func search(_ query: String) -> [SearchHit] {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !needle.isEmpty else { return [] }
 
-    // 先走 SQLite FTS5；FTS 不可用或没命中时退回内存扫描。
-    if (try? store.rebuildSearch(items: items, topics: topics, tasks: tasks, outputs: outputs)) != nil,
-       let rows = try? store.searchFTS(needle), !rows.isEmpty {
+    if let rows = try? store.search(needle), !rows.isEmpty {
       return rows.compactMap { row -> SearchHit? in
         switch row.type {
         case "message":
@@ -1082,6 +1082,7 @@ final class WeiModel {
       }
     }
 
+    // 兜底：索引没有迁移成功，或确实没有命中时，退回内存全扫。
     var hits: [SearchHit] = []
 
     for (index, item) in items.enumerated() {

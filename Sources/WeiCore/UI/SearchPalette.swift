@@ -6,6 +6,8 @@ struct SearchPalette: View {
   let onSelect: (WeiModel.SearchHit) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var query: String
+  @State private var results: [WeiModel.SearchHit] = []
+  @State private var searching = false
   @FocusState private var focused: Bool
 
   init(model: WeiModel, onSelect: @escaping (WeiModel.SearchHit) -> Void) {
@@ -16,10 +18,6 @@ struct SearchPalette: View {
       .first(where: { $0.hasPrefix(prefix) })
       .map { String($0.dropFirst(prefix.count)) } ?? ""
     _query = State(initialValue: initial)
-  }
-
-  private var results: [WeiModel.SearchHit] {
-    model.search(query)
   }
 
   var body: some View {
@@ -42,15 +40,22 @@ struct SearchPalette: View {
           .foregroundStyle(.secondary)
           .padding(20)
       } else if results.isEmpty {
-        VStack(alignment: .leading, spacing: 4) {
-          Text("没有找到「" + query + "」")
+        if searching {
+          Text("搜索中…")
             .font(.callout)
-            .foregroundStyle(.primary)
-          Text("换个关键词，或检查是否有拼写错误。")
-            .font(.caption)
             .foregroundStyle(.secondary)
+            .padding(20)
+        } else {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("没有找到「" + query + "」")
+              .font(.callout)
+              .foregroundStyle(.primary)
+            Text("换个关键词，或检查是否有拼写错误。")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+          .padding(20)
         }
-        .padding(20)
       } else {
         List(results) { hit in
           Button {
@@ -77,6 +82,23 @@ struct SearchPalette: View {
     }
     .frame(width: 640, height: 460)
     .onAppear { focused = true }
+    // 查询只读（不重建索引）；防抖后取结果，绝不在 body 里做 IO。
+    .task(id: query) { await runSearch() }
+  }
+
+  /// 防抖 150ms 后查一次；查询本身只读，索引在写入时已经维护好。
+  private func runSearch() async {
+    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !needle.isEmpty else {
+      results = []
+      searching = false
+      return
+    }
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    guard !Task.isCancelled else { return }
+    searching = true
+    results = model.search(needle)
+    searching = false
   }
 
   private func symbol(_ kind: WeiModel.SearchHit.Kind) -> String {
