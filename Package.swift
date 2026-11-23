@@ -61,10 +61,20 @@ let package = Package(
       path: "Legacy/WeiApp",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
-    // 产品 App：一个助理、一条对话、多个任务。
+    // 产品逻辑：对话、任务板、话题、简报、存储、UI。
+    // 做成 library 是为了测试能 @testable import（测试 target 不能依赖 executableTarget）；
+    // 可执行壳只剩 Sources/Wei/main.swift，产品名仍是 Wei。
+    .target(
+      name: "WeiCore",
+      dependencies: ["AgentCore", "WeiDesign"],
+      path: "Sources/WeiCore",
+      swiftSettings: [.swiftLanguageMode(.v5)],
+      linkerSettings: [.linkedLibrary("sqlite3")]
+    ),
+    // 产品 App 的可执行壳：只负责启动 WeiCore 里的 SwiftUI App。
     .executableTarget(
       name: "Wei",
-      dependencies: ["AgentCore", "WeiDesign"],
+      dependencies: ["WeiCore"],
       path: "Sources/Wei",
       swiftSettings: [.swiftLanguageMode(.v5)],
       linkerSettings: [.linkedLibrary("sqlite3")]
@@ -79,6 +89,13 @@ let package = Package(
       name: "AgentCoreTests",
       // WeiClassic 也进来：旧外壳那套「每条会话一份运行态」的规则还在测。
       dependencies: ["AgentCore", "WeiDesign", "WeiMarkdown", "WeiClassic"],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    // 产品自己的测试。之前产品 target 零测试，禁不起数据完整性回归。
+    .testTarget(
+      name: "WeiTests",
+      dependencies: ["WeiCore", "WeiDesign", "WeiMarkdown"],
+      path: "Tests/WeiTests",
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
   ]

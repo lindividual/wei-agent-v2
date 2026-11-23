@@ -1,0 +1,3 @@
+import WeiCore
+
+WeiAppMain.run()

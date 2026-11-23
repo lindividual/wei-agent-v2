@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import WeiDesign
 
-@main
 struct WeiApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
   @State private var model = WeiModel()
@@ -12,6 +11,13 @@ struct WeiApp: App {
       RootView(model: model)
     }
     .defaultSize(width: 1180, height: 780)
+  }
+}
+
+/// 可执行壳唯一入口：App target 只留一个 main.swift，其余全部在 WeiCore（可测）。
+public enum WeiAppMain {
+  public static func run() {
+    WeiApp.main()
   }
 }
 
