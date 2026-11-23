@@ -90,7 +90,8 @@ final class SQLiteStore: @unchecked Sendable {
     try execute("""
       CREATE TABLE IF NOT EXISTS topic_range(
         id INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT,
-        start_index INTEGER, end_index INTEGER, position INTEGER)
+        start_index INTEGER, end_index INTEGER, position INTEGER,
+        start_item_id TEXT, end_item_id TEXT)
       """)
     try execute("CREATE INDEX IF NOT EXISTS idx_topic_range_topic ON topic_range(topic_id, position)")
     try execute("""
@@ -102,6 +103,11 @@ final class SQLiteStore: @unchecked Sendable {
     // 轻量迁移：老库补列，不重建表。
     try ensureColumn(table: "task", column: "topic_id", type: "TEXT")
     try ensureColumn(table: "item", column: "context", type: "TEXT")
+    try ensureColumn(table: "topic", column: "is_archived", type: "INTEGER DEFAULT 0")
+    try ensureColumn(table: "topic", column: "compacted_summary", type: "TEXT DEFAULT ''")
+    // 话题区间从「数组下标」改成「item id」：下标会在启动过滤空 assistant 占位后漂移。
+    try ensureColumn(table: "topic_range", column: "start_item_id", type: "TEXT")
+    try ensureColumn(table: "topic_range", column: "end_item_id", type: "TEXT")
     // FTS5 不可用时静默跳过，搜索会退回内存扫描。
     try? execute("""
       CREATE TABLE IF NOT EXISTS search_doc(
@@ -340,7 +346,8 @@ final class SQLiteStore: @unchecked Sendable {
         try insert("message", item.id, item.text, item.text, item.date)
       }
       for topic in topics {
-        try insert("topic", topic.id, topic.title, topic.title + " " + topic.summary, topic.updatedAt)
+        let body = [topic.title, topic.summary, topic.compactedSummary].filter { !$0.isEmpty }.joined(separator: " ")
+        try insert("topic", topic.id, topic.title, body, topic.updatedAt)
       }
       for task in tasks {
         try insert("task", task.id, task.title, task.title + " " + task.brief + " " + task.text, task.createdAt)
@@ -430,37 +437,56 @@ final class SQLiteStore: @unchecked Sendable {
 
   // MARK: - 话题
 
-  func loadTopics() throws -> [TopicRecord] {
+  /// 读话题。老库的 topic_range 只有数组下标：用 `itemIDs`（调用方过滤后的 items 顺序）
+  /// 换算成 item id，并返回 `migrated = true` 让调用方写回，避免每次启动都重算。
+  /// 下标越界的区间直接丢弃（对应的消息已经不在 items 里）。
+  func loadTopics(itemIDs: [String]) throws -> (topics: [TopicRecord], migrated: Bool) {
     lock.lock(); defer { lock.unlock() }
-    let rangeStatement = try prepareLocked("SELECT topic_id, start_index, end_index"
+    let rangeStatement = try prepareLocked("SELECT topic_id, start_index, end_index, start_item_id, end_item_id"
                                            + " FROM topic_range ORDER BY topic_id, position, id")
     defer { sqlite3_finalize(rangeStatement) }
     var ranges: [String: [TopicRange]] = [:]
+    var migrated = false
     while sqlite3_step(rangeStatement) == SQLITE_ROW {
       guard let topicID = columnText(rangeStatement, 0) else { continue }
-      ranges[topicID, default: []].append(
-        TopicRange(start: Int(sqlite3_column_int64(rangeStatement, 1)),
-                   end: Int(sqlite3_column_int64(rangeStatement, 2)))
-      )
+      let startIndex = Int(sqlite3_column_int64(rangeStatement, 1))
+      let endIndex = Int(sqlite3_column_int64(rangeStatement, 2))
+      let startID = columnText(rangeStatement, 3)
+      let endID = columnText(rangeStatement, 4)
+      if let startID, let endID, !startID.isEmpty, !endID.isEmpty {
+        ranges[topicID, default: []].append(TopicRange(startID: startID, endID: endID))
+      } else if itemIDs.indices.contains(startIndex), itemIDs.indices.contains(endIndex),
+                startIndex <= endIndex {
+        ranges[topicID, default: []].append(
+          TopicRange(startID: itemIDs[startIndex], endID: itemIDs[endIndex])
+        )
+        migrated = true
+      } else {
+        migrated = true
+      }
     }
 
-    let statement = try prepareLocked("SELECT id, title, summary, created_at, updated_at"
-                                      + " FROM topic ORDER BY updated_at DESC, rowid DESC")
+    let statement = try prepareLocked("SELECT id, title, summary, created_at, updated_at, is_archived, compacted_summary"
+                                      + " FROM topic ORDER BY is_archived ASC, updated_at DESC, rowid DESC")
     defer { sqlite3_finalize(statement) }
     var result: [TopicRecord] = []
     while sqlite3_step(statement) == SQLITE_ROW {
       guard let id = columnText(statement, 0),
             let title = columnText(statement, 1) else { continue }
+      let isArchived = sqlite3_column_int64(statement, 5) != 0
+      let compacted = columnText(statement, 6) ?? ""
       result.append(TopicRecord(
         id: id,
         title: title,
         summary: columnText(statement, 2) ?? "",
         ranges: ranges[id] ?? [],
         createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)),
-        updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4))
+        updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
+        isArchived: isArchived,
+        compactedSummary: compacted
       ))
     }
-    return result
+    return (result, migrated)
   }
 
   func replaceTopics(_ topics: [TopicRecord]) throws {
@@ -470,17 +496,23 @@ final class SQLiteStore: @unchecked Sendable {
       try execute("DELETE FROM topic_range")
       try execute("DELETE FROM topic")
       for topic in topics {
-        let statement = try prepareLocked("INSERT INTO topic(id, title, summary, created_at, updated_at)"
-          + " VALUES(?,?,?,?,?)",
+        let statement = try prepareLocked("INSERT INTO topic(id, title, summary, created_at, updated_at, is_archived, compacted_summary)"
+          + " VALUES(?,?,?,?,?,?,?)",
           [.text(topic.id), .text(topic.title), .text(topic.summary),
            .real(topic.createdAt.timeIntervalSince1970),
-           .real(topic.updatedAt.timeIntervalSince1970)])
+           .real(topic.updatedAt.timeIntervalSince1970),
+           .int(topic.isArchived ? 1 : 0),
+           .text(topic.compactedSummary)])
         defer { sqlite3_finalize(statement) }
         try stepDoneLocked(statement, "insert topic")
         for (position, range) in topic.ranges.enumerated() {
-          let rangeStatement = try prepareLocked("INSERT INTO topic_range(topic_id, start_index, end_index, position)"
-            + " VALUES(?,?,?,?)",
-            [.text(topic.id), .int(Int64(range.start)), .int(Int64(range.end)), .int(Int64(position))])
+          // 只写 item id；start_index/end_index 留给老版本读，留空即可。
+          let rangeStatement = try prepareLocked(
+            "INSERT INTO topic_range(topic_id, position, start_item_id, end_item_id)"
+              + " VALUES(?,?,?,?)",
+            [.text(topic.id), .int(Int64(position)),
+             .text(range.startID), .text(range.endID)]
+          )
           defer { sqlite3_finalize(rangeStatement) }
           try stepDoneLocked(rangeStatement, "insert topic range")
         }
@@ -489,6 +521,21 @@ final class SQLiteStore: @unchecked Sendable {
     } catch {
       try? execute("ROLLBACK")
       throw error
+    }
+  }
+
+  func updateTopic(_ topic: TopicRecord) throws {
+    lock.lock(); defer { lock.unlock() }
+    let statement = try prepareLocked(
+      "UPDATE topic SET title = ?, summary = ?, updated_at = ?, is_archived = ?, compacted_summary = ? WHERE id = ?",
+      [.text(topic.title), .text(topic.summary), .real(topic.updatedAt.timeIntervalSince1970),
+       .int(topic.isArchived ? 1 : 0), .text(topic.compactedSummary), .text(topic.id)]
+    )
+    defer { sqlite3_finalize(statement) }
+    try stepDoneLocked(statement, "update topic")
+    // UPDATE 影响 0 行时 sqlite3_step 仍是 DONE：不校验就会「成功」写进不存在的行。
+    if sqlite3_changes(db) == 0 {
+      throw StoreError.notFound("topic " + topic.id)
     }
   }
 
