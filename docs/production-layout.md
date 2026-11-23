@@ -1,5 +1,13 @@
 # 生产阶段的文件与模块组织
 
+
+> **2026-11-23 现状更新**：本文是 v1 时期的生产布局设计稿，实际落地的是
+> `Wei`（main.swift 壳）→ `WeiCore`（Model/Storage/Brief/Desk/UI）→ `AgentCore`（只剩
+> Provider / CodeRuntime / CredentialStore / ImageSupport）+ `WeiKernel` + `WeiDesign`；
+> 旧 harness（TurnLoop、Journal、MCP、Skill、Sandbox 等）已移到 `AgentHarness`，
+> 只被 CLI、旧外壳和测试使用。文中的 WeiAssistant/WeiStore/WeiSurface 三个 target
+> 没有建，页面与存储都在 WeiCore 内按文件夹分。以 Package.swift 为准。
+
 目标：从「一个 MVP 可执行文件」变成「一个 App + 几个边界清楚的库」，但不要一次拆成十个包。
 
 ## 1. 原则
