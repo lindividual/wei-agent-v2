@@ -124,16 +124,19 @@ search_document(type, ref_id, title, body, topic_id, task_id, created_at)
 
 话题成员用「多个 range」而不是单一 range：话题可以跨段，但每段仍连续，存储便宜；如果以后需要任意多对多，再换成 topic_items 也不破坏上层。
 
-## 7. 和现在 MVP 的差距
+## 7. 和 v1 的差距（迁移前 vs 现在）
 
-| 现在 | 目标 |
+v1 指 v2 架构落地之前的旧外壳。下表左列是 v1 的样子，右列是当前代码（2026-11-23）已经做到的；
+留在这里是因为它记录了「为什么拆成一条流 + 四个读法」，不要再把它当成现状。
+
+| v1 | 现在 |
 |---|---|
 | 侧栏有「对话」 | 四个视图 + composer 展开的对话面板 |
-| 没有话题 | topics + topic_ranges，前台可整理 |
+| 没有话题 | topics + topic_ranges（区间按 item id 存），前台可整理、归档、精炼 |
 | 任务没有 topic_id | 任务可选挂话题，支持未归档 |
 | 产出是任务文件夹里的 RESULT.md | outputs 表 + 索引 + 预览，任务可有多个产出 |
-| 简报是 cell 生成的页面 | 简报 agent 从状态快照生成，带 revision/fingerprint |
-| 只有 view 内数据 | FTS5 全局搜索 + agent recall 工具 |
+| 简报是 cell 生成的页面 | 简报 agent 从状态快照生成，带 revision/fingerprint 缓存 |
+| 只有 view 内数据 | FTS5 全局搜索 + 前台工具 dispatch/cancel/steer |
 | 对话与任务是两个入口 | 一个主线程，任务由前台/工具派生 |
 
 ## 8. 已确认的四个决定
@@ -143,4 +146,4 @@ search_document(type, ref_id, title, body, topic_id, task_id, created_at)
 3. **产出提升**：任务结束时显式 promote；不是 workspace 所有文件都算产出。
 4. **简报触发**：任务状态变化后防抖重算 + 用户手动刷新。
 
-第 1–2 条已落在当前代码里；3–4 条接着做。
+四条都已落在当前代码里：产出由 `promoteResult` + `publish_output` 显式提升；简报由任务/话题变化后防抖重算。
