@@ -92,6 +92,15 @@ public final class Journal {
     case "running":  // 别的进程/上一次运行留下的未完成记录
       return .uncertain(slot)
     default:  // failed：允许重试
+      // **必须把行推回 running，且与这次 claim 在同一个事务里**。否则重试执行到一半崩溃时，
+      // 行仍是 failed，下次 claim 又把它当成「可重试」自动重跑 —— 一次结果未知的非幂等
+      // 操作（exec）会被悄悄执行第二遍，正好破坏这个文件承诺的恢复语义。
+      do {
+        try bind("UPDATE journal_entry SET status='running', started_at=? WHERE id=?",
+                 [.int(EventLog.nowMillis()), .int(slot.id)])
+      } catch {
+        return .error("无法把 journal 记录重置为运行中（key=\(key)）：\(error)")
+      }
       executions += 1
       return .execute(slot)
     }

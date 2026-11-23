@@ -238,6 +238,9 @@ public struct OpenAICompatProvider: Provider {
 
     if let onTextDelta {
       body["stream"] = true
+      // 让服务端在流末尾补一条 usage。不带这个，OpenAI/vLLM 这类端点流式时根本不报用量，
+      // 于是花费上限与上下文锚全部静默退化成估算 —— 用户在设置里看到的上限其实不起作用。
+      body["stream_options"] = ["include_usage": true]
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
       return try Self.stream(request, onTextDelta: onTextDelta, onReasoningDelta: onReasoningDelta)
     }
@@ -263,6 +266,9 @@ public struct OpenAICompatProvider: Provider {
     nonisolated(unsafe) var calls: [Int: (id: String, name: String, arguments: String)] = [:]
     nonisolated(unsafe) var failure: Error?
     nonisolated(unsafe) var latestUsage: Usage?
+    /// 200 却不是 SSE 时的原文。网关、内容过滤、限流都会用 200 回一个错误体；
+    /// 不留下来，报错只能是一句「流结束了」，唯一能定位问题的信息就丢了。
+    nonisolated(unsafe) var nonSSE = ""
 
     Task {
       do {
@@ -278,12 +284,23 @@ public struct OpenAICompatProvider: Provider {
           throw ProviderError.badStatus(code: status, body: body.isEmpty ? "(empty body)" : body)
         }
         for try await line in bytes.lines {
-          guard line.hasPrefix("data:") else { continue }
+          guard line.hasPrefix("data:") else {
+            // 200 的响应体根本不是 SSE（网关把错误塞进了 200）。原文就是诊断信息。
+            if nonSSE.count < 600 { nonSSE += line + "\n" }
+            continue
+          }
           let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
           if payload == "[DONE]" { break }
           guard let data = payload.data(using: .utf8),
                 let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
           else { continue }
+          // 服务端把错误当成一条事件发出来（内容过滤、限流、网关）。当空成功吞掉的话，
+          // TurnLoop 看到 requests 为空就判定「完成」，状态栏写「完成」而用户什么都没看到。
+          // `"error": null` 是部分网关每帧都带的字段，它不是错误。
+          if let error = root["error"], !(error is NSNull) {
+            let message = (error as? [String: Any])?["message"] as? String ?? "\(error)"
+            throw ProviderError.malformed("stream reported an error: \(message)")
+          }
           // usage 常常单独一条、没有 choices —— 先读它，否则会被下面那个 guard 跳过
           if let usage = root["usage"] as? [String: Any] { latestUsage = Self.usage(from: usage) }
           guard let delta = (root["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]
@@ -310,6 +327,14 @@ public struct OpenAICompatProvider: Provider {
             }
             calls[index] = current
           }
+        }
+        // 一条正文/思考/工具调用都没有，却返回了 200：这不是「模型选择了沉默」，是错误没被识别。
+        // 只带 usage 的尾帧（+ [DONE]）也算「什么都没发生」，同样必须响亮失败。
+        if text.isEmpty, reasoning.isEmpty, calls.isEmpty {
+          let body = nonSSE.trimmingCharacters(in: .whitespacesAndNewlines)
+          throw ProviderError.malformed(body.isEmpty
+            ? "stream ended without any content or tool calls"
+            : "stream ended without any content or tool calls; body: \(body.prefix(300))")
         }
       } catch {
         failure = error

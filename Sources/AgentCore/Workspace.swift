@@ -121,18 +121,22 @@ public final class Workspace {
   }
 
   /// 文本替换。找不到目标串时必须失败，否则模型会以为改成功了。
+  ///
+  /// **只替换第一次出现**，与能力表 summary（`Toolkit.capabilities`）的承诺一致。
+  /// 曾经这里用 `replacingOccurrences` 替换全部：模型说「改第一处 `clamp(`」时，
+  /// 整文件的同名调用会被静默批量改掉 —— 对配置/测试文件是毁灭性的。
   public func edit(_ path: String, find: String, replace: String) throws -> String {
     let url = try resolve(path)
     guard let data = FileManager.default.contents(atPath: url.path),
           let original = String(data: data, encoding: .utf8) else {
       throw WorkspaceError.notFound(path)
     }
-    guard original.contains(find) else {
+    guard let range = original.range(of: find) else {
       throw WorkspaceError.patternNotFound(path)
     }
-    let updated = original.replacingOccurrences(of: find, with: replace)
+    let updated = original.replacingCharacters(in: range, with: replace)
     try Data(updated.utf8).write(to: url, options: .atomic)
-    return "edited \(path): \(original.count - updated.count) 字符净变化"
+    return "edited \(path): 仅替换首次出现，\(original.count - updated.count) 字符净变化"
   }
 }
 

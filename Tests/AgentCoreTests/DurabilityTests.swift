@@ -73,6 +73,26 @@ final class DurabilityTests: XCTestCase {
     }
   }
 
+  /// D2：failed 行被重试时必须在同一事务里回到 running。否则重试执行到一半崩溃，
+  /// 行仍是 failed，下次 claim 又把它当「可重试」自动重跑 —— 一次结果未知的 exec 会被悄悄做第二遍。
+  func testCrashDuringRetrySurfacesAsUncertain() throws {
+    let path = scratch("retry-crash").appendingPathComponent("journal.sqlite")
+    let journal = try Journal(path: path)
+    let slot = try XCTUnwrapSlot(journal.claim(kind: "exec", identity: "publish|prod", sessionID: "s1"))
+    try journal.markFailed(slot, reason: "exit 2")
+
+    // 重试开始：允许执行，但这一行必须同时被推回 running
+    guard case .execute = journal.claim(kind: "exec", identity: "publish|prod", sessionID: "s1") else {
+      return XCTFail("failed 不等于 resolved，应当允许重试")
+    }
+    // 重试执行中崩溃（不 settle）。换一个实例模拟进程重启后恢复：
+    // 旧实现会再给一次 execute（自动重跑），新实现必须报 uncertain。
+    let afterCrash = try Journal(path: path)
+    guard case .uncertain = afterCrash.claim(kind: "exec", identity: "publish|prod", sessionID: "s1") else {
+      return XCTFail("重试中崩溃后必须以 uncertain 暴露，绝不自动重跑非幂等操作")
+    }
+  }
+
   // MARK: - Context Log
 
   func testEventLogAppendsAndReloadsInOrder() throws {
@@ -126,6 +146,36 @@ final class DurabilityTests: XCTestCase {
     let reopened = try EventLog(directory: dir, sessionID: "s")
     XCTAssertEqual(try reopened.load().count, 1, "半行不该被当成事件")
     XCTAssertTrue(reopened.ignoredTrailingLine, "必须把「上次崩在写入中途」暴露给调用方")
+  }
+
+  /// D1：崩溃留下的半行必须在下次打开时截掉，而不是只在读的时候容忍。
+  /// 旧实现从文件尾接着 append：半行 + 新行被拼成一条中间坏行，第二次 append 之后
+  /// load() 直接抛 corrupt —— 整条会话永久打不开。
+  func testAppendAfterCrashedTrailingLineRepairsTheFile() throws {
+    let dir = scratch("repair")
+    var fileURL: URL!
+    do {
+      let log = try EventLog(directory: dir, sessionID: "s")
+      fileURL = log.sessionFileURL
+      try log.append(.userPrompt(text: "before", images: []))
+    }
+    // 模拟崩在「写正文」和「写换行」之间：文件尾是一条没有换行的半行
+    let handle = try FileHandle(forWritingTo: fileURL)
+    handle.seekToEndOfFile()
+    handle.write(Data(#"{"seq":1,"ts":1,"event":"#.utf8))
+    try handle.close()
+
+    let reopened = try EventLog(directory: dir, sessionID: "s")
+    XCTAssertTrue(reopened.ignoredTrailingLine, "崩溃信号仍然要暴露给调用方")
+    XCTAssertEqual(try reopened.load().count, 1, "半行不该被当成事件")
+
+    // 崩溃之后的写入必须从最后一个完整行开始，而不是接在半行后面
+    try reopened.append(.modelTurn(text: "after", requests: []))
+    try reopened.append(.reasoning(text: "still fine"))
+    let records = try reopened.load()   // 旧实现：第二次 append 之后这里抛 EventLogError.corrupt
+    XCTAssertEqual(records.count, 3, "崩溃后追加的事件不能被半行吞掉")
+    XCTAssertEqual(records.map(\.seq), [0, 1, 2], "seq 必须从最后一个完整事件接着排")
+    XCTAssertEqual(records.last?.event, .reasoning(text: "still fine"))
   }
 
   private func XCTUnwrapSlot(_ claim: Journal.Claim) throws -> Journal.Slot {

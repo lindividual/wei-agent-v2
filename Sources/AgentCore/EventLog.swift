@@ -28,7 +28,22 @@ public final class EventLog {
       FileManager.default.createFile(atPath: fileURL.path, contents: Data())
     }
     try acquireLock()
-    self.nextSeq = (try load()).last.map { $0.seq + 1 } ?? 0
+    // 崩溃可能留下的半行必须在这里截掉，而不是只在读的时候容忍。
+    // append 从文件尾接着写：半行 + 新行会被拼成一条中间坏行，从第二次 append 起
+    // `load()` 就抛 corrupt —— 整条会话从此打不开、跑不了。锁已经在手里，这一刻没有别的写者。
+    let tail = try Self.readTail(url: fileURL, from: 0)
+    self.nextSeq = tail.records.last.map { $0.seq + 1 } ?? 0
+    if tail.ignoredTail {
+      try Self.truncate(fileURL, to: tail.offset)
+      ignoredTrailingLine = true
+    }
+  }
+
+  /// 把文件截到最后一个完整行的末尾。只由持有写锁的 init 调用。
+  private static func truncate(_ url: URL, to offset: Int64) throws {
+    let handle = try FileHandle(forWritingTo: url)
+    defer { try? handle.close() }
+    try handle.truncate(atOffset: UInt64(max(0, offset)))
   }
 
   deinit { releaseLock() }

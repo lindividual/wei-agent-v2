@@ -30,6 +30,11 @@ public final class LineChannel {
   public init(readFD: Int32, writeFD: Int32) {
     self.readFD = readFD
     self.writeFD = writeFD
+    // **helper 死掉之后往它的 stdin 写，会让宿主进程收到 SIGPIPE 当场结束**，而不是抛一个错。
+    // 场景很常见：sandbox-exec 应用 profile 失败、系统内存压力、QuickJS 崩溃。
+    // 那直接否定了「最坏情况只是子进程死掉」。在这个 fd 上关掉 SIGPIPE，write 就只返回 EPIPE，
+    // 由 send 抛成一条可读的错误。MCPClient 的 stdin 早已这么做，这里是同一条规矩的另一半。
+    _ = fcntl(writeFD, F_SETNOSIGPIPE, 1)
   }
 
   public func send(_ frame: RuntimeFrame) throws {

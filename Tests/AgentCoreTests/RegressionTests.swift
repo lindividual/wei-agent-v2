@@ -295,6 +295,23 @@ final class RegressionTests: XCTestCase {
             policy: SandboxPolicy(level: .workspaceWrite), sessionID: "reg", budget: budget)
   }
 
+  // MARK: - D8：edit 的契约是「首次出现」，实现不能替换全部
+
+  /// 能力表对模型承诺的是「首次出现的文本替换」，实现曾经用 replacingOccurrences 替换全部。
+  /// 场景：改 main.swift 里第一处 clamp(，整文件同名调用全被改掉 —— 对配置/测试文件是静默批量破坏。
+  func testEditOnlyReplacesTheFirstOccurrence() throws {
+    let workspace = try Workspace(root: try makeRoot("edit-first"))
+    _ = try workspace.write("main.swift", "let a = clamp(1)\nlet b = clamp(2)\nlet c = clamp(3)\n")
+
+    let summary = Toolkit.capabilities.first { $0.name == "edit" }?.summary ?? ""
+    XCTAssertTrue(summary.contains("首次"), "能力表承诺的就是首次：\(summary)")
+
+    let message = try workspace.edit("main.swift", find: "clamp(", replace: "min(")
+    XCTAssertEqual(try workspace.read("main.swift"),
+                   "let a = min(1)\nlet b = clamp(2)\nlet c = clamp(3)\n",
+                   "只允许替换第一次出现。实际返回: \(message)")
+  }
+
   // MARK: - helpers
 
   private func makeLoop(replies: [ModelReply]) throws -> (TurnLoop, URL) {
