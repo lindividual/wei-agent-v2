@@ -19,6 +19,25 @@ struct MainView: View {
     } detail: {
       DetailView(model: model, section: $section, chatOpen: $chatOpen)
         .frame(minWidth: 520, minHeight: 320)
+        // 写库失败/数据库打不开不能只写日志：用户得知道这次的数据可能丢。
+        .overlay(alignment: .top) {
+          if let warning = model.storageWarning {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+              Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+              Text(warning)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+              Spacer(minLength: 8)
+              Button("知道了") { model.dismissStorageWarning() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(12)
+          }
+        }
         .toolbar {
           ToolbarSpacer(.flexible, placement: .primaryAction)
           ToolbarItem(placement: .primaryAction) {

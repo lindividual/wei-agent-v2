@@ -4,7 +4,11 @@ import Foundation
 enum TaskUpdate: Sendable {
   case delta(String)
   case step(String)
+  /// 完成或失败。失败时 `text` 里是已经流出来的部分正文 —— 不能因为最后一次调用
+  /// 失败就把用户已经看到的文字清空。
   case finished(text: String, error: String?)
+  /// 用户取消。单独一个 case，不再用错误文案当哨兵。
+  case cancelled(text: String)
 }
 
 /// 一个任务的取消开关。任务可能正卡在一次模型调用里，取消只能标位；
@@ -85,6 +89,8 @@ final class TaskRunner: @unchecked Sendable {
   }
 
   func run(onUpdate: @escaping @Sendable (TaskUpdate) -> Void) {
+    // 放在 do 外面：失败时要把已经流出来的正文交回去，不能因为最后一次调用出错就清空。
+    var fullText = ""
     do {
       _ = try desk.ensureTask(taskID)
       try desk.writeBrief(taskID, "# " + title + "\n\n" + brief)
@@ -93,7 +99,6 @@ final class TaskRunner: @unchecked Sendable {
         .system(systemPrompt()),
         .user(text: brief, images: [])
       ]
-      var fullText = ""
       var step = 0
 
       while step < maxSteps && !cancellation.isCancelled {
@@ -142,19 +147,26 @@ final class TaskRunner: @unchecked Sendable {
       }
 
       if cancellation.isCancelled {
-        onUpdate(.finished(text: fullText.trimmingCharacters(in: .whitespacesAndNewlines),
-                           error: "已取消"))
+        onUpdate(.cancelled(text: fullText.trimmingCharacters(in: .whitespacesAndNewlines)))
         return
       }
 
       let final = fullText.trimmingCharacters(in: .whitespacesAndNewlines)
       if !final.isEmpty {
-        try? desk.writeResult(taskID, final)
+        do {
+          try desk.writeResult(taskID, final)
+        } catch {
+          // 结果写不进去就是没交付：保留正文，但任务算失败，不能假装完成。
+          onUpdate(.finished(text: final, error: "结果没能写进 RESULT.md：" + describe(error)))
+          return
+        }
       }
       onUpdate(.finished(text: final.isEmpty ? "任务结束，但没有返回文本。" : final,
                          error: nil))
     } catch {
-      onUpdate(.finished(text: "", error: describe(error)))
+      // 保留已经流出的正文：跑了几步的中间结果比一片空白有用。
+      onUpdate(.finished(text: fullText.trimmingCharacters(in: .whitespacesAndNewlines),
+                         error: describe(error)))
     }
   }
 

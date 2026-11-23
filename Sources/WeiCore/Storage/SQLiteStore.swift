@@ -227,6 +227,36 @@ final class SQLiteStore: @unchecked Sendable {
     try insertTaskLocked(task, position: try nextTaskPositionLocked())
   }
 
+  /// 一问答两条 item 一次提交：进程在中间退出时不会只留下用户那句话。
+  func appendExchange(user: TimelineItem, assistant: TimelineItem) throws {
+    lock.lock(); defer { lock.unlock() }
+    try execute("BEGIN IMMEDIATE")
+    do {
+      var position = try nextItemPositionLocked()
+      try insertItemLocked(user, position: position)
+      position += 1
+      try insertItemLocked(assistant, position: position)
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
+
+  /// 建任务：任务行 + 卡片 item 一次提交。BRIEF.md 是文件，失败由调用方记日志。
+  func createTask(_ task: TaskRecord, card: TimelineItem) throws {
+    lock.lock(); defer { lock.unlock() }
+    try execute("BEGIN IMMEDIATE")
+    do {
+      try insertTaskLocked(task, position: try nextTaskPositionLocked())
+      try insertItemLocked(card, position: try nextItemPositionLocked())
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
+
   private func insertTaskLocked(_ task: TaskRecord, position: Int) throws {
     let statement = try prepareLocked("""
       INSERT INTO task(id, title, brief, status, text, error, folder_path,
@@ -493,6 +523,48 @@ final class SQLiteStore: @unchecked Sendable {
     lock.lock(); defer { lock.unlock() }
     try execute("BEGIN IMMEDIATE")
     do {
+      try replaceTopicsLocked(topics)
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
+
+  /// 话题快照 + 归属变更一次提交：整理中途崩溃不会留下指向已删话题的 topicID。
+  func applyTopicSnapshot(
+    topics: [TopicRecord],
+    taskTopics: [String: String?],
+    outputTopics: [String: String?]
+  ) throws {
+    lock.lock(); defer { lock.unlock() }
+    try execute("BEGIN IMMEDIATE")
+    do {
+      try replaceTopicsLocked(topics)
+      for (taskID, topicID) in taskTopics {
+        let statement = try prepareLocked(
+          "UPDATE task SET topic_id = ? WHERE id = ?",
+          [topicID.map(Value.text) ?? .null, .text(taskID)]
+        )
+        defer { sqlite3_finalize(statement) }
+        try stepDoneLocked(statement, "assign task topic")
+      }
+      for (outputID, topicID) in outputTopics {
+        let statement = try prepareLocked(
+          "UPDATE output SET topic_id = ? WHERE id = ?",
+          [topicID.map(Value.text) ?? .null, .text(outputID)]
+        )
+        defer { sqlite3_finalize(statement) }
+        try stepDoneLocked(statement, "assign output topic")
+      }
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
+
+  private func replaceTopicsLocked(_ topics: [TopicRecord]) throws {
       try execute("DELETE FROM topic_range")
       try execute("DELETE FROM topic")
       for topic in topics {
@@ -517,11 +589,6 @@ final class SQLiteStore: @unchecked Sendable {
           try stepDoneLocked(rangeStatement, "insert topic range")
         }
       }
-      try execute("COMMIT")
-    } catch {
-      try? execute("ROLLBACK")
-      throw error
-    }
   }
 
   func updateTopic(_ topic: TopicRecord) throws {
