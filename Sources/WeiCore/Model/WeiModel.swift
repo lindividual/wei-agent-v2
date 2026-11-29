@@ -131,8 +131,10 @@ final class WeiModel {
   private(set) var settings: WeiSettings
   private(set) var setupComplete: Bool
   var items: [TimelineItem] = []
-  var tasks: [TaskRecord] = []
   var outputs: [OutputRecord] = []
+  /// 任务运行时状态已拆到 TaskBoard；下面是给视图的只读转发。
+  let board: TaskBoard
+  var tasks: [TaskRecord] { board.tasks }
   /// 话题状态已拆到 TopicCenter；下面是给视图的只读转发。
   let topicCenter: TopicCenter
   var topics: [TopicRecord] { topicCenter.topics }
@@ -149,8 +151,6 @@ final class WeiModel {
   @ObservationIgnored private let runtimeRoot: URL
   /// 任务、对话、步骤、工作集的权威存储（SQLite）。
   @ObservationIgnored private let store: SQLiteStore
-  @ObservationIgnored private var queue: [String] = []
-  @ObservationIgnored private var runners: [String: TaskRunner] = [:]
   @ObservationIgnored private var chatQueue: [ChatJob] = []
   private(set) var chatBusy = false
   /// 简报状态已拆到 BriefCenter；下面三个是给视图的只读转发。
@@ -160,7 +160,6 @@ final class WeiModel {
   var briefError: String? { brief.error }
   var briefGeneratedAt: Date? { brief.generatedAt }
   @ObservationIgnored private var windowReady = false
-  @ObservationIgnored private let maxConcurrent = 3
   @ObservationIgnored private let settingsKey = "wei.mvp.settings"
 
   @ObservationIgnored private let storageLog = Logger(subsystem: "dev.wei.app", category: "storage")
@@ -188,11 +187,11 @@ final class WeiModel {
   }
 
   var runningCount: Int {
-    tasks.filter { $0.status == .running }.count
+    board.runningCount
   }
 
   var queuedCount: Int {
-    tasks.filter { $0.status == .queued }.count
+    board.queuedCount
   }
 
   init() {
@@ -223,6 +222,7 @@ final class WeiModel {
       // Documents 不可写时退回 Application Support，保证 app 能起来。
       desk = try! Desk(root: support.appendingPathComponent("Desk", isDirectory: true))
     }
+    board = TaskBoard(desk: desk, store: store)
 
     var loaded = Self.loadSettings()
     let demo = ProcessInfo.processInfo.arguments.contains("--demo")
@@ -257,6 +257,21 @@ final class WeiModel {
       persist: { [weak self] what, action in self?.persist(what, action) },
       applyAssignments: { [weak self] assignment in self?.applyTopicAssignments(assignment) },
       briefDirty: { [weak self] in self?.scheduleBriefRefresh() }
+    )
+    board.deps = TaskBoard.Deps(
+      settings: { [weak self] in self?.settings ?? WeiSettings() },
+      taskProvider: { [weak self] task in
+        guard let self else { throw WeiError.setupIncomplete }
+        return try self.providers.taskProvider(settings: self.settings, brief: task.brief, title: task.title)
+      },
+      recentConversation: { [weak self] in self?.recentConversation() ?? "" },
+      topicForLatest: { [weak self] in self?.topicCenter.topicIDForLatestConversation() },
+      outputs: { [weak self] in self?.outputs ?? [] },
+      upsertOutput: { [weak self] output in self?.upsertOutputRecord(output) },
+      reloadOutputs: { [weak self] in self?.reloadOutputsFromStore() },
+      deskChanged: { [weak self] in self?.refreshDesk() },
+      briefDirty: { [weak self] in self?.scheduleBriefRefresh() },
+      persist: { [weak self] what, action in self?.persist(what, action) }
     )
 
     if ProcessInfo.processInfo.arguments.contains("--demo-task") {
@@ -362,24 +377,13 @@ final class WeiModel {
     _ = createAndEnqueueTask(title: title, brief: text, context: context, now: now)
   }
 
+  /// 任务创建的唯一入口：board 负责任务侧（简报文件/入队/原子落库），
+  /// 卡片 item 归 conversation 的 items，这里补上内存追加。
   @discardableResult
   private func createAndEnqueueTask(title: String, brief: String, context: String?, now: Date = Date()) -> TaskRecord {
-    let id = "t_" + String(Int(now.timeIntervalSince1970)) + "_" + UUID().uuidString.prefix(6)
-    let task = TaskRecord(id: String(id), title: title, brief: brief, status: .queued,
-                          text: "", steps: [], error: nil,
-                          folderPath: desk.taskFolder(String(id)).path,
-                          createdAt: now, startedAt: nil, finishedAt: nil,
-                          topicID: topicCenter.topicIDForLatestConversation())
-    persist("写入任务简报") { try desk.writeBrief(String(id), "# " + title + "\n\n" + brief) }
-    tasks.append(task)
-    queue.append(task.id)
-    let card = TimelineItem(id: UUID().uuidString, kind: .task, text: title,
-                            taskID: task.id, date: now, context: context)
-    items.append(card)
-    persist("保存任务") { try store.createTask(task, card: card) }
-
-    pump()
-    return task
+    let result = board.createAndEnqueue(title: title, brief: brief, context: context, now: now)
+    items.append(result.card)
+    return result.task
   }
 
   // MARK: - 前台对话
@@ -531,47 +535,15 @@ final class WeiModel {
   }
 
   func cancel(_ taskID: String) {
-    if let index = tasks.firstIndex(where: { $0.id == taskID }) {
-      if tasks[index].status == .queued {
-        queue.removeAll { $0 == taskID }
-        tasks[index].status = .cancelled
-        tasks[index].finishedAt = Date()
-        tasks[index].error = "已取消"
-        persist("保存任务") { try store.updateTask(tasks[index]) }
-        pump()
-        return
-      }
-      if tasks[index].status == .running {
-        runners[taskID]?.cancel()
-        tasks[index].steps.append("正在取消…")
-        persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: "正在取消…") }
-      }
-    }
+    board.cancel(taskID)
   }
 
   func steer(taskID: String, message: String) {
-    let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
-    if let runner = runners[taskID] {
-      runner.steer(trimmed)
-      if let index = tasks.firstIndex(where: { $0.id == taskID }) {
-        let stepLine = "插话：" + (trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed)
-        tasks[index].steps.append(stepLine)
-        persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: stepLine) }
-      }
-    } else if let index = tasks.firstIndex(where: { $0.id == taskID }), tasks[index].status == .queued {
-      tasks[index].brief += "\n\n[用户补充要求] " + trimmed
-      let stepLine = "插话：" + (trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed)
-      tasks[index].steps.append(stepLine)
-      persist("保存任务") { try store.updateTask(tasks[index]) }
-      persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: stepLine) }
-      persist("写入任务简报") { try desk.writeBrief(taskID, "# " + tasks[index].title + "\n\n" + tasks[index].brief) }
-    }
+    board.steer(taskID: taskID, message: message)
   }
 
   func task(_ id: String?) -> TaskRecord? {
-    guard let id else { return nil }
-    return tasks.first { $0.id == id }
+    board.task(id)
   }
 
   func reveal(_ taskID: String) {
@@ -708,10 +680,7 @@ final class WeiModel {
 
   /// 把 Assignments 应用到 tasks/outputs 的内存镜像；写库由调用方一次提交。
   private func applyTopicAssignments(_ assignment: TopicMemory.Assignments) {
-    for index in tasks.indices {
-      guard let boxed = assignment.tasks[tasks[index].id] else { continue }
-      tasks[index].topicID = boxed
-    }
+    board.applyTaskTopics(assignment.tasks)
     for index in outputs.indices {
       guard let boxed = assignment.outputs[outputs[index].id] else { continue }
       outputs[index].topicID = boxed
@@ -812,111 +781,6 @@ final class WeiModel {
     return Array(hits.prefix(60))
   }
 
-  // MARK: - 运行
-
-  private func pump() {
-    while runningCount < maxConcurrent, !queue.isEmpty {
-      let id = queue.removeFirst()
-      guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].status == .queued
-      else { continue }
-      start(id, at: index)
-    }
-  }
-
-  private func start(_ id: String, at index: Int) {
-    let task = tasks[index]
-    let provider: Provider
-    do {
-      provider = try providers.taskProvider(settings: settings, brief: task.brief, title: task.title)
-    } catch {
-      tasks[index].status = .failed
-      tasks[index].error = String(describing: error)
-      tasks[index].finishedAt = Date()
-      persist("保存任务") { try store.updateTask(tasks[index]) }
-      return
-    }
-
-    tasks[index].status = .running
-    tasks[index].startedAt = Date()
-    tasks[index].steps.append("开始")
-    persist("保存任务") { try store.updateTask(tasks[index]) }
-    persist("保存任务步骤") { try store.appendStep(taskID: task.id, line: "开始") }
-
-    let runner = TaskRunner(taskID: task.id, title: task.title, brief: task.brief,
-                            desk: desk, store: store, provider: provider,
-                            recentConversation: recentConversation())
-    runners[task.id] = runner
-
-    let onUpdate: @Sendable (TaskUpdate) -> Void = { [weak self] update in
-      Task { @MainActor [weak self] in
-        self?.apply(update, taskID: id)
-      }
-    }
-    Task.detached(priority: .userInitiated) {
-      runner.run(onUpdate: onUpdate)
-    }
-
-  }
-
-  private func apply(_ update: TaskUpdate, taskID: String) {
-    guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
-    switch update {
-    case let .delta(piece):
-      tasks[index].text += piece
-
-    case let .step(line):
-      if tasks[index].steps.last != line {
-        tasks[index].steps.append(line)
-        persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: line) }
-      }
-
-    case let .finished(text, error):
-      tasks[index].status = error == nil ? .done : .failed
-      finishTask(at: index, text: text, error: error, stepLine: error.map { "失败：" + $0 } ?? "完成")
-
-    case let .cancelled(text):
-      tasks[index].status = .cancelled
-      finishTask(at: index, text: text, error: nil, stepLine: "已取消")
-    }
-  }
-
-  private func finishTask(at index: Int, text: String, error: String?, stepLine: String) {
-    let taskID = tasks[index].id
-    tasks[index].text = text
-    tasks[index].error = error
-    tasks[index].finishedAt = Date()
-    runners.removeValue(forKey: taskID)
-    tasks[index].steps.append(stepLine)
-    persist("保存任务") { try store.updateTask(tasks[index]) }
-    persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: stepLine) }
-    if tasks[index].status == .done {
-      promoteResult(for: tasks[index])
-      outputs = (try? store.loadOutputs()) ?? outputs
-      scheduleBriefRefresh()
-    }
-    refreshDesk()
-    pump()
-  }
-
-
-  /// 任务完成时把 RESULT.md 显式提升为产出。
-  private func promoteResult(for task: TaskRecord) {
-    let relative = task.id + "/RESULT.md"
-    let resultURL = desk.taskFolder(task.id).appendingPathComponent("RESULT.md")
-    guard FileManager.default.fileExists(atPath: resultURL.path) else { return }
-    if let index = outputs.firstIndex(where: { $0.path == relative }) {
-      outputs[index].title = task.title
-      outputs[index].topicID = task.topicID
-      persist("保存产出") { try store.insertOutput(outputs[index]) }
-    } else {
-      let output = OutputRecord(id: "out_" + UUID().uuidString.prefix(8), taskID: task.id,
-                                topicID: task.topicID, title: task.title,
-                                path: relative, kind: "markdown", createdAt: Date())
-      outputs.insert(output, at: 0)
-      persist("保存产出") { try store.insertOutput(output) }
-    }
-  }
-
   func readOutput(_ output: OutputRecord) -> String? {
     let parts = output.path.split(separator: "/", maxSplits: 1)
     guard parts.count == 2 else { return nil }
@@ -925,6 +789,23 @@ final class WeiModel {
 
   func revealOutput(_ output: OutputRecord) {
     desk.reveal(desk.tasksRoot.appendingPathComponent(output.path))
+  }
+
+  /// 产出写库的统一入口（board.promoteResult 经 Deps 调用）：
+  /// 先按 id、再按 path 找已有记录更新，否则插到最前；写库走 insertOutput（upsert）。
+  private func upsertOutputRecord(_ output: OutputRecord) {
+    if let index = outputs.firstIndex(where: { $0.id == output.id }) {
+      outputs[index] = output
+    } else if let index = outputs.firstIndex(where: { $0.path == output.path }) {
+      outputs[index] = output
+    } else {
+      outputs.insert(output, at: 0)
+    }
+    persist("保存产出") { try store.insertOutput(output) }
+  }
+
+  private func reloadOutputsFromStore() {
+    outputs = (try? store.loadOutputs()) ?? outputs
   }
 
   private func recentConversation() -> String {
@@ -953,7 +834,7 @@ final class WeiModel {
     let loaded = loadedRecords
     // 上次退出时正在等回复的那条 assistant 占位不恢复（和旧 JSON 版行为一致）。
     items = loaded.items.filter { !($0.kind == .assistant && $0.text.isEmpty) }
-    tasks = loaded.tasks
+    board.load(loaded.tasks)
     // 旧库的 topic_range 存的是数组下标；按当前 items 换算成 item id 并立刻写回。
     let loadedTopics = topicCenter.load(itemIDs: items.map(\.id))
     if loadedTopics.needsRewrite, !loadedTopics.topics.isEmpty {
