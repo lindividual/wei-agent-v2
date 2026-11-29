@@ -222,6 +222,11 @@ enum BriefEngine {
 
     let deps = BriefDepBox()
     let exportBox = BriefValueBox()
+    // 信任边界在这里：cell 是模型可写的 JS，QuickJS 不是内存安全沙箱，
+    // 真正的隔离是这份能力白名单 —— 只有下列 handler 能把数据带进沙箱，
+    // 全部只读（Desk.resolve 限制在任务文件夹内，单次 8MB，6s/32MB 上限）。
+    // 没有写文件、网络、进程能力；JS 只能产出 UINode JSON，外观由原生渲染器定。
+    // 以后往 capabilities/handlers 里加能力等于扩大边界，评审时按此对待。
     let capabilities: [CodeRuntime.Capability] = [
       .init("cellExportJSON", ["json"], summary: "导出这个 cell 的数据给后面的 cell"),
       .init("readCellData", ["id"], summary: "读前面 cell 导出的 JSON"),
