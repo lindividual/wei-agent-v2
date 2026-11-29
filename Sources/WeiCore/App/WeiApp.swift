@@ -16,6 +16,7 @@ struct WeiApp: App {
 
 /// 可执行壳唯一入口：App target 只留一个 main.swift，其余全部在 WeiCore（可测）。
 public enum WeiAppMain {
+  @MainActor
   public static func run() {
     WeiApp.main()
   }
