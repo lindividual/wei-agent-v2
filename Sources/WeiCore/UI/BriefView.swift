@@ -5,12 +5,10 @@ import WeiDesign
 /// 代码能循环/过滤/算数，但只能通过 ui.* 产出节点；外形仍由原生渲染器决定。
 struct BriefPage: View {
   @Bindable var model: WeiModel
-  @State private var rendered: [String: BriefCellRun] = [:]
-  @State private var dataByCell: [String: String] = [:]
-  @State private var errors: [String: String] = [:]
-  @State private var runningCells: Set<String> = []
   @State private var showCode = false
-  @State private var runToken = UUID()
+
+  /// cell 的渲染/错误/运行中状态都在 runner 里；视图只发指令。
+  private var runner: BriefRunner { model.briefRunner }
 
   var body: some View {
     ScrollView {
@@ -36,21 +34,21 @@ struct BriefPage: View {
       if args.contains("--brief-pipeline") {
         model.saveBriefCells(Self.pipelineDemo)
       }
-      bootstrap()
+      runner.bootstrap()
       if args.contains("--show-brief-code") { showCode = true }
       if args.contains("--brief-generate") { model.generateBrief() }
     }
     .onChange(of: model.tasks.map(\.status)) {
-      invalidate(["tasks", "status", "outputs"])
+      runner.invalidate(["tasks", "status", "outputs"])
     }
     .onChange(of: model.deskEntries.count) {
-      invalidate(["files"])
+      runner.invalidate(["files"])
     }
     .onChange(of: model.deskEntries.map(\.modifiedAt)) {
-      invalidate(["files"])
+      runner.invalidate(["files"])
     }
     .onChange(of: model.briefCells) {
-      runAll()
+      runner.runAll()
     }
     .sheet(isPresented: $showCode) {
       BriefCodeSheet(model: model) {
@@ -76,12 +74,12 @@ struct BriefPage: View {
         .controlSize(.small)
 
       Button {
-        runAll()
+        runner.runAll()
       } label: {
         Image(systemName: "arrow.clockwise")
       }
       .buttonStyle(.borderless)
-      .disabled(!runningCells.isEmpty)
+      .disabled(!runner.runningCells.isEmpty)
       .help("重新运行所有 cell")
 
       Spacer()
@@ -99,12 +97,12 @@ struct BriefPage: View {
   }
 
   @ViewBuilder private func cellView(_ cell: BriefDocumentCell) -> some View {
-    if let message = errors[cell.id] {
+    if let message = runner.errors[cell.id] {
       errorCard(cell, message)
-    } else if let run = rendered[cell.id] {
+    } else if let run = runner.rendered[cell.id] {
       BriefNodeView(node: run.node)
         .frame(maxWidth: .infinity, alignment: .leading)
-    } else if runningCells.contains(cell.id) {
+    } else if runner.runningCells.contains(cell.id) {
       HStack(spacing: 8) {
         ProgressView().controlSize(.small)
         Text("组织 " + cell.title + "…").font(.callout).foregroundStyle(.secondary)
@@ -122,7 +120,7 @@ struct BriefPage: View {
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
       HStack(spacing: 8) {
-        Button("重试") { runCells([cell]) }
+        Button("重试") { runner.runCells([cell]) }
           .buttonStyle(.bordered)
           .controlSize(.small)
         Button("编辑代码") { showCode = true }
@@ -186,134 +184,6 @@ struct BriefPage: View {
     ]
   }
 
-  private func runAll() {
-    runCells(model.briefCells, resetData: true)
-  }
-
-  /// 打开时先读缓存：代码 hash + 状态/文件指纹都没变，就直接显示，不发一次 JS。
-  private func bootstrap() {
-    let snapshot = model.briefSnapshot()
-    let source = model.briefDataSource()
-    let fingerprint = BriefFingerprint.make(snapshot: snapshot, files: source.files)
-    let cached = model.loadBriefCache()
-    var loadedData: [String: String] = [:]
-
-    for cell in model.briefCells {
-      guard let entry = cached[cell.id],
-            entry.codeHash == BriefFingerprint.codeHash(cell.code),
-            entry.fingerprint == fingerprint,
-            let node = BriefEngine.decodeNode(entry.nodeJSON) else { continue }
-      rendered[cell.id] = BriefCellRun(cell: cell, node: node,
-                                       deps: Set(entry.deps), dataJSON: entry.dataJSON)
-      if let data = entry.dataJSON { loadedData[cell.id] = data }
-    }
-    dataByCell = loadedData
-
-    let missing = model.briefCells.filter { rendered[$0.id] == nil }
-    if !missing.isEmpty {
-      runCells(missing)
-    }
-  }
-
-  private func saveCache(fingerprint: String) {
-    var entries: [BriefCacheEntry] = []
-    for cell in model.briefCells {
-      guard let run = rendered[cell.id],
-            let nodeJSON = BriefEngine.encodeNode(run.node) else { continue }
-      entries.append(BriefCacheEntry(
-        cellID: cell.id,
-        codeHash: BriefFingerprint.codeHash(cell.code),
-        fingerprint: fingerprint,
-        deps: Array(run.deps).sorted(),
-        nodeJSON: nodeJSON,
-        dataJSON: run.dataJSON,
-        updatedAt: Date()
-      ))
-    }
-    model.clearBriefCache()
-    model.saveBriefCache(entries)
-  }
-
-  private func invalidate(_ changed: Set<String>) {
-    let dirty = model.briefCells.filter { cell in
-      guard let run = rendered[cell.id] else { return true }
-      if !changed.isDisjoint(with: run.deps) { return true }
-      if changed.contains("files"), run.deps.contains(where: { $0.hasPrefix("file:") }) {
-        return true
-      }
-      return false
-    }
-    if !dirty.isEmpty { runCells(dirty) }
-  }
-
-  private func runCells(_ cells: [BriefDocumentCell], resetData: Bool = false) {
-    guard !cells.isEmpty else { return }
-    let snapshot = model.briefSnapshot()
-    let source = model.briefDataSource()
-    let fingerprint = BriefFingerprint.make(snapshot: snapshot, files: source.files)
-    let document = model.briefCells
-    let initialData = resetData ? [:] : dataByCell
-    let knownDeps = rendered.mapValues(\.deps)
-    let token = UUID()
-    runToken = token
-    let ids = Set(cells.map(\.id))
-    runningCells = ids
-
-    Task.detached(priority: .userInitiated) {
-      var data = initialData
-      var queue = cells
-      var ran = Set<String>()
-      var successes: [String: BriefCellRun] = [:]
-      var failures: [String: String] = [:]
-
-      while !queue.isEmpty {
-        let cell = queue.removeFirst()
-        if ran.contains(cell.id) { continue }
-        ran.insert(cell.id)
-
-        switch BriefEngine.run(cell: cell, snapshot: snapshot, source: source, upstream: data) {
-        case let .success(run):
-          successes[cell.id] = run
-          let old = data[cell.id]
-          if let exported = run.dataJSON {
-            data[cell.id] = exported
-          } else {
-            data.removeValue(forKey: cell.id)
-          }
-          if old != run.dataJSON {
-            for candidate in document {
-              guard !ran.contains(candidate.id),
-                    !queue.contains(where: { $0.id == candidate.id }),
-                    let deps = knownDeps[candidate.id],
-                    deps.contains("cell:" + cell.id) else { continue }
-              queue.append(candidate)
-            }
-          }
-        case let .failure(failure):
-          failures[cell.id] = failure.message
-          data.removeValue(forKey: cell.id)
-        }
-      }
-
-      let successSnapshot = successes
-      let failureSnapshot = failures
-      let dataSnapshot = data
-      await MainActor.run {
-        guard runToken == token else { return }
-        for (id, run) in successSnapshot {
-          rendered[id] = run
-          errors.removeValue(forKey: id)
-        }
-        for (id, message) in failureSnapshot {
-          errors[id] = message
-          rendered.removeValue(forKey: id)
-        }
-        dataByCell = dataSnapshot
-        runningCells.subtract(ids)
-        saveCache(fingerprint: fingerprint)
-      }
-    }
-  }
 }
 
 struct BriefNodeView: View {

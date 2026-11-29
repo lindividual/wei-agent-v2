@@ -36,6 +36,8 @@ final class WeiModel {
   @ObservationIgnored private let store: SQLiteStore
   /// 简报状态已拆到 BriefCenter；下面三个是给视图的只读转发。
   let brief: BriefCenter
+  /// 简报 cell 的运行状态（渲染结果/错误/运行中）已拆到 BriefRunner。
+  let briefRunner: BriefRunner
   var briefCells: [BriefDocumentCell] { brief.cells }
   var briefBusy: Bool { brief.busy }
   var briefError: String? { brief.error }
@@ -88,6 +90,11 @@ final class WeiModel {
       storageWarning = "打不开数据库，这次运行的数据不会保存。请检查磁盘空间与权限后重开。"
     }
     brief = BriefCenter(store: store)
+    // deps 里的闭包要捕获 self，必须等 stored properties 全部就位后再接线；
+    // 先给一个占位，下面 setupComplete 之后会整体替换。
+    briefRunner = BriefRunner(deps: BriefRunner.Deps(source: {
+      fatalError("BriefRunner.deps not wired")
+    }))
     topicCenter = TopicCenter(store: store)
     conversation = Conversation(store: store)
 
@@ -108,6 +115,23 @@ final class WeiModel {
 
     let key = (try? credentials.resolve()) ?? nil
     setupComplete = loaded.offline || (key?.isEmpty == false)
+
+    briefRunner.deps = BriefRunner.Deps(
+      cells: { [weak self] in self?.briefCells ?? [] },
+      snapshot: { [weak self] in
+        self?.briefSnapshot() ?? BriefSnapshot(tasks: [], outputs: [],
+          status: .init(running: 0, queued: 0, done: 0, total: 0, offline: true, model: ""))
+      },
+      source: { [desk, weak self] in
+        BriefDataSource(desk: desk, entries: self?.deskEntries ?? [])
+      },
+      loadCache: { [weak self] in self?.loadBriefCache() ?? [:] },
+      persistCache: { [weak self] entries in
+        guard let self else { return }
+        self.clearBriefCache()
+        self.saveBriefCache(entries)
+      }
+    )
 
     // 先把上次没跑完的任务标失败，再读，内存里就是最终状态。
     persist("收尾上次未完成的任务") { try store.markUnfinishedFailed() }
