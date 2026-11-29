@@ -156,10 +156,7 @@ struct TaskCard: View {
           }
         }
       } else {
-        rendered(task.text)
-          .font(.body)
-          .lineSpacing(3)
-          .textSelection(.enabled)
+        MarkdownView(text: task.text)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
 
@@ -223,15 +220,6 @@ struct TaskCard: View {
       .clipShape(Capsule())
   }
 
-  private func rendered(_ text: String) -> Text {
-    if let attributed = try? AttributedString(
-      markdown: text,
-      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-    ) {
-      return Text(attributed)
-    }
-    return Text(text)
-  }
 
   private var statusColor: Color {
     switch task.status {

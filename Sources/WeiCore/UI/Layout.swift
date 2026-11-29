@@ -398,24 +398,12 @@ struct ConversationPage: View {
           Text("在想…").font(.callout).foregroundStyle(.secondary)
         }
       } else {
-        rendered(item.text)
-          .font(.body)
-          .lineSpacing(3)
-          .textSelection(.enabled)
+        MarkdownView(text: item.text)
       }
     }
     .frame(maxWidth: 680, alignment: .leading)
   }
 
-  private func rendered(_ text: String) -> Text {
-    if let attributed = try? AttributedString(
-      markdown: text,
-      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-    ) {
-      return Text(attributed)
-    }
-    return Text(text)
-  }
 }
 
 struct TimeSeparator: View {

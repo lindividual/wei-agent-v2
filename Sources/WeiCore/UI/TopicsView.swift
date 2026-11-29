@@ -273,10 +273,7 @@ struct TopicDetailSheet: View {
                 Text("精炼事实与长期摘要")
                   .font(.headline)
               }
-              rendered(currentTopic.compactedSummary)
-                .font(.callout)
-                .lineSpacing(3)
-                .textSelection(.enabled)
+              MarkdownView(text: currentTopic.compactedSummary)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -341,13 +338,4 @@ struct TopicDetailSheet: View {
     .frame(minWidth: 640, minHeight: 520)
   }
 
-  private func rendered(_ text: String) -> Text {
-    if let attributed = try? AttributedString(
-      markdown: text,
-      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-    ) {
-      return Text(attributed)
-    }
-    return Text(text)
-  }
 }

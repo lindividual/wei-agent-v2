@@ -56,7 +56,7 @@ let package = Package(
     // 可执行壳只剩 Sources/Wei/main.swift，产品名仍是 Wei。
     .target(
       name: "WeiCore",
-      dependencies: ["AgentCore", "WeiDesign"],
+      dependencies: ["AgentCore", "WeiDesign", "WeiMarkdown"],
       path: "Sources/WeiCore",
       swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
