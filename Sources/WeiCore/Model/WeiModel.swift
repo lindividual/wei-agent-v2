@@ -132,8 +132,12 @@ final class WeiModel {
   private(set) var setupComplete: Bool
   var items: [TimelineItem] = []
   var tasks: [TaskRecord] = []
-  var topics: [TopicRecord] = []
   var outputs: [OutputRecord] = []
+  /// 话题状态已拆到 TopicCenter；下面是给视图的只读转发。
+  let topicCenter: TopicCenter
+  var topics: [TopicRecord] { topicCenter.topics }
+  var topicsBusy: Bool { topicCenter.busy }
+  var topicsError: String? { topicCenter.error }
   var deskEntries: [DeskEntry] = []
   var draft: String = ""
   var statusLine: String = ""
@@ -156,8 +160,6 @@ final class WeiModel {
   var briefError: String? { brief.error }
   var briefGeneratedAt: Date? { brief.generatedAt }
   @ObservationIgnored private var windowReady = false
-  private(set) var topicsBusy = false
-  private(set) var topicsError: String?
   @ObservationIgnored private let maxConcurrent = 3
   @ObservationIgnored private let settingsKey = "wei.mvp.settings"
 
@@ -211,6 +213,7 @@ final class WeiModel {
       storageWarning = "打不开数据库，这次运行的数据不会保存。请检查磁盘空间与权限后重开。"
     }
     brief = BriefCenter(store: store)
+    topicCenter = TopicCenter(store: store)
 
     let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     let deskRoot = documents.appendingPathComponent("Wei", isDirectory: true)
@@ -241,6 +244,19 @@ final class WeiModel {
         return try self.providers.chatProvider(settings: self.settings)
       },
       snapshot: { [weak self] in self?.briefSnapshot() ?? BriefSnapshot(tasks: [], outputs: [], status: .init(running: 0, queued: 0, done: 0, total: 0, offline: true, model: "")) }
+    )
+    topicCenter.deps = TopicCenter.Deps(
+      items: { [weak self] in self?.items ?? [] },
+      tasks: { [weak self] in self?.tasks ?? [] },
+      outputs: { [weak self] in self?.outputs ?? [] },
+      settings: { [weak self] in self?.settings ?? WeiSettings() },
+      provider: { [weak self] in
+        guard let self else { throw WeiError.setupIncomplete }
+        return try self.providers.chatProvider(settings: self.settings)
+      },
+      persist: { [weak self] what, action in self?.persist(what, action) },
+      applyAssignments: { [weak self] assignment in self?.applyTopicAssignments(assignment) },
+      briefDirty: { [weak self] in self?.scheduleBriefRefresh() }
     )
 
     if ProcessInfo.processInfo.arguments.contains("--demo-task") {
@@ -353,7 +369,7 @@ final class WeiModel {
                           text: "", steps: [], error: nil,
                           folderPath: desk.taskFolder(String(id)).path,
                           createdAt: now, startedAt: nil, finishedAt: nil,
-                          topicID: topicIDForLatestConversation())
+                          topicID: topicCenter.topicIDForLatestConversation())
     persist("写入任务简报") { try desk.writeBrief(String(id), "# " + title + "\n\n" + brief) }
     tasks.append(task)
     queue.append(task.id)
@@ -486,7 +502,7 @@ final class WeiModel {
     }
     chatBusy = false
     startNextChat()
-    organizeTopicsIfNeeded()
+    topicCenter.organizeIfNeeded()
   }
 
   private func findActiveTask(taskID: String) -> TaskRecord? {
@@ -680,183 +696,18 @@ final class WeiModel {
 
 
 
-  // MARK: - 话题
+  // MARK: - 话题（实现在 TopicCenter，这里是给视图与旧调用点的转发）
 
   var canOrganizeTopics: Bool {
-    !topicsBusy && (!settings.offline || !items.isEmpty)
+    topicCenter.canOrganize
   }
-
-  /// 话题整理的水位：上次整理尝试时最后一条 item 的 id。持久化，
-  /// 否则每次启动后第一次对话都会把话题整组重算（review/app.md P0-1）。
-  private static let organizedItemIDKey = "wei.mvp.topic.organizedItemID"
 
   func organizeTopics(silent: Bool = false) {
-    guard !topicsBusy else { return }
-    topicsBusy = true
-    if !silent { topicsError = nil }
-    // 先记水位：失败也不在同一批内容上每轮重试。
-    markTopicsOrganized()
-
-    if settings.offline {
-      organizeTopicsOffline()
-      topicsBusy = false
-      return
-    }
-
-    let provider: Provider
-    do {
-      provider = try providers.chatProvider(settings: settings)
-    } catch {
-      if !silent { topicsError = String(describing: error) }
-      topicsBusy = false
-      return
-    }
-
-    let recent = Array(items.suffix(30))
-    let itemIDs = items.map(\.id)
-    let offset = items.count - recent.count
-    var lines: [String] = []
-    for (index, item) in recent.enumerated() {
-      switch item.kind {
-      case .user: lines.append(String(index) + " 用户：" + item.text)
-      case .assistant: lines.append(String(index) + " Wei：" + item.text)
-      case .task:
-        let title = task(item.taskID)?.title ?? item.text
-        lines.append(String(index) + " 任务：" + title)
-      }
-    }
-
-    let taskLines = tasks.map { task in
-      task.id + " · " + task.title + " · " + task.status.label
-    }
-    let outputLines = outputs.map { output in
-      output.id + " · " + output.title + " · task=" + output.taskID
-    }
-    let conversation = lines.joined(separator: "\n")
-    let tasksText = taskLines.isEmpty ? "（无）" : taskLines.joined(separator: "\n")
-    let outputsText = outputLines.isEmpty ? "（无）" : outputLines.joined(separator: "\n")
-    let prompt = [
-      "你在整理一段对话的话题，并决定已有任务/产出归属哪个话题。",
-      "话题是对话的语义分组，不是新会话；一个话题可以有多段连续的对话。",
-      "",
-      "对话（索引从 0 开始）：",
-      conversation,
-      "",
-      "已有任务（id · 标题 · 状态）：",
-      tasksText,
-      "",
-      "已有产出（id · 标题 · 所属任务）：",
-      outputsText,
-      "",
-      "只输出 JSON 数组，不要解释，不要 markdown 围栏。格式：",
-      "[{\"title\": \"话题名\", \"summary\": \"一句话摘要\",",
-      "  \"ranges\": [{\"start\": 0, \"end\": 3}],",
-      "  \"taskIDs\": [\"t_...\"], \"outputIDs\": [\"out_...\"]}]",
-      "",
-      "规则：",
-      "- 1–5 个话题；ranges 用上面的索引，start/end 都包含；",
-      "- 一个话题可以有多段 ranges；不要重叠；",
-      "- **由你决定**每个已有任务/产出属于哪个话题；不确定就不填；",
-      "- 一个任务只属于一个话题；产出优先跟任务，也可以单独放更合适的话题；",
-      "- 标题短、具体；不要用「对话 1」这种占位名；",
-      "- 如果内容不值得分组，返回空数组。"
-    ].joined(separator: "\n")
-
-    Task.detached(priority: .userInitiated) {
-      do {
-        let reply = try provider.complete(
-          messages: [.system("你是对话话题整理器，只输出 JSON。"), .user(text: prompt, images: [])],
-          onTextDelta: { _ in },
-          onReasoningDelta: nil,
-          onNotice: nil
-        )
-        guard let drafts = TopicMemory.parseDrafts(reply.text) else {
-          Task { @MainActor in
-            if !silent { self.topicsError = "话题整理返回的不是约定格式，已保留现有话题。" }
-            self.topicsBusy = false
-          }
-          return
-        }
-        let now = Date()
-        var newTopics: [TopicRecord] = []
-        var draftByTitle: [String: TopicDraft] = [:]
-        for draft in drafts.prefix(5) {
-          let ranges = TopicMemory.resolveRanges(draft, itemIDs: itemIDs, offset: offset)
-          guard !ranges.isEmpty else { continue }
-          newTopics.append(TopicRecord(id: "tp_" + UUID().uuidString.prefix(8),
-                                       title: draft.title, summary: draft.summary ?? "",
-                                       ranges: ranges, createdAt: now, updatedAt: now))
-          draftByTitle[draft.title] = draft
-        }
-        Task { @MainActor in
-          self.applyOrganizedTopics(newTopics, draftByTitle: draftByTitle, now: now)
-        }
-      } catch {
-        Task { @MainActor in
-          if !silent { self.topicsError = String(describing: error) }
-          self.topicsBusy = false
-        }
-      }
-    }
+    topicCenter.organize(silent: silent)
   }
 
-  /// 离线/示例模式：只在还没有话题时建一条本地话题，绝不重写已有话题/归档。
-  private func organizeTopicsOffline() {
-    guard topics.isEmpty, let first = items.first, let last = items.last else { return }
-    let now = Date()
-    let rawTitle = tasks.first?.title ?? (first.text.isEmpty ? "工作会话" : String(first.text.prefix(16)))
-    let topic = TopicRecord(id: "tp_" + UUID().uuidString.prefix(8), title: rawTitle,
-                            summary: "包含 \(items.count) 条交互记录与 \(tasks.count) 项任务。",
-                            ranges: [TopicRange(startID: first.id, endID: last.id)],
-                            createdAt: now, updatedAt: now)
-    topics = [topic]
-    var assigned: [String: String?] = [:]
-    for index in tasks.indices where tasks[index].topicID == nil {
-      tasks[index].topicID = topic.id
-      assigned[tasks[index].id] = topic.id
-    }
-    persist("保存话题") {
-      try store.applyTopicSnapshot(topics: [topic], taskTopics: assigned, outputTopics: [:])
-    }
-  }
-
-  /// 合并 + 归属都走 TopicMemory 的纯函数；这里只负责落库和刷新。
-  private func applyOrganizedTopics(_ newTopics: [TopicRecord], draftByTitle: [String: TopicDraft], now: Date) {
-    defer { topicsBusy = false }
-    // 模型明确说「不值得分组」：保留现有话题，不写库。
-    guard !newTopics.isEmpty else {
-      scheduleBriefRefresh()
-      return
-    }
-    let merged = TopicMemory.mergeTopics(existing: topics, drafts: newTopics, now: now)
-
-    var namedTasks: [String: String] = [:]
-    var namedOutputs: [String: String] = [:]
-    for topic in merged where !topic.isArchived {
-      guard let draft = draftByTitle[topic.title] else { continue }
-      for id in draft.taskIDs ?? [] { namedTasks[id] = topic.id }
-      for id in draft.outputIDs ?? [] { namedOutputs[id] = topic.id }
-    }
-
-    let assignment = TopicMemory.assignments(
-      tasks: tasks, outputs: outputs,
-      namedTasks: namedTasks, namedOutputs: namedOutputs,
-      validTopicIDs: Set(merged.map { $0.id })
-    )
-
-    topics = merged
-    applyInMemory(assignment)
-    // 快照和归属一次提交：中途失败不会留下指向已删话题的 topicID。
-    persist("保存话题") {
-      try store.applyTopicSnapshot(topics: merged,
-                                   taskTopics: assignment.tasks,
-                                   outputTopics: assignment.outputs)
-    }
-    scheduleBriefRefresh()
-  }
-
-  /// 先把内存镜像改好；写库由调用方一次性提交。失败时 storageWarning 会亮起。
-  private func applyInMemory(_ assignment: TopicMemory.Assignments) {
+  /// 把 Assignments 应用到 tasks/outputs 的内存镜像；写库由调用方一次提交。
+  private func applyTopicAssignments(_ assignment: TopicMemory.Assignments) {
     for index in tasks.indices {
       guard let boxed = assignment.tasks[tasks[index].id] else { continue }
       tasks[index].topicID = boxed
@@ -867,130 +718,19 @@ final class WeiModel {
     }
   }
 
-  private func markTopicsOrganized() {
-    if let id = items.last?.id {
-      UserDefaults.standard.set(id, forKey: Self.organizedItemIDKey)
-    }
-  }
-
-  /// 上次整理之后又攒了 8 条、或者还没有话题，才自动整理一次。
-  private func organizeTopicsIfNeeded() {
-    guard !topicsBusy, items.count >= 8 else { return }
-    let watermark = UserDefaults.standard.string(forKey: Self.organizedItemIDKey)
-    let newCount: Int
-    if let watermark, let index = items.firstIndex(where: { $0.id == watermark }) {
-      newCount = items.count - 1 - index
-    } else {
-      newCount = items.count
-    }
-    guard newCount >= 8 || topics.isEmpty else { return }
-    organizeTopics(silent: true)
-  }
-
-  /// 把话题区间解析成当前 items 的下标范围。端点找不到（消息被清过）就跳过这一段。
+  /// 把话题区间解析成当前 items 的下标范围。
   func indexRange(for range: TopicRange) -> ClosedRange<Int>? {
-    guard let start = items.firstIndex(where: { $0.id == range.startID }),
-          let end = items.firstIndex(where: { $0.id == range.endID }),
-          start <= end else { return nil }
-    return start...end
-  }
-
-  private func topicIDForLatestConversation() -> String? {
-    guard !items.isEmpty else { return nil }
-    let lastIndex = items.count - 1
-    return topics.first { topic in
-      topic.ranges.contains { range in
-        guard let span = indexRange(for: range) else { return false }
-        return span.contains(lastIndex)
-      }
-    }?.id
+    topicCenter.indexRange(for: range)
   }
 
   func toggleTopicArchive(_ id: String) {
-    guard let index = topics.firstIndex(where: { $0.id == id }) else { return }
-    topics[index].isArchived.toggle()
-    topics[index].updatedAt = Date()
-    do {
-      try store.updateTopic(topics[index])
-    } catch {
-      topics[index].isArchived.toggle()
-      topicsError = "没能保存归档状态，请再试一次。"
-    }
+    topicCenter.toggleArchive(id)
   }
 
   func compactTopic(_ id: String) {
-    guard !topicsBusy else { return }
-    guard let index = topics.firstIndex(where: { $0.id == id }) else {
-      topicsError = "这个话题已经不在列表里，可能刚被重新整理过。"
-      return
-    }
-    let target = topics[index]
-    var topicMessages: [TimelineItem] = []
-    for range in target.ranges {
-      guard let span = indexRange(for: range) else { continue }
-      topicMessages.append(contentsOf: items[span])
-    }
-    let relatedTasks = tasks.filter { $0.topicID == target.id }
-    guard !topicMessages.isEmpty || !relatedTasks.isEmpty else {
-      topicsError = "这个话题还没有能精炼的内容。"
-      return
-    }
-
-    topicsBusy = true
-    topicsError = nil
-    let content = TopicMemory.compactContent(title: target.title, messages: topicMessages, tasks: relatedTasks)
-
-    if settings.offline {
-      saveCompactedSummary(
-        TopicMemory.offlineSummary(title: target.title, messages: topicMessages, tasks: relatedTasks),
-        id: id
-      )
-      topicsBusy = false
-      return
-    }
-
-    let provider: Provider
-    do {
-      provider = try providers.chatProvider(settings: settings)
-    } catch {
-      topicsError = String(describing: error)
-      topicsBusy = false
-      return
-    }
-
-    let prompt = TopicMemory.compactPrompt(title: target.title, content: content)
-    Task.detached(priority: .userInitiated) {
-      do {
-        let reply = try provider.complete(
-          messages: [.system("你是长期记忆整理器：只记录可复用的事实，不编造。"), .user(text: prompt, images: [])],
-          onTextDelta: { _ in },
-          onReasoningDelta: nil,
-          onNotice: nil
-        )
-        let summary = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task { @MainActor in
-          if summary.isEmpty {
-            self.topicsError = "模型没有返回摘要，原记忆已保留。"
-          } else {
-            self.saveCompactedSummary(summary, id: id)
-          }
-          self.topicsBusy = false
-        }
-      } catch {
-        Task { @MainActor in
-          self.topicsError = String(describing: error)
-          self.topicsBusy = false
-        }
-      }
-    }
+    topicCenter.compact(id)
   }
 
-  private func saveCompactedSummary(_ summary: String, id: String) {
-    guard let index = topics.firstIndex(where: { $0.id == id }) else { return }
-    topics[index].compactedSummary = summary
-    topics[index].updatedAt = Date()
-    persist("保存话题") { try store.updateTopic(topics[index]) }
-  }
 
   // MARK: - 搜索
 
@@ -1215,10 +955,9 @@ final class WeiModel {
     items = loaded.items.filter { !($0.kind == .assistant && $0.text.isEmpty) }
     tasks = loaded.tasks
     // 旧库的 topic_range 存的是数组下标；按当前 items 换算成 item id 并立刻写回。
-    let loadedTopics = (try? store.loadTopics(itemIDs: items.map(\.id))) ?? ([TopicRecord](), false)
-    topics = loadedTopics.0
-    if loadedTopics.1, !topics.isEmpty {
-      persist("保存话题") { try store.replaceTopics(topics) }
+    let loadedTopics = topicCenter.load(itemIDs: items.map(\.id))
+    if loadedTopics.needsRewrite, !loadedTopics.topics.isEmpty {
+      persist("保存话题") { try store.replaceTopics(loadedTopics.topics) }
     }
     outputs = (try? store.loadOutputs()) ?? []
     syncOutputs()
