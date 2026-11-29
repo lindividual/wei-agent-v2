@@ -149,18 +149,17 @@ final class WeiModel {
   @ObservationIgnored private var runners: [String: TaskRunner] = [:]
   @ObservationIgnored private var chatQueue: [ChatJob] = []
   private(set) var chatBusy = false
-  private(set) var briefCells: [BriefDocumentCell] = BriefEngine.defaultCells
-  private(set) var briefBusy = false
-  private(set) var briefError: String?
-  @ObservationIgnored private var briefJobTask: Task<Void, Never>?
+  /// 简报状态已拆到 BriefCenter；下面三个是给视图的只读转发。
+  let brief: BriefCenter
+  var briefCells: [BriefDocumentCell] { brief.cells }
+  var briefBusy: Bool { brief.busy }
+  var briefError: String? { brief.error }
+  var briefGeneratedAt: Date? { brief.generatedAt }
   @ObservationIgnored private var windowReady = false
   private(set) var topicsBusy = false
   private(set) var topicsError: String?
-  private(set) var briefGeneratedAt: Date?
   @ObservationIgnored private let maxConcurrent = 3
   @ObservationIgnored private let settingsKey = "wei.mvp.settings"
-  @ObservationIgnored private let briefCellsKey = "wei.mvp.brief.cells"
-  @ObservationIgnored private let legacyBriefCodeKey = "wei.mvp.brief.code"
 
   @ObservationIgnored private let storageLog = Logger(subsystem: "dev.wei.app", category: "storage")
   /// 写库失败时会亮起；以前这些失败被 40 处 try? 吞掉，内存与数据库悄悄分叉。
@@ -211,6 +210,7 @@ final class WeiModel {
       store = (try? SQLiteStore(path: fallback)) ?? (try! SQLiteStore(path: fallback.appendingPathExtension("retry")))
       storageWarning = "打不开数据库，这次运行的数据不会保存。请检查磁盘空间与权限后重开。"
     }
+    brief = BriefCenter(store: store)
 
     let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     let deskRoot = documents.appendingPathComponent("Wei", isDirectory: true)
@@ -233,13 +233,15 @@ final class WeiModel {
     persist("收尾上次未完成的任务") { try store.markUnfinishedFailed() }
     loadState()
     statusLine = loaded.offline ? "示例模式 · 不发网络请求" : "模型：" + loaded.model
-    if let data = UserDefaults.standard.data(forKey: briefCellsKey),
-       let saved = try? JSONDecoder().decode([BriefDocumentCell].self, from: data),
-       !saved.isEmpty {
-      briefCells = saved
-    } else if let legacy = UserDefaults.standard.string(forKey: legacyBriefCodeKey), !legacy.isEmpty {
-      briefCells = [BriefDocumentCell(id: "main", title: "概览", code: legacy)]
-    }
+
+    brief.deps = BriefCenter.Deps(
+      settings: { [weak self] in self?.settings ?? WeiSettings() },
+      provider: { [weak self] in
+        guard let self else { throw WeiError.setupIncomplete }
+        return try self.providers.chatProvider(settings: self.settings)
+      },
+      snapshot: { [weak self] in self?.briefSnapshot() ?? BriefSnapshot(tasks: [], outputs: [], status: .init(running: 0, queued: 0, done: 0, total: 0, offline: true, model: "")) }
+    )
 
     if ProcessInfo.processInfo.arguments.contains("--demo-task") {
       draft = "下周去上海出差三天，周三见客户，周四回。帮我把行程和要带的东西理一下。"
@@ -609,39 +611,27 @@ final class WeiModel {
   // MARK: - 简报（沙箱 JS cell）
 
   func saveBriefCells(_ cells: [BriefDocumentCell]) {
-    let cleaned = cells
-      .filter { !$0.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-      .prefix(8)
-      .map { cell -> BriefDocumentCell in
-        var copy = cell
-        copy.code = cell.code.trimmingCharacters(in: .whitespacesAndNewlines)
-        if copy.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { copy.title = "简报" }
-        return copy
-      }
-    briefCells = cleaned.isEmpty ? BriefEngine.defaultCells : Array(cleaned)
-    if let data = try? JSONEncoder().encode(briefCells) {
-      UserDefaults.standard.set(data, forKey: briefCellsKey)
-    }
+    brief.saveCells(cells)
   }
 
   func resetBriefCells() {
-    saveBriefCells(BriefEngine.defaultCells)
+    brief.resetCells()
   }
 
   var canGenerateBrief: Bool {
-    !settings.offline && !briefBusy
+    brief.canGenerate
   }
 
   func loadBriefCache() -> [String: BriefCacheEntry] {
-    (try? store.loadBriefCache()) ?? [:]
+    brief.loadCache()
   }
 
   func saveBriefCache(_ entries: [BriefCacheEntry]) {
-    persist("保存简报缓存") { try store.saveBriefCache(entries) }
+    brief.saveCache(entries, persist: persist)
   }
 
   func clearBriefCache() {
-    persist("保存简报缓存") { try store.clearBriefCache() }
+    brief.clearCache(persist: persist)
   }
 
   /// 只读数据面：cell 可以通过它列文件、读文本、解析表格。
@@ -679,53 +669,13 @@ final class WeiModel {
   }
 
 
-  /// 简报 agent 的防抖队列：任务/话题变化后合并成一次请求。
+  /// 任务/产出变化后由 board 与 topicCenter 回调这里，合并成一次简报重算。
   func scheduleBriefRefresh() {
-    guard !settings.offline else { return }
-    briefJobTask?.cancel()
-    briefJobTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 1_500_000_000)
-      guard !Task.isCancelled, let self else { return }
-      self.generateBrief()
-    }
+    brief.scheduleRefresh()
   }
 
   func generateBrief() {
-    guard !briefBusy, !settings.offline else { return }
-    briefBusy = true
-    briefError = nil
-
-    let provider: Provider
-    do {
-      provider = try providers.chatProvider(settings: settings)
-    } catch {
-      briefError = String(describing: error)
-      briefBusy = false
-      return
-    }
-
-    let prompt = BriefEngine.writerPrompt(snapshot: briefSnapshot())
-    Task.detached(priority: .userInitiated) {
-      do {
-        let reply = try provider.complete(
-          messages: [.system(prompt), .user(text: "组织这一屏。", images: [])],
-          onTextDelta: { _ in },
-          onReasoningDelta: nil,
-          onNotice: nil
-        )
-        let cells = BriefEngine.extractCells(reply.text)
-        Task { @MainActor in
-          self.saveBriefCells(cells)
-          self.briefBusy = false
-          self.briefGeneratedAt = Date()
-        }
-      } catch {
-        Task { @MainActor in
-          self.briefError = String(describing: error)
-          self.briefBusy = false
-        }
-      }
-    }
+    brief.generate()
   }
 
 
