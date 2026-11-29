@@ -130,7 +130,10 @@ enum WeiError: Error, CustomStringConvertible {
 final class WeiModel {
   private(set) var settings: WeiSettings
   private(set) var setupComplete: Bool
-  var items: [TimelineItem] = []
+  /// 对话状态已拆到 Conversation；下面是给视图的只读转发。
+  let conversation: Conversation
+  var items: [TimelineItem] { conversation.items }
+  var chatBusy: Bool { conversation.chatBusy }
   var outputs: [OutputRecord] = []
   /// 任务运行时状态已拆到 TaskBoard；下面是给视图的只读转发。
   let board: TaskBoard
@@ -151,8 +154,6 @@ final class WeiModel {
   @ObservationIgnored private let runtimeRoot: URL
   /// 任务、对话、步骤、工作集的权威存储（SQLite）。
   @ObservationIgnored private let store: SQLiteStore
-  @ObservationIgnored private var chatQueue: [ChatJob] = []
-  private(set) var chatBusy = false
   /// 简报状态已拆到 BriefCenter；下面三个是给视图的只读转发。
   let brief: BriefCenter
   var briefCells: [BriefDocumentCell] { brief.cells }
@@ -180,11 +181,6 @@ final class WeiModel {
     storageWarning = nil
   }
 
-  private struct ChatJob: Sendable {
-    let itemID: String
-    let text: String
-    let history: [ChatMessage]
-  }
 
   var runningCount: Int {
     board.runningCount
@@ -213,6 +209,7 @@ final class WeiModel {
     }
     brief = BriefCenter(store: store)
     topicCenter = TopicCenter(store: store)
+    conversation = Conversation(store: store)
 
     let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     let deskRoot = documents.appendingPathComponent("Wei", isDirectory: true)
@@ -264,13 +261,30 @@ final class WeiModel {
         guard let self else { throw WeiError.setupIncomplete }
         return try self.providers.taskProvider(settings: self.settings, brief: task.brief, title: task.title)
       },
-      recentConversation: { [weak self] in self?.recentConversation() ?? "" },
+      recentConversation: { [weak self] in self?.conversation.recentConversation() ?? "" },
       topicForLatest: { [weak self] in self?.topicCenter.topicIDForLatestConversation() },
       outputs: { [weak self] in self?.outputs ?? [] },
       upsertOutput: { [weak self] output in self?.upsertOutputRecord(output) },
       reloadOutputs: { [weak self] in self?.reloadOutputsFromStore() },
       deskChanged: { [weak self] in self?.refreshDesk() },
       briefDirty: { [weak self] in self?.scheduleBriefRefresh() },
+      persist: { [weak self] what, action in self?.persist(what, action) }
+    )
+    conversation.deps = Conversation.Deps(
+      settings: { [weak self] in self?.settings ?? WeiSettings() },
+      chatProvider: { [weak self] tools, prompt in
+        guard let self else { throw WeiError.setupIncomplete }
+        return try self.providers.chatProvider(settings: self.settings, tools: tools, prompt: prompt)
+      },
+      tasks: { [weak self] in self?.tasks ?? [] },
+      topics: { [weak self] in self?.topics ?? [] },
+      enqueueTask: { [weak self] title, brief, context, now in
+        guard let self else { fatalError("enqueueTask called before WeiModel init finished") }
+        return self.board.createAndEnqueue(title: title, brief: brief, context: context, now: now)
+      },
+      cancelTask: { [weak self] id in self?.board.cancel(id) },
+      steerTask: { [weak self] id, message in self?.board.steer(taskID: id, message: message) },
+      organizeIfNeeded: { [weak self] in self?.topicCenter.organizeIfNeeded() },
       persist: { [weak self] what, action in self?.persist(what, action) }
     )
 
@@ -343,195 +357,10 @@ final class WeiModel {
     let context = pendingContext
     pendingContext = nil
     if asTask {
-      dispatchTask(text, context: context)
+      conversation.dispatchTask(text, context: context)
     } else {
-      dispatchChat(text, context: context)
+      conversation.dispatchChat(text, context: context)
     }
-  }
-
-  private func dispatchChat(_ text: String, context: String?) {
-    let history = chatHistory()
-    let now = Date()
-    let userItem = TimelineItem(id: UUID().uuidString, kind: .user, text: text,
-                                taskID: nil, date: now, context: context)
-    let assistantID = UUID().uuidString
-    let assistantItem = TimelineItem(id: assistantID, kind: .assistant, text: "",
-                                     taskID: nil, date: now, context: context)
-    items.append(userItem)
-    items.append(assistantItem)
-    persist("保存消息") { try store.appendExchange(user: userItem, assistant: assistantItem) }
-    chatQueue.append(ChatJob(itemID: assistantID, text: text, history: history))
-    startNextChat()
-  }
-
-  private func dispatchTask(_ text: String, context: String?) {
-    let now = Date()
-    let userItem = TimelineItem(id: UUID().uuidString, kind: .user, text: text,
-                                taskID: nil, date: now, context: context)
-    items.append(userItem)
-    persist("保存消息") { try store.insertItem(userItem) }
-
-    let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
-    let title = firstLine.count > 26 ? String(firstLine.prefix(26)) + "…" : firstLine
-
-    _ = createAndEnqueueTask(title: title, brief: text, context: context, now: now)
-  }
-
-  /// 任务创建的唯一入口：board 负责任务侧（简报文件/入队/原子落库），
-  /// 卡片 item 归 conversation 的 items，这里补上内存追加。
-  @discardableResult
-  private func createAndEnqueueTask(title: String, brief: String, context: String?, now: Date = Date()) -> TaskRecord {
-    let result = board.createAndEnqueue(title: title, brief: brief, context: context, now: now)
-    items.append(result.card)
-    return result.task
-  }
-
-  // MARK: - 前台对话
-
-  private func chatHistory(limit: Int = 12) -> [ChatMessage] {
-    var result: [ChatMessage] = []
-    // 长期记忆不放这里：伪造的 user/assistant 轮会被模型当成真实对话。
-    // 它现在走 makeChatSystemPrompt 的 system prompt，并标注「可能过时」。
-    for item in items.suffix(limit) {
-      switch item.kind {
-      case .user:
-        result.append(.user(text: item.text, images: []))
-      case .assistant:
-        if !item.text.isEmpty {
-          result.append(.assistant(text: item.text, toolCalls: []))
-        }
-      case .task:
-        if let task = task(item.taskID), task.status == .done, !task.text.isEmpty {
-          result.append(.assistant(text: "[任务：" + task.title + "]\n" + task.text,
-                                   toolCalls: []))
-        }
-      }
-    }
-    return result
-  }
-
-  private func startNextChat() {
-    guard !chatBusy, !chatQueue.isEmpty else { return }
-    let job = chatQueue.removeFirst()
-    chatBusy = true
-
-    let provider: Provider
-    do {
-      provider = try providers.chatProvider(settings: settings, tools: ForegroundTools.schemas, prompt: job.text)
-    } catch {
-      finishChat(job.itemID, error: String(describing: error))
-      return
-    }
-
-    let prompt = makeChatSystemPrompt()
-    let itemContext = items.first(where: { $0.id == job.itemID })?.context
-
-    Task.detached(priority: .userInitiated) {
-      var messages: [ChatMessage] = [.system(prompt)]
-      messages.append(contentsOf: job.history)
-      messages.append(.user(text: job.text, images: []))
-      do {
-        let reply = try provider.complete(
-          messages: messages,
-          onTextDelta: { piece in
-            Task { @MainActor in self.appendChatDelta(job.itemID, piece) }
-          },
-          onReasoningDelta: nil,
-          onNotice: nil
-        )
-        Task { @MainActor in self.finishChat(job.itemID, reply: reply, context: itemContext) }
-      } catch {
-        Task { @MainActor in self.finishChat(job.itemID, error: String(describing: error)) }
-      }
-    }
-  }
-
-  private func appendChatDelta(_ id: String, _ piece: String) {
-    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-    items[index].text += piece
-  }
-
-  private func finishChat(_ id: String, reply: ModelReply? = nil, context: String? = nil, error: String? = nil) {
-    if let index = items.firstIndex(where: { $0.id == id }) {
-      if let error {
-        items[index].text = "出错了：" + error
-      } else if let reply {
-        var text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        for request in reply.requests {
-          switch request.name {
-          case "dispatch_task":
-            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
-            let brief = (json["brief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let rawTitle = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let title = rawTitle.isEmpty ? (brief.split(whereSeparator: \.isNewline).first.map(String.init) ?? "新任务") : rawTitle
-            let safeTitle = title.count > 26 ? String(title.prefix(26)) + "…" : title
-            _ = createAndEnqueueTask(title: safeTitle, brief: brief.isEmpty ? safeTitle : brief, context: context)
-            if text.isEmpty {
-              text = "已在后台为你创建任务「" + safeTitle + "」，开始处理。"
-            }
-          case "cancel_task":
-            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
-            let taskID = json["task_id"] as? String ?? ""
-            if let task = findActiveTask(taskID: taskID) {
-              cancel(task.id)
-              if text.isEmpty {
-                text = "已取消任务「" + task.title + "」。"
-              }
-            } else if text.isEmpty {
-              text = "现在没有在跑或排队的任务，没有什么可取消。"
-            }
-          case "steer_task":
-            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
-            let taskID = json["task_id"] as? String ?? ""
-            let message = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if message.isEmpty {
-              if text.isEmpty { text = "补充说明是空的，没有转达。" }
-            } else if let task = findActiveTask(taskID: taskID) {
-              steer(taskID: task.id, message: message)
-              if text.isEmpty {
-                text = "已向任务「" + task.title + "」转达补充说明：\(message)"
-              }
-            } else if text.isEmpty {
-              text = "没找到正在执行的任务，插话没有送达。任务可能已经结束了。"
-            }
-          default:
-            break
-          }
-        }
-        items[index].text = text.isEmpty ? "（没有返回文本）" : text
-      }
-    }
-    if let item = items.first(where: { $0.id == id }) {
-      persist("保存消息") { try store.updateItemText(id: item.id, text: item.text) }
-    }
-    chatBusy = false
-    startNextChat()
-    topicCenter.organizeIfNeeded()
-  }
-
-  private func findActiveTask(taskID: String) -> TaskRecord? {
-    TaskTargeting.activeTask(in: tasks, matching: taskID)
-  }
-
-  private func makeChatSystemPrompt() -> String {
-    let active = tasks.filter { $0.status == .running || $0.status == .queued }
-    var taskSection = ""
-    if !active.isEmpty {
-      let lines = active.map { "- ID: \($0.id) · 标题：\($0.title)（\($0.status.label)）" }
-      taskSection = "\n当前正在排队或执行的后台任务：\n" + lines.joined(separator: "\n") + "\n"
-    }
-    let memory = TopicMemory.memoryAnchor(topics: topics, items: items)
-    let memorySection = memory.isEmpty ? "" : "\n" + memory + "\n"
-    return """
-    你是 Wei，一个会自己整理工作台、调度任务与上下文的助理。
-    \(taskSection)\(memorySection)
-    职责：
-    1. 普通问答、简短解释、日常交流：直接回答，不要调用任何工具。
-    2. 需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
-    3. 如果用户要求停止或取消某个正在跑的任务：调用 cancel_task 工具。
-    4. 如果用户对正在执行的任务补充细节、修改要求或追加指令：调用 steer_task 工具向该任务插话。
-    5. 简洁，先结论后依据；主动语态，不要客套。
-    """
   }
 
   func cancel(_ taskID: String) {
@@ -808,17 +637,6 @@ final class WeiModel {
     outputs = (try? store.loadOutputs()) ?? outputs
   }
 
-  private func recentConversation() -> String {
-    let recent = items.suffix(10).map { item -> String in
-      switch item.kind {
-      case .user: return "用户：" + item.text
-      case .assistant: return "你：" + item.text
-      case .task: return "任务：" + item.text
-      }
-    }
-    return recent.joined(separator: "\n")
-  }
-
   // MARK: - 持久化
 
   /// 数据库是权威；内存里的 items/tasks 是它的镜像，所有写库都在改动点精确发生。
@@ -832,8 +650,8 @@ final class WeiModel {
       return
     }
     let loaded = loadedRecords
-    // 上次退出时正在等回复的那条 assistant 占位不恢复（和旧 JSON 版行为一致）。
-    items = loaded.items.filter { !($0.kind == .assistant && $0.text.isEmpty) }
+    // 上次退出时正在等回复的那条 assistant 占位不恢复（过滤逻辑在 Conversation.load）。
+    conversation.load(loaded.items)
     board.load(loaded.tasks)
     // 旧库的 topic_range 存的是数组下标；按当前 items 换算成 item id 并立刻写回。
     let loadedTopics = topicCenter.load(itemIDs: items.map(\.id))
