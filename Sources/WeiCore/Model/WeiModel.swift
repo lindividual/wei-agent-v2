@@ -46,6 +46,7 @@ final class WeiModel {
   @ObservationIgnored private let settingsKey = "wei.mvp.settings"
 
   @ObservationIgnored private let storageLog = Logger(subsystem: "dev.wei.app", category: "storage")
+  @ObservationIgnored private let deskLog = Logger(subsystem: "dev.wei.app", category: "desk")
   /// 写库失败时会亮起；以前这些失败被 40 处 try? 吞掉，内存与数据库悄悄分叉。
   private(set) var storageWarning: String?
 
@@ -313,7 +314,12 @@ final class WeiModel {
     let parts = entry.relativePath.split(separator: "/", maxSplits: 1,
                                          omittingEmptySubsequences: true)
     guard parts.count == 2 else { return nil }
-    return try? desk.read(taskID: String(parts[0]), path: String(parts[1]))
+    do {
+      return try desk.read(taskID: String(parts[0]), path: String(parts[1]))
+    } catch {
+      deskLog.error("read desk file failed: \(entry.relativePath, privacy: .private) — \(String(describing: error), privacy: .public)")
+      return nil
+    }
   }
 
   // MARK: - 工作集（Context）
@@ -453,7 +459,15 @@ final class WeiModel {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !needle.isEmpty else { return [] }
 
-    if let rows = try? store.search(needle), !rows.isEmpty {
+    let indexedRows: [SQLiteStore.SearchRow]?
+    do {
+      indexedRows = try store.search(needle)
+    } catch {
+      // 索引坏了不阻塞搜索：退回内存扫描，但要留痕（否则慢查询查不出原因）。
+      storageLog.error("search index failed, falling back to memory scan: \(String(describing: error), privacy: .public)")
+      indexedRows = nil
+    }
+    if let rows = indexedRows, !rows.isEmpty {
       return rows.compactMap { row -> SearchHit? in
         switch row.type {
         case "message":
@@ -518,7 +532,12 @@ final class WeiModel {
   func readOutput(_ output: OutputRecord) -> String? {
     let parts = output.path.split(separator: "/", maxSplits: 1)
     guard parts.count == 2 else { return nil }
-    return try? desk.read(taskID: String(parts[0]), path: String(parts[1]))
+    do {
+      return try desk.read(taskID: String(parts[0]), path: String(parts[1]))
+    } catch {
+      deskLog.error("read output failed: \(output.path, privacy: .private) — \(String(describing: error), privacy: .public)")
+      return nil
+    }
   }
 
   func revealOutput(_ output: OutputRecord) {
@@ -538,8 +557,19 @@ final class WeiModel {
     persist("保存产出") { try store.insertOutput(output) }
   }
 
+  /// 读产出列表；失败记日志返回 nil，由调用方决定用空还是保留旧值。
+  /// nonisolated：store 自带锁，后台 bootstrap 也要用。
+  private nonisolated static func readOutputs(store: SQLiteStore, log: Logger) -> [OutputRecord]? {
+    do {
+      return try store.loadOutputs()
+    } catch {
+      log.error("load outputs failed: \(String(describing: error), privacy: .public)")
+      return nil
+    }
+  }
+
   private func reloadOutputsFromStore() {
-    outputs = (try? store.loadOutputs()) ?? outputs
+    outputs = Self.readOutputs(store: store, log: storageLog) ?? outputs
   }
 
   // MARK: - 持久化
@@ -556,17 +586,18 @@ final class WeiModel {
       do {
         let loaded = try store.load()
         publishLoadedState(items: loaded.items, tasks: loaded.tasks,
-                           outputs: (try? store.loadOutputs()) ?? [])
+                           outputs: Self.readOutputs(store: store, log: storageLog) ?? [])
       } catch {
         failLoad(error)
       }
       return
     }
-    Task.detached(priority: .userInitiated) { [store] in
+    Task.detached(priority: .userInitiated) { [store, storageLog] in
       let result: Result<(items: [TimelineItem], tasks: [TaskRecord], outputs: [OutputRecord]), Error>
       do {
         let loaded = try store.load()
-        result = .success((loaded.items, loaded.tasks, (try? store.loadOutputs()) ?? []))
+        result = .success((loaded.items, loaded.tasks,
+                           Self.readOutputs(store: store, log: storageLog) ?? []))
       } catch {
         result = .failure(error)
       }

@@ -1,6 +1,7 @@
 import AgentCore
 import Foundation
 import Observation
+import os
 
 /// 对话中心：时间线 items、前台对话队列、流式渲染、工具调用分发。
 /// 从 WeiModel 拆出 —— 它拥有 items/chatQueue/chatBusy，
@@ -26,6 +27,7 @@ final class Conversation {
 
   @ObservationIgnored private var chatQueue: [ChatJob] = []
   @ObservationIgnored private let store: SQLiteStore
+  @ObservationIgnored private let log = Logger(subsystem: "dev.wei.app", category: "conversation")
   @ObservationIgnored var deps = Deps()
 
   private struct ChatJob: Sendable {
@@ -157,7 +159,7 @@ final class Conversation {
         for request in reply.requests {
           switch request.name {
           case "dispatch_task":
-            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
+            let json = toolArguments(request)
             let brief = (json["brief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let rawTitle = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let title = rawTitle.isEmpty ? (brief.split(whereSeparator: \.isNewline).first.map(String.init) ?? "新任务") : rawTitle
@@ -167,7 +169,7 @@ final class Conversation {
               text = "已在后台为你创建任务「" + safeTitle + "」，开始处理。"
             }
           case "cancel_task":
-            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
+            let json = toolArguments(request)
             let taskID = json["task_id"] as? String ?? ""
             if let task = findActiveTask(taskID: taskID) {
               deps.cancelTask(task.id)
@@ -178,7 +180,7 @@ final class Conversation {
               text = "现在没有在跑或排队的任务，没有什么可取消。"
             }
           case "steer_task":
-            let json = (try? JSONSerialization.jsonObject(with: Data(request.arguments.utf8))) as? [String: Any] ?? [:]
+            let json = toolArguments(request)
             let taskID = json["task_id"] as? String ?? ""
             let message = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if message.isEmpty {
@@ -204,6 +206,17 @@ final class Conversation {
     chatBusy = false
     startNextChat()
     deps.organizeIfNeeded()
+  }
+
+  /// 模型给的工具参数是 JSON；解析失败时当空参数处理，但要留痕 ——
+  /// 否则「取消/插话没生效」在日志里完全没有线索。
+  private func toolArguments(_ request: PrimitiveRequest) -> [String: Any] {
+    guard let data = request.arguments.data(using: .utf8),
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      log.error("tool \(request.name, privacy: .public) arguments are not valid JSON: \(request.arguments.prefix(160), privacy: .private)")
+      return [:]
+    }
+    return json
   }
 
   private func findActiveTask(taskID: String) -> TaskRecord? {

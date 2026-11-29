@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct BriefFile: Codable, Sendable {
   var path: String
@@ -118,6 +119,8 @@ private struct Accumulator {
 /// 路径先过 Desk.resolve（任务文件夹内、拒绝绝对路径/越界/软链），
 /// 大小有上限，表格/CSV/Markdown 由宿主解析成对象再交给 JS。
 final class BriefDataSource: @unchecked Sendable {
+  private static let log = Logger(subsystem: "dev.wei.app", category: "brief-data")
+
   let files: [BriefFile]
   private let desk: Desk
   private let lock = NSLock()
@@ -161,6 +164,7 @@ final class BriefDataSource: @unchecked Sendable {
   func aggregate(path: String, specJSON: String) -> BriefTableData {
     guard let data = specJSON.data(using: .utf8),
           let spec = try? JSONDecoder().decode(BriefAggregateSpec.self, from: data) else {
+      Self.log.error("aggregate spec is not valid JSON: \(specJSON.prefix(160), privacy: .private)")
       return BriefTableData(columns: [], rows: [], error: "aggregate 参数不是合法 JSON")
     }
     let table = parsedTable(path: path)
@@ -243,6 +247,7 @@ final class BriefDataSource: @unchecked Sendable {
     let parts = path.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true)
     guard parts.count == 2 else { return nil }
     guard let text = try? desk.readForData(taskID: String(parts[0]), path: String(parts[1])) else {
+      Self.log.error("brief data read failed: \(path, privacy: .private)")
       return nil
     }
 
@@ -289,6 +294,7 @@ final class BriefDataSource: @unchecked Sendable {
   private static func parseJSON(_ text: String) -> BriefTableData {
     guard let data = text.data(using: .utf8),
           let object = try? JSONSerialization.jsonObject(with: data) else {
+      log.error("brief table source is not valid JSON")
       return BriefTableData(columns: [], rows: [], error: "不是合法 JSON")
     }
 

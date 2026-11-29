@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite3
 
 /// Wei 的 SQLite 存储：任务、对话、步骤、工作集。
@@ -8,6 +9,7 @@ import SQLite3
 /// - 工作集存在 context_revision，数据库是唯一权威；不自动写文件，界面按需导出 CONTEXT.md。
 /// - 迁移只发生在「库为空且旧 mvp-state.json 还在」时，导入后把旧文件改名 .migrated。
 final class SQLiteStore: @unchecked Sendable {
+  private let log = Logger(subsystem: "dev.wei.app", category: "sqlite")
   enum StoreError: Error, CustomStringConvertible {
     case openFailed(String, String)
     case sqlFailed(String, String)
@@ -390,7 +392,12 @@ final class SQLiteStore: @unchecked Sendable {
       throw StoreError.sqlFailed("搜索索引不可用", "search")
     }
     if searchFTSUsable, terms.allSatisfy({ $0.unicodeScalars.count >= 3 }) {
-      if let rows = try? searchFTSLocked(terms, limit: limit) { return rows }
+      do {
+        return try searchFTSLocked(terms, limit: limit)
+      } catch {
+        // FTS 挂了退回 LIKE 扫描，结果仍正确但会变慢 —— 留痕以便发现索引损坏。
+        log.error("FTS search failed, falling back to LIKE scan: \(String(describing: error), privacy: .public)")
+      }
     }
     return try likeSearchLocked(terms, limit: limit)
   }

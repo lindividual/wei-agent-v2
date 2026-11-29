@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// 工作台：模型可以自己整理的目录。
 ///
@@ -42,6 +43,7 @@ enum DeskError: Error, CustomStringConvertible {
 }
 
 final class Desk: @unchecked Sendable {
+  private static let log = Logger(subsystem: "dev.wei.app", category: "desk")
   let root: URL
   let tasksRoot: URL
   let inboxRoot: URL
@@ -92,7 +94,13 @@ final class Desk: @unchecked Sendable {
 
   func readContext(_ id: String) -> String {
     let url = taskFolder(id).appendingPathComponent("CONTEXT.md")
-    return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    // 静默返回 "" 会让模型在没有上下文的情况下跑任务，失败要留痕。
+    do {
+      return try String(contentsOf: url, encoding: .utf8)
+    } catch {
+      Self.log.error("read context failed for task \(id, privacy: .public): \(String(describing: error), privacy: .public)")
+      return ""
+    }
   }
 
   func writeResult(_ id: String, _ text: String) throws {

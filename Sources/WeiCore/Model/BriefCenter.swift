@@ -1,6 +1,7 @@
 import AgentCore
 import Foundation
 import Observation
+import os
 
 /// 简报中心：cell 源码、生成防抖、运行缓存。
 /// 从 WeiModel 拆出 —— 它只需要「当前设置 / 快照 / provider / 存储」，
@@ -28,14 +29,24 @@ final class BriefCenter {
 
   @ObservationIgnored private let cellsKey = "wei.mvp.brief.cells"
   @ObservationIgnored private let legacyCodeKey = "wei.mvp.brief.code"
+  @ObservationIgnored private let log = Logger(subsystem: "dev.wei.app", category: "brief")
 
   init(store: SQLiteStore) {
     self.store = store
-    if let data = UserDefaults.standard.data(forKey: cellsKey),
-       let saved = try? JSONDecoder().decode([BriefDocumentCell].self, from: data),
-       !saved.isEmpty {
-      cells = saved
-    } else if let legacy = UserDefaults.standard.string(forKey: legacyCodeKey), !legacy.isEmpty {
+    var loadedCells = false
+    if let data = UserDefaults.standard.data(forKey: cellsKey) {
+      do {
+        let saved = try JSONDecoder().decode([BriefDocumentCell].self, from: data)
+        if !saved.isEmpty {
+          cells = saved
+          loadedCells = true
+        }
+      } catch {
+        log.error("saved brief cells are corrupt, falling back: \(String(describing: error), privacy: .public)")
+      }
+    }
+    if !loadedCells,
+       let legacy = UserDefaults.standard.string(forKey: legacyCodeKey), !legacy.isEmpty {
       cells = [BriefDocumentCell(id: "main", title: "概览", code: legacy)]
     }
   }
@@ -51,8 +62,12 @@ final class BriefCenter {
         return copy
       }
     self.cells = cleaned.isEmpty ? BriefEngine.defaultCells : Array(cleaned)
-    if let data = try? JSONEncoder().encode(self.cells) {
+    do {
+      let data = try JSONEncoder().encode(self.cells)
       UserDefaults.standard.set(data, forKey: cellsKey)
+    } catch {
+      // 编码失败 = 用户的 cell 编辑不落盘，下次启动回到旧代码，必须留痕。
+      log.error("encode brief cells failed: \(String(describing: error), privacy: .public)")
     }
   }
 
@@ -65,7 +80,13 @@ final class BriefCenter {
   }
 
   func loadCache() -> [String: BriefCacheEntry] {
-    (try? store.loadBriefCache()) ?? [:]
+    do {
+      return try store.loadBriefCache()
+    } catch {
+      // 缓存读不出来只是全部 cell 重跑一次，但失败本身要留痕。
+      log.error("load brief cache failed: \(String(describing: error), privacy: .public)")
+      return [:]
+    }
   }
 
   func saveCache(_ entries: [BriefCacheEntry], persist: @MainActor (String, () throws -> Void) -> Void) {

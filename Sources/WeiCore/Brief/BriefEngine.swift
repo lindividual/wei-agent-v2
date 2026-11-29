@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import os
 
 /// 简报的一屏，由一段沙箱 JS 构造出来。
 ///
@@ -137,6 +138,7 @@ private final class BriefValueBox: @unchecked Sendable {
 }
 
 enum BriefEngine {
+  private static let log = Logger(subsystem: "dev.wei.app", category: "brief-engine")
   static let defaultCode = """
   const tasks = state.tasks();
   const outputs = state.outputs();
@@ -264,7 +266,10 @@ enum BriefEngine {
         deps.add("file:" + path)
         let table = source.readTable(path: path)
         guard let data = try? tableEncoder.encode(table),
-              let text = String(data: data, encoding: .utf8) else { return "{}" }
+              let text = String(data: data, encoding: .utf8) else {
+          log.error("stateReadTable encode failed for \(path, privacy: .private)")
+          return "{}"
+        }
         return text
       },
       "stateAggregate": { args in
@@ -272,7 +277,10 @@ enum BriefEngine {
         deps.add("file:" + path)
         let table = source.aggregate(path: path, specJSON: args.dropFirst().first ?? "{}")
         guard let data = try? tableEncoder.encode(table),
-              let text = String(data: data, encoding: .utf8) else { return "{}" }
+              let text = String(data: data, encoding: .utf8) else {
+          log.error("stateAggregate encode failed for \(path, privacy: .private)")
+          return "{}"
+        }
         return text
       }
     ]
@@ -287,11 +295,14 @@ enum BriefEngine {
     let source = prelude + "\n(function(){\n" + cell.code + "\n})()"
     let outcome = runtime.execute(source)
     guard outcome.status == .ok else {
+      log.error("cell \(cell.id, privacy: .public) runtime \(String(describing: outcome.status), privacy: .public): \(outcome.value.prefix(200), privacy: .private)")
       let detail = outcome.value.isEmpty ? "沙箱 JS 执行失败" : outcome.value
       return .failure(BriefFailure(message: detail))
     }
     guard let data = outcome.value.data(using: .utf8),
           let node = try? JSONDecoder().decode(UINode.self, from: data) else {
+      // cell 的返回原文是定位「代码哪里写错了」的唯一线索，落日志（UI 只给通用提示）。
+      log.error("cell \(cell.id, privacy: .public) returned invalid UINode JSON: \(outcome.value.prefix(300), privacy: .private)")
       return .failure(BriefFailure(message: "cell 没有返回合法的 UINode JSON。最后一行要 return JSON.stringify(ui.stack([...]))。"))
     }
     let dataJSON = exportBox.value.flatMap { value -> String? in
@@ -304,11 +315,18 @@ enum BriefEngine {
 
   static func decodeNode(_ json: String) -> UINode? {
     guard let data = json.data(using: .utf8) else { return nil }
-    return try? JSONDecoder().decode(UINode.self, from: data)
+    guard let node = try? JSONDecoder().decode(UINode.self, from: data) else {
+      log.debug("brief cache node decode failed")
+      return nil
+    }
+    return node
   }
 
   static func encodeNode(_ node: UINode) -> String? {
-    guard let data = try? JSONEncoder().encode(node) else { return nil }
+    guard let data = try? JSONEncoder().encode(node) else {
+      log.error("brief node encode failed")
+      return nil
+    }
     return String(data: data, encoding: .utf8)
   }
 
