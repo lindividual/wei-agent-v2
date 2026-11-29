@@ -109,7 +109,7 @@ final class WeiModel {
     board = TaskBoard(desk: desk, store: store)
 
     var loaded = Self.loadSettings()
-    let demo = ProcessInfo.processInfo.arguments.contains("--demo")
+    let demo = LaunchFlags.has("--demo")
     if demo { loaded.offline = true }
     settings = loaded
 
@@ -192,25 +192,25 @@ final class WeiModel {
       persist: { [weak self] what, action in self?.persist(what, action) }
     )
 
-    if ProcessInfo.processInfo.arguments.contains("--demo-task") {
+    if LaunchFlags.has("--demo-task") {
       draft = "下周去上海出差三天，周三见客户，周四回。帮我把行程和要带的东西理一下。"
       send(asTask: true)
     }
-    if ProcessInfo.processInfo.arguments.contains("--demo-chat") {
+    if LaunchFlags.has("--demo-chat") {
       draft = "你好，先用一句话介绍一下你自己，不用派任务。"
       send(asTask: false)
     }
-    if ProcessInfo.processInfo.arguments.contains("--demo-chat-dispatch") {
+    if LaunchFlags.has("--demo-chat-dispatch") {
       draft = "帮我把三年期的合同报价对比一下，给一个建议。"
       send(asTask: false)
     }
-    if ProcessInfo.processInfo.arguments.contains("--demo-mixed") {
+    if LaunchFlags.has("--demo-mixed") {
       draft = "你好，先简单介绍一下你能做什么。"
       send(asTask: false)
       draft = "把三年期的合同报价对比一下，给一个建议。"
       send(asTask: true)
     }
-    if ProcessInfo.processInfo.arguments.contains("--demo-multi") {
+    if LaunchFlags.has("--demo-multi") {
       let prompts = [
         "把三年期的合同报价对比一下，给一个建议。",
         "整理 9 月的报销发票，看看还缺哪几张。",
@@ -551,7 +551,7 @@ final class WeiModel {
   private(set) var stateLoaded = false
 
   private func loadState() {
-    let scripted = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--") }
+    let scripted = LaunchFlags.arguments.contains { $0.hasPrefix("--") }
     if scripted {
       do {
         let loaded = try store.load()
