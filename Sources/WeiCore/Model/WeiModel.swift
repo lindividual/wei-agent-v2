@@ -256,7 +256,8 @@ final class WeiModel {
   /// 默认是「说一句」；只有明确作为任务时才派活。
   func send(asTask: Bool = false) {
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, setupComplete else { return }
+    // stateLoaded 之前不清 draft：后台读库还没发布，先发出的消息会被 load 覆盖。
+    guard !text.isEmpty, setupComplete, stateLoaded else { return }
     draft = ""
     let context = pendingContext
     pendingContext = nil
@@ -544,26 +545,63 @@ final class WeiModel {
   // MARK: - 持久化
 
   /// 数据库是权威；内存里的 items/tasks 是它的镜像，所有写库都在改动点精确发生。
+  /// 正常启动把读库挪到后台（SQLiteStore 自带锁），读完回主线程一次性发布；
+  /// stateLoaded 之前 send() 不清 draft，用户重按即可。带 -- 参数的截图/演示
+  /// 启动保持同步：那些流程会在 init 里直接 dispatch，不能等异步装载。
+  private(set) var stateLoaded = false
+
   private func loadState() {
-    let loadedRecords: (items: [TimelineItem], tasks: [TaskRecord])
-    do {
-      loadedRecords = try store.load()
-    } catch {
-      storageLog.error("load failed: \(String(describing: error), privacy: .public)")
-      storageWarning = "读不出本地数据，界面可能是空的。请重开 App；若仍为空，检查磁盘空间。"
+    let scripted = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--") }
+    if scripted {
+      do {
+        let loaded = try store.load()
+        publishLoadedState(items: loaded.items, tasks: loaded.tasks,
+                           outputs: (try? store.loadOutputs()) ?? [])
+      } catch {
+        failLoad(error)
+      }
       return
     }
-    let loaded = loadedRecords
-    // 上次退出时正在等回复的那条 assistant 占位不恢复（过滤逻辑在 Conversation.load）。
-    conversation.load(loaded.items)
-    board.load(loaded.tasks)
+    Task.detached(priority: .userInitiated) { [store] in
+      let result: Result<(items: [TimelineItem], tasks: [TaskRecord], outputs: [OutputRecord]), Error>
+      do {
+        let loaded = try store.load()
+        result = .success((loaded.items, loaded.tasks, (try? store.loadOutputs()) ?? []))
+      } catch {
+        result = .failure(error)
+      }
+      await MainActor.run { [weak self] in
+        guard let self else { return }
+        switch result {
+        case let .success(state):
+          self.publishLoadedState(items: state.items, tasks: state.tasks, outputs: state.outputs)
+        case let .failure(error):
+          self.failLoad(error)
+        }
+      }
+    }
+  }
+
+  private func failLoad(_ error: Error) {
+    storageLog.error("load failed: \(String(describing: error), privacy: .public)")
+    storageWarning = "读不出本地数据，界面可能是空的。请重开 App；若仍为空，检查磁盘空间。"
+    // 读失败也要放行发送，否则用户永远发不出第一条消息。
+    stateLoaded = true
+  }
+
+  /// 回主线程的一次性发布：conversation.load 会整体替换 items，
+  /// 所以必须等后台读完再放行 send（见 stateLoaded）。
+  private func publishLoadedState(items: [TimelineItem], tasks: [TaskRecord], outputs: [OutputRecord]) {
+    conversation.load(items)
+    board.load(tasks)
     // 旧库的 topic_range 存的是数组下标；按当前 items 换算成 item id 并立刻写回。
-    let loadedTopics = topicCenter.load(itemIDs: items.map(\.id))
+    let loadedTopics = topicCenter.load(itemIDs: self.items.map(\.id))
     if loadedTopics.needsRewrite, !loadedTopics.topics.isEmpty {
       persist("保存话题") { try store.replaceTopics(loadedTopics.topics) }
     }
-    outputs = (try? store.loadOutputs()) ?? []
+    self.outputs = outputs
     syncOutputs()
+    stateLoaded = true
   }
 
   /// 老数据里已有 RESULT.md、但 outputs 表还是空的，启动时补一遍。
