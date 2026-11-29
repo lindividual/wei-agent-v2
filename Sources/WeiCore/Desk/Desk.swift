@@ -94,7 +94,9 @@ final class Desk: @unchecked Sendable {
 
   func readContext(_ id: String) -> String {
     let url = taskFolder(id).appendingPathComponent("CONTEXT.md")
-    // 静默返回 "" 会让模型在没有上下文的情况下跑任务，失败要留痕。
+    // 还没有上下文文件是正常状态（任务第一次跑之前不会有），只有真读失败才留痕 ——
+    // 否则每个新任务都会刷一条 error。
+    guard FileManager.default.fileExists(atPath: url.path) else { return "" }
     do {
       return try String(contentsOf: url, encoding: .utf8)
     } catch {
