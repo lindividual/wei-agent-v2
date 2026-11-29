@@ -141,6 +141,7 @@ final class WeiModel {
 
   @ObservationIgnored private let desk: Desk
   @ObservationIgnored private let credentials: CredentialStore
+  @ObservationIgnored private let providers: ProviderFactory
   @ObservationIgnored private let runtimeRoot: URL
   /// 任务、对话、步骤、工作集的权威存储（SQLite）。
   @ObservationIgnored private let store: SQLiteStore
@@ -198,6 +199,7 @@ final class WeiModel {
     let support = Self.makeAppSupport()
     runtimeRoot = support
     credentials = CredentialStore(runtimeRoot: support)
+    providers = ProviderFactory(credentials: credentials)
     // 正常落在 Application Support；打不开时退回临时库让 App 能起来，
     // 但**不能静默**：用户必须知道这次运行的数据不会保存。
     do {
@@ -393,7 +395,7 @@ final class WeiModel {
 
     let provider: Provider
     do {
-      provider = try makeChatProvider(tools: ForegroundTools.schemas, prompt: job.text)
+      provider = try providers.chatProvider(settings: settings, tools: ForegroundTools.schemas, prompt: job.text)
     } catch {
       finishChat(job.itemID, error: String(describing: error))
       return
@@ -695,7 +697,7 @@ final class WeiModel {
 
     let provider: Provider
     do {
-      provider = try makeChatProvider()
+      provider = try providers.chatProvider(settings: settings)
     } catch {
       briefError = String(describing: error)
       briefBusy = false
@@ -753,7 +755,7 @@ final class WeiModel {
 
     let provider: Provider
     do {
-      provider = try makeChatProvider()
+      provider = try providers.chatProvider(settings: settings)
     } catch {
       if !silent { topicsError = String(describing: error) }
       topicsBusy = false
@@ -999,7 +1001,7 @@ final class WeiModel {
 
     let provider: Provider
     do {
-      provider = try makeChatProvider()
+      provider = try providers.chatProvider(settings: settings)
     } catch {
       topicsError = String(describing: error)
       topicsBusy = false
@@ -1135,7 +1137,7 @@ final class WeiModel {
     let task = tasks[index]
     let provider: Provider
     do {
-      provider = try makeTaskProvider(for: task)
+      provider = try providers.taskProvider(settings: settings, brief: task.brief, title: task.title)
     } catch {
       tasks[index].status = .failed
       tasks[index].error = String(describing: error)
@@ -1235,72 +1237,6 @@ final class WeiModel {
     desk.reveal(desk.tasksRoot.appendingPathComponent(output.path))
   }
 
-  private func makeTaskProvider(for task: TaskRecord) throws -> Provider {
-    if settings.offline {
-      let scripted = ScriptedProvider(Self.demoReplies(brief: task.brief, title: task.title))
-      scripted.simulateStreaming = true
-      if ProcessInfo.processInfo.arguments.contains("--demo-slow") {
-        return SlowProvider(scripted)
-      }
-      return scripted
-    }
-    return try makeRemoteProvider(tools: WeiTools.schemas)
-  }
-
-  private func makeChatProvider(tools: [[String: Any]] = [], prompt: String = "") throws -> Provider {
-    if settings.offline {
-      let isTaskPrompt = prompt.contains("帮我") || prompt.contains("整理") || prompt.contains("对比") || prompt.contains("任务") || prompt.contains("做") || ProcessInfo.processInfo.arguments.contains("--demo-chat-dispatch")
-      let isCancelPrompt = prompt.contains("取消") || prompt.contains("停")
-      let isSteerPrompt = prompt.contains("顺便") || prompt.contains("补充") || prompt.contains("改一下") || prompt.contains("改成")
-
-      if isCancelPrompt {
-        let call = Self.demoCall("call_cancel", "cancel_task", ["task_id": ""])
-        let scripted = ScriptedProvider([
-          ModelReply(text: "已为你取消后台任务。", requests: [call])
-        ])
-        scripted.simulateStreaming = true
-        return scripted
-      } else if isSteerPrompt {
-        let call = Self.demoCall("call_steer", "steer_task", ["task_id": "", "message": prompt])
-        let scripted = ScriptedProvider([
-          ModelReply(text: "已向后台任务补充说明。", requests: [call])
-        ])
-        scripted.simulateStreaming = true
-        return scripted
-      } else if isTaskPrompt {
-        let firstLine = prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? prompt
-        let title = firstLine.count > 20 ? String(firstLine.prefix(20)) + "…" : firstLine
-        let call = Self.demoCall("call_dispatch", "dispatch_task", ["title": title, "brief": prompt])
-        let scripted = ScriptedProvider([
-          ModelReply(text: "已在后台为你创建任务「" + title + "」，开始处理。", requests: [call])
-        ])
-        scripted.simulateStreaming = true
-        return scripted
-      } else {
-        let scripted = ScriptedProvider([
-          ModelReply(text: "这是示例模式下的对话回复。直接说你想做的事（例如「帮我对比合同」），我会自动在后台为你派发任务。",
-                     requests: [])
-        ])
-        scripted.simulateStreaming = true
-        return scripted
-      }
-    }
-    return try makeRemoteProvider(tools: tools)
-  }
-
-  private func makeRemoteProvider(tools: [[String: Any]]) throws -> Provider {
-    guard let key = try credentials.resolve(), !key.isEmpty else {
-      throw WeiError.missingKey
-    }
-    guard let endpoint = OpenAICompatProvider.Config.endpoint(from: settings.endpoint) else {
-      throw WeiError.badEndpoint(settings.endpoint)
-    }
-    return OpenAICompatProvider(
-      config: .init(endpoint: endpoint, apiKey: key, model: settings.model),
-      tools: tools
-    )
-  }
-
   private func recentConversation() -> String {
     let recent = items.suffix(10).map { item -> String in
       switch item.kind {
@@ -1372,87 +1308,5 @@ final class WeiModel {
     UserDefaults.standard.set(data, forKey: "wei.mvp.settings")
   }
 
-  // MARK: - 示例模式
-
-  private static func demoReplies(brief: String, title: String) -> [ModelReply] {
-    let context = [
-      "# 工作集",
-      "",
-      "## 已知",
-      "- 任务：" + brief,
-      "",
-      "## 假设",
-      "- 还没有读到材料，先把任务记下来。",
-      "",
-      "## 待查",
-      "- 需要用户提供具体的文件或链接。",
-      "",
-      "## 来源",
-      "- 用户原话（" + title + "）"
-    ].joined(separator: "\n")
-    let plan = [
-      "# 计划",
-      "",
-      "1. 确认目标",
-      "2. 整理材料",
-      "3. 产出结果"
-    ].joined(separator: "\n")
-    let result = [
-      "# 结果",
-      "",
-      "这是示例模式下生成的结果文件。",
-      "",
-      "## 任务",
-      brief,
-      "",
-      "## 下一步",
-      "换成真实模型后，这里会是你这件事的实际产出。"
-    ].joined(separator: "\n")
-
-    let calls = [
-      demoCall("demo_ctx", "update_context", ["markdown": context]),
-      demoCall("demo_plan", "write_file", ["path": "PLAN.md", "content": plan]),
-      demoCall("demo_folder", "make_folder", ["path": "sources"]),
-      demoCall("demo_result", "write_file", ["path": "RESULT.md", "content": result])
-    ]
-
-    return [
-      ModelReply(text: "我先把任务记下来，整理工作集。", requests: Array(calls[0...2])),
-      ModelReply(text: "工作台整理好了，写一份结果。", requests: [calls[3]]),
-      ModelReply(text: "完成了。结果在任务文件夹的 RESULT.md 里，我的工作集记在任务里。", requests: [])
-    ]
-  }
-
-  private static func demoCall(_ id: String, _ name: String, _ args: [String: Any]) -> PrimitiveRequest {
-    let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("{}".utf8)
-    return PrimitiveRequest(id: id, primitive: .unrecognized,
-                            arguments: String(data: data, encoding: .utf8) ?? "{}",
-                            name: name)
-  }
-}
-
-
-/// 只给演示用：把示例模式的流式输出放慢，方便看到「多个任务同时跑」。
-final class SlowProvider: Provider, @unchecked Sendable {
-  private let inner: Provider
-
-  init(_ inner: Provider) { self.inner = inner }
-
-  func complete(messages: [ChatMessage],
-                onTextDelta: (@Sendable (String) -> Void)?,
-                onReasoningDelta: (@Sendable (String) -> Void)?,
-                onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
-    let slowed: (@Sendable (String) -> Void)? = onTextDelta.map { sink in
-      let send: @Sendable (String) -> Void = { piece in
-        Thread.sleep(forTimeInterval: 0.06)
-        sink(piece)
-      }
-      return send
-    }
-    return try inner.complete(messages: messages,
-                              onTextDelta: slowed,
-                              onReasoningDelta: onReasoningDelta,
-                              onNotice: onNotice)
-  }
 }
 
