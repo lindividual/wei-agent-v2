@@ -8,9 +8,6 @@ let package = Package(
   platforms: [.macOS(.v26)],
   products: [
     .library(name: "AgentCore", targets: ["AgentCore"]),
-    // 开发用 CLI；不能再叫 wei，否则和 App target Wei 在大小写不敏感的文件系统上串台。
-    .executable(name: "wei-cli", targets: ["wei-cli"]),
-    .executable(name: "wei-runtime", targets: ["WeiRuntime"]),
     // 唯一的产品 App。打包成 Wei.app，见 scripts/build-app.sh。
     .executable(name: "Wei", targets: ["Wei"]),
     // 图标生成器：把 WeiDesign 里的标志写成打包用的 .icns / PNG。单独一个可执行文件，
@@ -42,8 +39,10 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
-    // 旧 harness：TurnLoop / Journal / MCP / Skill / Sandbox 等。产品 App 不用它们，
-    // 只有 CLI、旧外壳和测试在用（评审结论见 review/README.md 的 Step 3 方案 A）。
+    // 旧 harness：TurnLoop / Journal / MCP / Skill / Sandbox 等。
+    // 产品 App 不用它们；定位是**参考实现**——留在仓库里供阅读、由 AgentCoreTests
+    // 守着行为，但不再打包成任何可执行工具（wei-cli / WeiRuntime / WeiClassic
+    // 已移到 Attic/）。评审结论见 review/README.md 的 Step 3 方案 A。
     // 单独成 target 是为了让"产品路径到底依赖了什么"在 Package.swift 里就看得见。
     .target(
       name: "AgentHarness",
@@ -51,24 +50,6 @@ let package = Package(
       path: "Sources/AgentHarness",
       swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
-    ),
-    .executableTarget(
-      name: "wei-cli",
-      dependencies: ["AgentCore", "AgentHarness"],
-      path: "Legacy/wei-cli",
-      swiftSettings: [.swiftLanguageMode(.v6)]
-    ),
-    .executableTarget(
-      name: "WeiRuntime",
-      dependencies: ["AgentCore", "AgentHarness"],
-      swiftSettings: [.swiftLanguageMode(.v6)]
-    ),
-    // 旧三栏外壳：只做参考和测试，不再作为产品打包。
-    .executableTarget(
-      name: "WeiClassic",
-      dependencies: ["AgentCore", "AgentHarness", "WeiDesign", "WeiMarkdown"],
-      path: "Legacy/WeiApp",
-      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     // 产品逻辑：对话、任务板、话题、简报、存储、UI。
     // 做成 library 是为了测试能 @testable import（测试 target 不能依赖 executableTarget）；
@@ -96,8 +77,9 @@ let package = Package(
     ),
     .testTarget(
       name: "AgentCoreTests",
-      // WeiClassic 也进来：旧外壳那套「每条会话一份运行态」的规则还在测。
-      dependencies: ["AgentCore", "AgentHarness", "WeiDesign", "WeiMarkdown", "WeiClassic"],
+      // 覆盖 AgentCore 与参考实现 AgentHarness；旧外壳（WeiClassic）相关的
+      // 会话模型测试随外壳一起移到了 Attic/Tests/。
+      dependencies: ["AgentCore", "AgentHarness", "WeiDesign", "WeiMarkdown"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     // 产品自己的测试。之前产品 target 零测试，禁不起数据完整性回归。
