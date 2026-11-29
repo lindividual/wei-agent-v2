@@ -113,6 +113,7 @@ struct TaskCard: View {
         }
         .menuStyle(.borderlessButton)
         .frame(width: 18)
+        .accessibilityLabel("任务操作")
       }
 
       if showSteer && (task.status == .running || task.status == .queued) {
@@ -197,7 +198,7 @@ struct TaskCard: View {
       ContextSheet(model: model, task: task)
     }
     .onAppear {
-      if !didAutoOpen, ProcessInfo.processInfo.arguments.contains("--show-context") {
+      if !didAutoOpen, LaunchFlags.has("--show-context") {
         didAutoOpen = true
         showContext = true
       }
@@ -213,7 +214,9 @@ struct TaskCard: View {
   private var statusPill: some View {
     Text(task.status.label)
       .font(.caption2)
-      .foregroundStyle(statusColor)
+      // caption2 只有 10pt：彩色文字在同色系淡底上过不了 4.5:1。
+      // 状态名本身是文字，颜色只留在底色上做冗余提示。
+      .foregroundStyle(.primary)
       .padding(.horizontal, 6)
       .padding(.vertical, 2)
       .background(statusColor.opacity(0.12))

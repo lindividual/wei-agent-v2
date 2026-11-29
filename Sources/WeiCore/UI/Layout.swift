@@ -48,6 +48,7 @@ struct MainView: View {
             }
             .keyboardShortcut("k", modifiers: .command)
             .help("搜索（⌘K）")
+            .accessibilityLabel("搜索")
           }
           ToolbarItem(placement: .primaryAction) {
             Button("在 Finder 中打开工作台") { model.openDesk() }
@@ -68,13 +69,12 @@ struct MainView: View {
       }
     }
     .onAppear {
-      let args = ProcessInfo.processInfo.arguments
-      if args.contains("--show-brief") { section = .brief }
-      if args.contains("--show-topics") { section = .topics }
-      if args.contains("--show-search") { showSearch = true }
-      if args.contains("--show-tasks") { section = .tasks }
-      if args.contains("--show-outputs") { section = .outputs }
-      if args.contains("--show-settings") { section = .settings }
+      if LaunchFlags.has("--show-brief") { section = .brief }
+      if LaunchFlags.has("--show-topics") { section = .topics }
+      if LaunchFlags.has("--show-search") { showSearch = true }
+      if LaunchFlags.has("--show-tasks") { section = .tasks }
+      if LaunchFlags.has("--show-outputs") { section = .outputs }
+      if LaunchFlags.has("--show-settings") { section = .settings }
     }
   }
 }
@@ -198,7 +198,7 @@ struct DetailView: View {
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: chatOpen)
     .onAppear {
-      if ProcessInfo.processInfo.arguments.contains("--show-chat") {
+      if LaunchFlags.has("--show-chat") {
         chatOpen = true
       }
     }

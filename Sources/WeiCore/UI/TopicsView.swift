@@ -80,7 +80,7 @@ struct TopicsPage: View {
       TopicDetailSheet(model: model, topic: topic)
     }
     .onAppear {
-      if ProcessInfo.processInfo.arguments.contains("--organize-topics") {
+      if LaunchFlags.has("--organize-topics") {
         model.organizeTopics()
       }
     }
@@ -179,6 +179,7 @@ struct TopicsPage: View {
       }
       .menuStyle(.borderlessButton)
       .disabled(model.topicsBusy)
+      .accessibilityLabel("话题操作")
       .padding(.trailing, 4)
       .padding(.top, 4)
     }

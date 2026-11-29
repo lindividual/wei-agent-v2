@@ -27,16 +27,15 @@ struct BriefPage: View {
       .frame(maxWidth: .infinity, alignment: .top)
     }
     .onAppear {
-      let args = ProcessInfo.processInfo.arguments
-      if args.contains("--brief-two-cells") {
+      if LaunchFlags.has("--brief-two-cells") {
         model.saveBriefCells(Self.twoCellDemo)
       }
-      if args.contains("--brief-pipeline") {
+      if LaunchFlags.has("--brief-pipeline") {
         model.saveBriefCells(Self.pipelineDemo)
       }
       runner.bootstrap()
-      if args.contains("--show-brief-code") { showCode = true }
-      if args.contains("--brief-generate") { model.generateBrief() }
+      if LaunchFlags.has("--show-brief-code") { showCode = true }
+      if LaunchFlags.has("--brief-generate") { model.generateBrief() }
     }
     .onChange(of: model.tasks.map(\.status)) {
       runner.invalidate(["tasks", "status", "outputs"])
@@ -81,6 +80,7 @@ struct BriefPage: View {
       .buttonStyle(.borderless)
       .disabled(!runner.runningCells.isEmpty)
       .help("重新运行所有 cell")
+      .accessibilityLabel("重新运行所有 cell")
 
       Spacer()
 
@@ -112,9 +112,12 @@ struct BriefPage: View {
 
   private func errorCard(_ cell: BriefDocumentCell, _ text: String) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label(cell.title + " 没画出来", systemImage: "exclamationmark.triangle")
-        .font(.headline)
-        .foregroundStyle(.orange)
+      HStack(spacing: 6) {
+        Image(systemName: "exclamationmark.triangle")
+          .foregroundStyle(.red)
+        Text(cell.title + " 没画出来")
+          .font(.headline)
+      }
       Text(text)
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -223,9 +226,11 @@ struct BriefNodeView: View {
     case "divider":
       Divider()
     case "badge":
+      // 同 statusPill：caption 级别的彩色文字在淡底上对比度不够，
+      // 颜色信号留在底色，文字用 primary 保证可读。
       Text(node.text ?? "")
         .font(.caption)
-        .foregroundStyle(toneColor)
+        .foregroundStyle(.primary)
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .background(toneColor.opacity(0.12))
@@ -349,6 +354,7 @@ struct BriefCodeSheet: View {
             Image(systemName: "plus")
           }
           .help("新建 cell")
+          .accessibilityLabel("新建 cell")
           Button {
             deleteSelected()
           } label: {
@@ -356,6 +362,7 @@ struct BriefCodeSheet: View {
           }
           .disabled(cells.count <= 1)
           .help("删除选中的 cell")
+          .accessibilityLabel("删除选中的 cell")
           Spacer()
           Button("恢复默认") {
             cells = BriefEngine.defaultCells
