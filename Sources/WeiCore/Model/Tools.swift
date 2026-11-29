@@ -2,7 +2,8 @@ import Foundation
 
 /// Wei 的工具面：只做「文件 / 工作集」，没有 shell。
 enum WeiTools {
-  static let schemas: [[String: Any]] = [
+  // 字面量、从不修改；Any 不 Sendable，用 nonisolated(unsafe) 声明这个事实。
+  nonisolated(unsafe) static let schemas: [[String: Any]] = [
     [
       "type": "function",
       "function": [
@@ -172,7 +173,8 @@ enum WeiTools {
 
 /// 前台主对话 Agent 的工具面：只做「调度与编排」，不直接碰工作台文件。
 enum ForegroundTools {
-  static let schemas: [[String: Any]] = [
+  // 字面量、从不修改；Any 不 Sendable，用 nonisolated(unsafe) 声明这个事实。
+  nonisolated(unsafe) static let schemas: [[String: Any]] = [
     [
       "type": "function",
       "function": [

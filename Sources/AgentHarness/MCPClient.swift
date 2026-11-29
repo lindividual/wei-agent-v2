@@ -203,7 +203,12 @@ public final class MCPConnection: @unchecked Sendable {
   /// 同一个 handle 的回调是串行的，所以在里面攒 buffer 不需要再加锁。
   private func read(from handle: FileHandle) {
     readHandles.append(handle)
-    var buffer = Data()
+    // readabilityHandler 是 @Sendable；同一 handle 的回调按平台保证串行，
+    // 所以 buffer 不需要锁，@unchecked Sendable 是对这个保证的声明。
+    final class LineBuffer: @unchecked Sendable {
+      var data = Data()
+    }
+    let buffer = LineBuffer()
     handle.readabilityHandler = { [weak self] handle in
       let chunk = handle.availableData
       guard let self else { return }
@@ -213,14 +218,14 @@ public final class MCPConnection: @unchecked Sendable {
         self.failPending(reason: "服务器关闭了输出")
         return
       }
-      buffer.append(chunk)
-      while let newline = buffer.firstIndex(of: 0x0A) {
-        let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
-        buffer.removeSubrange(buffer.startIndex...newline)
+      buffer.data.append(chunk)
+      while let newline = buffer.data.firstIndex(of: 0x0A) {
+        let line = String(decoding: buffer.data[buffer.data.startIndex..<newline], as: UTF8.self)
+        buffer.data.removeSubrange(buffer.data.startIndex...newline)
         self.deliver(line)
       }
       // 一条永远不换行的巨行不该把内存吃光。
-      if buffer.count > 8 << 20 { buffer.removeAll() }
+      if buffer.data.count > 8 << 20 { buffer.data.removeAll() }
     }
   }
 

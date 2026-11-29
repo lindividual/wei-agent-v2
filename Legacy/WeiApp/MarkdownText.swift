@@ -200,8 +200,9 @@ private enum MarkdownCache {
   /// 留多少条。比任何一屏能同时看见的行数大几倍，也远小于一条长会话的行数。
   private static let limit = 128
   private static let lock = NSLock()
-  private static var entries: [String: [Markdown.Block]] = [:]
-  private static var order: [String] = []
+  // 两个 var 的所有读写都在 lock 内；nonisolated(unsafe) 声明这个事实。
+  nonisolated(unsafe) private static var entries: [String: [Markdown.Block]] = [:]
+  nonisolated(unsafe) private static var order: [String] = []
 
   static func blocks(of text: String) -> [Markdown.Block] {
     lock.lock()

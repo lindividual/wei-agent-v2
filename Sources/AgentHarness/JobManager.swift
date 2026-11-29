@@ -7,7 +7,9 @@ import AgentCore
 /// 不持久化，也不进 journal：进程是宿主的子进程，宿主没了它就没了，重启后无从重放；
 /// 而且内容寻址去重会挡住合法的重复启动（同一命令起两个服务）。所以能力层把它归为 `session`。
 public final class JobManager {
-  public final class Job {
+  /// 可变状态（buffer/drained/stopped）都由 lock 保护；GroupedProcess 自带同步。
+  /// readabilityHandler 是 @Sendable，需要这个声明。
+  public final class Job: @unchecked Sendable {
     public let id: String
     fileprivate let process: GroupedProcess
     fileprivate let handle: FileHandle
@@ -20,12 +22,21 @@ public final class JobManager {
       self.id = id; self.process = process; self.handle = handle
     }
 
-    public var running: Bool { !stopped && process.isRunning }
+    private var isStopped: Bool {
+      lock.lock(); defer { lock.unlock() }
+      return stopped
+    }
+
+    public var running: Bool { !isStopped && process.isRunning }
 
     public var status: String {
-      if stopped { return "stopped" }
+      if isStopped { return "stopped" }
       let polled = process.poll()
       return polled.exited ? "exited \(polled.status)" : "running"
+    }
+
+    fileprivate func markStopped() {
+      lock.lock(); stopped = true; lock.unlock()
     }
 
     fileprivate func append(_ data: Data) {
@@ -103,7 +114,7 @@ public final class JobManager {
 
   public func stop(id: String) throws -> String {
     let job = try job(id)
-    job.stopped = true
+    job.markStopped()
     job.process.terminate()          // 整组：孙进程一起走
     let text = job.drain(maxBytes: maxOutputBytes)
     return text.isEmpty ? "[\(job.status)]" : "[\(job.status)]\n\(text)"
@@ -115,7 +126,7 @@ public final class JobManager {
     let all = Array(jobs.values)
     jobs.removeAll()
     lock.unlock()
-    for job in all { job.stopped = true; job.process.terminate() }
+    for job in all { job.markStopped(); job.process.terminate() }
   }
 
   private func job(_ id: String) throws -> Job {

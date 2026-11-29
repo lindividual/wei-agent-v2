@@ -21,13 +21,13 @@ let package = Package(
     // 品牌资产单独一个 target：品牌色、标志的路径、以及对比度算术 —— 它们是能被检查的事实
     // （品牌色过不过 AA、两条笔画对不对得成镜像），而检查必须放在能链接到它们的地方。
     // **样式不在这里**：字号、间距、圆角、材质一律交还给平台，见 AGENTS.md §4。
-    .target(name: "WeiDesign"),
+    .target(name: "WeiDesign", swiftSettings: [.swiftLanguageMode(.v6)]),
     // markdown 的解析单独一层：**纯逻辑、不碰 IO**，所以两个前端和测试都能链接它。
     // 它只把文本翻成「块 + 行内 span」，怎么画是 WeiApp 的事 —— 见 Markdown.swift 开头的理由。
-    .target(name: "WeiMarkdown"),
+    .target(name: "WeiMarkdown", swiftSettings: [.swiftLanguageMode(.v6)]),
     // 内核：纯逻辑，**不许碰 IO**。这条边界由 `KernelBoundaryTests` 每次 `swift test` 守着 ——
     // Swift 没有 MoonBit 那种「编到 js/wasm 就编译不过」的强制，所以用一条会跑的检查代替。
-    .target(name: "WeiKernel", swiftSettings: [.swiftLanguageMode(.v5)]),
+    .target(name: "WeiKernel", swiftSettings: [.swiftLanguageMode(.v6)]),
     .target(
       name: "CQuickJS",
       cSettings: [
@@ -37,10 +37,9 @@ let package = Package(
         .unsafeFlags(["-Wno-everything"]),
       ]
     ),
-    .target(
-      name: "AgentCore",
+    .target(name: "AgentCore",
       dependencies: ["CQuickJS", "WeiKernel"],
-      swiftSettings: [.swiftLanguageMode(.v5)],
+      swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     // 旧 harness：TurnLoop / Journal / MCP / Skill / Sandbox 等。产品 App 不用它们，
@@ -50,26 +49,26 @@ let package = Package(
       name: "AgentHarness",
       dependencies: ["AgentCore", "CQuickJS", "WeiKernel"],
       path: "Sources/AgentHarness",
-      swiftSettings: [.swiftLanguageMode(.v5)],
+      swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     .executableTarget(
       name: "wei-cli",
       dependencies: ["AgentCore", "AgentHarness"],
       path: "Legacy/wei-cli",
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .executableTarget(
       name: "WeiRuntime",
       dependencies: ["AgentCore", "AgentHarness"],
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     // 旧三栏外壳：只做参考和测试，不再作为产品打包。
     .executableTarget(
       name: "WeiClassic",
       dependencies: ["AgentCore", "AgentHarness", "WeiDesign", "WeiMarkdown"],
       path: "Legacy/WeiApp",
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     // 产品逻辑：对话、任务板、话题、简报、存储、UI。
     // 做成 library 是为了测试能 @testable import（测试 target 不能依赖 executableTarget）；
@@ -78,7 +77,7 @@ let package = Package(
       name: "WeiCore",
       dependencies: ["AgentCore", "WeiDesign"],
       path: "Sources/WeiCore",
-      swiftSettings: [.swiftLanguageMode(.v5)],
+      swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     // 产品 App 的可执行壳：只负责启动 WeiCore 里的 SwiftUI App。
@@ -86,27 +85,27 @@ let package = Package(
       name: "Wei",
       dependencies: ["WeiCore"],
       path: "Sources/Wei",
-      swiftSettings: [.swiftLanguageMode(.v5)],
+      swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [.linkedLibrary("sqlite3")]
     ),
     // 图标生成器。只依赖 WeiDesign：标志的坐标全在那边，这里不重抄一份。
     .executableTarget(
       name: "WeiIcon",
       dependencies: ["WeiDesign"],
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .testTarget(
       name: "AgentCoreTests",
       // WeiClassic 也进来：旧外壳那套「每条会话一份运行态」的规则还在测。
       dependencies: ["AgentCore", "AgentHarness", "WeiDesign", "WeiMarkdown", "WeiClassic"],
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     // 产品自己的测试。之前产品 target 零测试，禁不起数据完整性回归。
     .testTarget(
       name: "WeiTests",
       dependencies: ["WeiCore", "WeiDesign", "WeiMarkdown"],
       path: "Tests/WeiTests",
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
   ]
 )
