@@ -104,7 +104,7 @@ final class BriefCenter {
     let prompt = BriefEngine.writerPrompt(snapshot: deps.snapshot())
     Task.detached(priority: .userInitiated) {
       do {
-        let reply = try provider.complete(
+        let reply = try await provider.complete(
           messages: [.system(prompt), .user(text: "组织这一屏。", images: [])],
           onTextDelta: { _ in },
           onReasoningDelta: nil,

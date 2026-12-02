@@ -128,7 +128,7 @@ final class Conversation {
       messages.append(contentsOf: job.history)
       messages.append(.user(text: job.text, images: []))
       do {
-        let reply = try provider.complete(
+        let reply = try await provider.complete(
           messages: messages,
           onTextDelta: { piece in
             Task { @MainActor in self.appendChatDelta(job.itemID, piece) }

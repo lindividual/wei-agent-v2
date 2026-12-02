@@ -139,7 +139,7 @@ final class ProviderStreamTests: XCTestCase {
   /// D5：流式请求必须显式要 usage。OpenAI/vLLM 这类端点没有 include_usage 就不回流
   /// usage，于是花费上限与上下文锚全部静默失效。
   /// 服务端没报时只能留 nil —— 编一个数会让上限按不存在的账单停人。
-  func testStreamAsksForUsageAndNeverFabricatesIt() throws {
+  func testStreamAsksForUsageAndNeverFabricatesIt() async throws {
     let server = try LocalHTTPResponder(body: sse([
       #"{"choices":[{"delta":{"content":"你好"}}]}"#,
       "[DONE]",
@@ -147,7 +147,7 @@ final class ProviderStreamTests: XCTestCase {
     server.start()
 
     let deltas = Deltas()
-    let reply = try provider(server).complete(messages: hi()) { deltas.append($0) }
+    let reply = try await provider(server).complete(messages: hi()) { deltas.append($0) }
 
     XCTAssertEqual(reply.text, "你好")
     XCTAssertEqual(deltas.all, ["你好"], "增量必须真的推到界面")
@@ -161,7 +161,7 @@ final class ProviderStreamTests: XCTestCase {
   }
 
   /// usage 常常是流末尾单独一帧、没有 choices。它必须被读到，而且不能打断正文。
-  func testUsageInTheFinalFrameIsParsed() throws {
+  func testUsageInTheFinalFrameIsParsed() async throws {
     let server = try LocalHTTPResponder(body: sse([
       #"{"choices":[{"delta":{"content":"ok"}}]}"#,
       #"{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":5,"prompt_cache_hit_tokens":3}}"#,
@@ -169,7 +169,7 @@ final class ProviderStreamTests: XCTestCase {
     ]))
     server.start()
 
-    let reply = try provider(server).complete(messages: hi()) { _ in }
+    let reply = try await provider(server).complete(messages: hi()) { _ in }
     XCTAssertEqual(reply.text, "ok")
     XCTAssertEqual(reply.usage?.promptTokens, 11)
     XCTAssertEqual(reply.usage?.completionTokens, 5)
@@ -179,14 +179,17 @@ final class ProviderStreamTests: XCTestCase {
   /// D4：SSE 事件本身是 {"error":...}（网关/内容过滤/限流用 200 回错误体）。
   /// 旧实现被那句「没有 choices 就 continue」吞掉，返回空成功 —— 界面显示「完成」，
   /// 用户什么都没看到，日志里只有一条空 modelTurn。
-  func testSSEErrorPayloadIsRaisedInsteadOfSucceedingEmpty() throws {
+  func testSSEErrorPayloadIsRaisedInsteadOfSucceedingEmpty() async throws {
     let server = try LocalHTTPResponder(body: sse([
       #"{"error":{"message":"content filtered by safety system","type":"invalid_request_error"}}"#,
       "[DONE]",
     ]))
     server.start()
 
-    XCTAssertThrowsError(try provider(server).complete(messages: hi()) { _ in }) { error in
+    do {
+      _ = try await provider(server).complete(messages: hi()) { _ in }
+      XCTFail("应当抛错")
+    } catch {
       guard let providerError = error as? ProviderError, case let .malformed(reason) = providerError else {
         return XCTFail("服务端报错必须抛 ProviderError.malformed，实际 \(error)")
       }
@@ -196,12 +199,15 @@ final class ProviderStreamTests: XCTestCase {
 
   /// D4：200 的响应体根本不是 SSE（网关把错误塞进 200）。旧实现返回空回复；
   /// 新实现必须抛错，并且带上响应体这条唯一的诊断线索。
-  func testNonSSE200ErrorBodyIsRaised() throws {
+  func testNonSSE200ErrorBodyIsRaised() async throws {
     let server = try LocalHTTPResponder(contentType: "application/json",
                                         body: #"{"error":{"message":"gateway exploded"}}"#)
     server.start()
 
-    XCTAssertThrowsError(try provider(server).complete(messages: hi()) { _ in }) { error in
+    do {
+      _ = try await provider(server).complete(messages: hi()) { _ in }
+      XCTFail("应当抛错")
+    } catch {
       guard let providerError = error as? ProviderError, case let .malformed(reason) = providerError else {
         return XCTFail("200 的错误体必须抛 ProviderError.malformed，实际 \(error)")
       }
@@ -211,11 +217,14 @@ final class ProviderStreamTests: XCTestCase {
 
   /// D4：整条流一条正文/思考/工具调用都没有，却回了 200。这不是「模型选择沉默」，
   /// 而是错误没被识别；不能当空成功让 TurnLoop 宣布完成。
-  func testStreamWithoutAnyDeltaIsNotAnEmptySuccess() throws {
+  func testStreamWithoutAnyDeltaIsNotAnEmptySuccess() async throws {
     let server = try LocalHTTPResponder(body: sse(["[DONE]"]))
     server.start()
 
-    XCTAssertThrowsError(try provider(server).complete(messages: hi()) { _ in }) { error in
+    do {
+      _ = try await provider(server).complete(messages: hi()) { _ in }
+      XCTFail("应当抛错")
+    } catch {
       guard let providerError = error as? ProviderError, case let .malformed(reason) = providerError else {
         return XCTFail("没有任何增量的流必须抛 ProviderError.malformed，实际 \(error)")
       }

@@ -1,6 +1,27 @@
 import AgentCore
 import Foundation
 
+private final class StreamedText: @unchecked Sendable {
+  private let lock = NSLock()
+  private var text = ""
+
+  func append(_ piece: String) {
+    lock.withLock { text += piece }
+  }
+
+  func takeAndClear() -> String {
+    lock.withLock {
+      let current = text
+      text = ""
+      return current
+    }
+  }
+
+  func clear() {
+    lock.withLock { text = "" }
+  }
+}
+
 enum TaskUpdate: Sendable {
   case delta(String)
   case step(String)
@@ -11,19 +32,18 @@ enum TaskUpdate: Sendable {
   case cancelled(text: String)
 }
 
-/// 一个任务的取消开关。任务可能正卡在一次模型调用里，取消只能标位；
-/// 调用返回后循环在下一个检查点退出 —— 已经发生的事不撤回。
+/// 一个任务的取消开关。取消会停止当前模型请求，并在循环检查点退出；
+/// 已经发生的事不撤回。
 final class Cancellation: @unchecked Sendable {
   private let lock = NSLock()
   private var flag = false
 
   var isCancelled: Bool {
-    lock.lock(); defer { lock.unlock() }
-    return flag
+    lock.withLock { flag }
   }
 
   func cancel() {
-    lock.lock(); flag = true; lock.unlock()
+    lock.withLock { flag = true }
   }
 }
 
@@ -69,6 +89,8 @@ final class TaskRunner: @unchecked Sendable {
   let maxSteps: Int
   let cancellation = Cancellation()
   let steerQueue = SteerQueue()
+  private let taskLock = NSLock()
+  private var taskHandle: Task<Void, Never>?
 
   init(taskID: String, title: String, brief: String, desk: Desk, store: SQLiteStore,
        provider: Provider, recentConversation: String, maxSteps: Int = 10) {
@@ -82,15 +104,30 @@ final class TaskRunner: @unchecked Sendable {
     self.maxSteps = maxSteps
   }
 
-  func cancel() { cancellation.cancel() }
+  func cancel() {
+    cancellation.cancel()
+    let handle = taskLock.withLock { taskHandle }
+    handle?.cancel()
+  }
 
   func steer(_ text: String) {
     steerQueue.push(text)
   }
 
-  func run(onUpdate: @escaping @Sendable (TaskUpdate) -> Void) {
+  @discardableResult
+  func launch(onUpdate: @escaping @Sendable (TaskUpdate) -> Void) -> Task<Void, Never> {
+    let handle = Task.detached(priority: .userInitiated) {
+      await self.run(onUpdate: onUpdate)
+    }
+    taskLock.withLock { taskHandle = handle }
+    if cancellation.isCancelled { handle.cancel() }
+    return handle
+  }
+
+  func run(onUpdate: @escaping @Sendable (TaskUpdate) -> Void) async {
     // 放在 do 外面：失败时要把已经流出来的正文交回去，不能因为最后一次调用出错就清空。
     var fullText = ""
+    let streamedText = StreamedText()
     do {
       _ = try desk.ensureTask(taskID)
       try desk.writeBrief(taskID, "# " + title + "\n\n" + brief)
@@ -111,9 +148,13 @@ final class TaskRunner: @unchecked Sendable {
           messages.append(.user(text: "[用户补充要求] " + s, images: []))
         }
 
-        let reply = try provider.complete(
+        streamedText.clear()
+        let reply = try await provider.complete(
           messages: messages,
-          onTextDelta: { piece in onUpdate(.delta(piece)) },
+          onTextDelta: { piece in
+            streamedText.append(piece)
+            onUpdate(.delta(piece))
+          },
           onReasoningDelta: nil,
           onNotice: { note in onUpdate(.step(note)) }
         )
@@ -121,6 +162,7 @@ final class TaskRunner: @unchecked Sendable {
         if !reply.text.isEmpty {
           fullText += (fullText.isEmpty ? "" : "\n\n") + reply.text
         }
+        streamedText.clear()
 
         let calls = reply.requests.map {
           ChatMessage.ToolCall(id: $0.id, name: $0.name, arguments: $0.arguments)
@@ -164,6 +206,17 @@ final class TaskRunner: @unchecked Sendable {
       onUpdate(.finished(text: final.isEmpty ? "任务结束，但没有返回文本。" : final,
                          error: nil))
     } catch {
+      let partial = streamedText.takeAndClear()
+      if !partial.isEmpty {
+        fullText += (fullText.isEmpty ? "" : "\n\n") + partial
+      }
+      let nsError = error as NSError
+      let requestCancelled = (error as? URLError)?.code == .cancelled
+        || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled)
+      if cancellation.isCancelled || Task.isCancelled || error is CancellationError || requestCancelled {
+        onUpdate(.cancelled(text: fullText.trimmingCharacters(in: .whitespacesAndNewlines)))
+        return
+      }
       // 保留已经流出的正文：跑了几步的中间结果比一片空白有用。
       onUpdate(.finished(text: fullText.trimmingCharacters(in: .whitespacesAndNewlines),
                          error: describe(error)))

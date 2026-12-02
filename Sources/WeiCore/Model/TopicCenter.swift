@@ -123,7 +123,7 @@ final class TopicCenter {
 
     Task.detached(priority: .userInitiated) {
       do {
-        let reply = try provider.complete(
+        let reply = try await provider.complete(
           messages: [.system("你是对话话题整理器，只输出 JSON。"), .user(text: prompt, images: [])],
           onTextDelta: { _ in },
           onReasoningDelta: nil,
@@ -314,7 +314,7 @@ final class TopicCenter {
     let prompt = TopicMemory.compactPrompt(title: target.title, content: content)
     Task.detached(priority: .userInitiated) {
       do {
-        let reply = try provider.complete(
+        let reply = try await provider.complete(
           messages: [.system("你是长期记忆整理器：只记录可复用的事实，不编造。"), .user(text: prompt, images: [])],
           onTextDelta: { _ in },
           onReasoningDelta: nil,
