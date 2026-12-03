@@ -54,7 +54,7 @@ Brief ──reads──> Topic / Task / Output / ConversationItem
 
 | 角色 | 谁 | 做什么 | 不做什么 |
 |---|---|---|---|
-| 前台 | 主对话 agent | 回答、整理话题、建任务、决定何时出简报 | 不直接写工作台文件 |
+| 前台 | 主对话 agent | 回答、轻量联网核实、整理话题、建任务、决定何时出简报 | 不直接写工作台文件，不做批量抓取或长期执行 |
 | 任务 agent | 每个任务一个子 agent | 在自己的 workspace 里干活、写产出 | 不改主对话，不调度别的任务 |
 | 简报 agent | 一个子 agent | 读状态快照，编排一屏简报 | 不把版面当真相 |
 | 搜索 | 运行时索引，不是 agent | FTS 查询、返回带类型的命中 | 不做语义总结 |
@@ -65,6 +65,7 @@ Brief ──reads──> Topic / Task / Output / ConversationItem
 - task.create(topic?, goal) / task.cancel / task.steer
 - brief.compose（触发简报 agent）
 - search(query, types?)
+- web_search(query) / fetch_url(url)（只读、少量、单点事实核实；批量抓取与整理仍派任务）
 - reply / ask_user
 
 任务 agent 只负责执行；它通过 finish(result) 交回状态，产出由 runtime 索引。

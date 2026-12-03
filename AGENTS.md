@@ -177,7 +177,7 @@ WWDC（场次页面是纯 HTML 文字稿，可直接抓取）：
 - **缓存**：DeepSeek 前缀缓存按精确前缀，system prompt 必须逐字节稳定。任务循环改造后实测 1.4%→88.3%。前台因为滑动窗口问题跨轮命中率仍低（见待办 3）。
 - **折叠**：TaskRunner.foldHistory，60k 字符阈值、尾部 10 条保护。消息结构不可破坏（tool_call 配对）。
 - **RESULT.md 覆盖 bug 已修**：hasWrittenResult 检查，write_file 成品优先于流式旁白。
-- **联网分工**：前台自己不抓网页；需要联网核实最新信息必须 `dispatch_task`，不能回答「无法联网」。后台任务用 `web_search` / `fetch_url`，任务 prompt 必须明说这层分工，否则模型会按通用助手习惯误报不能联网（2026-12-03「查蔚来最新财报」回归）。
+- **联网分工**：前台可以用 `web_search` / `fetch_url` 核实少量单点事实；多来源整理、批量抓取、写产出才 `dispatch_task`。是否派任务由模型按工作量判断，但不能谎称「无法联网」。后台任务 prompt 必须明说 `web_search` / `fetch_url` 可用（2026-12-03「查蔚来最新财报」回归；随后按用户决定放开前台轻量联网）。
 - **检索**：CJK ≥3 字词拆 bigram 扫描排序（SQLiteStore），AND 语义的 trigram FTS 对中文自然查询零命中。主动 recall 的排名是「稀有 bigram 命中数 / 正文长度」（24 字下限）而不是原始命中数；改回原始命中数会让长闲聊靠偶然命中压过短种子。
 - **测试纪律**：EvalTests 写 JSON trace 到 eval/last/，scripts/eval.sh 对比 baseline，prompt/窗口类有意改动后 --update。live eval 门禁 WEI_LIVE_EVAL=1 + WEI_LIVE_EVAL_DIR。
 - **live eval 有抖动**：单 check 偶发失败可复跑，成片红才是回归。

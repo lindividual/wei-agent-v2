@@ -278,7 +278,8 @@ enum WeiTools {
   }
 }
 
-/// 前台主对话 Agent 的工具面：只做「调度与编排」，不直接碰工作台文件。
+/// 前台主对话 Agent 的工具面：调度与编排 + 轻量只读检索，不直接碰工作台文件。
+/// 联网工具在这里是「单点事实核实」；多来源整理、批量抓取和产出仍归后台任务。
 enum ForegroundTools {
   // 字面量、从不修改；Any 不 Sendable，用 nonisolated(unsafe) 声明这个事实。
   nonisolated(unsafe) static let schemas: [[String: Any]] = [
@@ -286,7 +287,7 @@ enum ForegroundTools {
       "type": "function",
       "function": [
         "name": "dispatch_task",
-        "description": "把需要实际动手、耗时、联网核实最新信息，或涉及工作台文件读写/比对/汇总/产出的工作派发为后台任务。日常闲聊或普通问答直接回复，不要派发任务。",
+        "description": "把需要实际动手、耗时、多来源整理、批量抓取，或涉及工作台文件读写/比对/汇总/产出的工作派发为后台任务。日常闲聊、普通问答或单点事实核实直接处理，不要派发任务。",
         "parameters": [
           "type": "object",
           "properties": [
@@ -352,6 +353,34 @@ enum ForegroundTools {
             "query": ["type": "string", "description": "检索关键词"]
           ],
           "required": ["query"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "web_search",
+        "description": "联网搜索。回答单点事实或核实少量最新信息时调用；需要多来源整理、批量抓取或产出文档时，改用 dispatch_task。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "query": ["type": "string", "description": "搜索关键词"]
+          ],
+          "required": ["query"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "fetch_url",
+        "description": "抓取一个网页的正文。配合 web_search 核实少量来源；需要连续抓取或整理很多网页时，改用 dispatch_task。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "url": ["type": "string", "description": "http/https 链接"]
+          ],
+          "required": ["url"]
         ]
       ]
     ],

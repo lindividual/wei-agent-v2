@@ -79,8 +79,9 @@ open -n dist/Wei.app --args --demo --demo-mixed --show-brief  # 打开简报页�
   重叠的话题不注入；精炼失败保留原记忆。
 - 任务板：并发上限 3、排队、取消、运行中插话（steer）；失败时保留已经流出的正文，
   RESULT.md 写不进去会判失败而不是假装完成。
-- 前台自动派活：`dispatch_task` / `cancel_task` / `steer_task` 三个工具，模型可以自己
+- 前台自动派活与轻量联网：`dispatch_task` / `cancel_task` / `steer_task` 三个工具，模型可以自己
   建任务、取消或插话；目标不明确时拒绝并告诉用户，不再兜底猜「最后一个任务」。
+  单点最新事实可用 `web_search` / `fetch_url` 直接核实；多来源整理、批量抓取和产出仍派任务。
 - 产出：`output` 表 + 原生预览；任务可有多个产出，产出可归属话题。
 - 搜索：⌘K 全局搜索消息、话题、任务、产出。
 - 每个任务自己的工作文件夹：`BRIEF.md`、`RESULT.md` 和模型写的其它文件；工作集在数据库里，可按版本查看/编辑/导出。

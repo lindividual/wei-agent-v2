@@ -95,7 +95,7 @@ final class Conversation {
   /// 前台可本地执行的工具：只读检索和记忆写入，不需要模型再跑一轮确认。
   /// dispatch/cancel/steer 仍是「动作工具」，走 finishChat 的分支处理。
   private nonisolated static func isLocalTool(_ name: String) -> Bool {
-    name == "search_history" || name == "remember"
+    name == "search_history" || name == "remember" || name == "web_search" || name == "fetch_url"
   }
 
   /// 本地工具的执行结果。store 自带锁，可以在后台线程直接调。
@@ -113,6 +113,24 @@ final class Conversation {
         return ContextAssembler.formatSearchResults(try store.search(query, limit: 8))
       } catch {
         return "搜索暂时不可用：" + String(describing: error)
+      }
+    case "web_search":
+      let query = (json["query"] as? String ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !query.isEmpty else { return "检索词是空的。" }
+      do {
+        return try WebTools.search(query: query, limit: 5)
+      } catch {
+        return "联网搜索失败：" + String(describing: error)
+      }
+    case "fetch_url":
+      let url = (json["url"] as? String ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !url.isEmpty else { return "链接是空的。" }
+      do {
+        return try WebTools.fetch(url: url)
+      } catch {
+        return "抓取网页失败：" + String(describing: error)
       }
     case "remember":
       let text = (json["text"] as? String ?? "")
@@ -317,13 +335,13 @@ final class Conversation {
     每条用户消息前你会收到一条「上下文」消息：当前任务列表、记忆锚点、记忆库目录与相关记忆。它是每轮重算的快照，以最新一条为准。
 
     职责：
-    1. 普通问答、简短解释、日常交流：直接回答，不要调用任何工具。
-    2. 需要实际动手、耗时、联网核实最新信息，或涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
+    1. 普通问答、简短解释、日常交流：直接回答；答案依赖最新或不确定的单点事实时，可用 web_search / fetch_url 联网核实。
+    2. 需要实际动手、耗时、多来源整理、批量抓取，或涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
     3. 如果用户要求停止或取消某个正在跑的任务：调用 cancel_task 工具。
     4. 如果用户对正在执行的任务补充细节、修改要求或追加指令：调用 steer_task 工具向该任务插话。
     5. 用户问「之前说过什么」「那个任务怎么样了」这类要翻历史的问题：先用 search_history 查，再回答；查不到就如实说。
     6. 用户明确要求记住某件事（偏好、约定、决定、待办）：用 remember 记一条，不要复述确认过程。
-    7. 前台自己不抓网页。需要联网检索时按第 2 条派任务，不要回答「无法联网」。
+    7. 前台可以联网核实少量事实；不要在有联网工具时回答「无法联网」。是否派任务按工作量、来源数量与是否需要产出判断。
     8. 简洁，先结论后依据；主动语态，不要客套。
     """
   }

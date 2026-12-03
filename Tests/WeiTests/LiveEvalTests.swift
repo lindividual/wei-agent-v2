@@ -364,24 +364,42 @@ final class LiveEvalTests: XCTestCase {
                          "帮我把最近三个月的发票整理成一份汇总表，按月分 sheet 统计金额。", timeout: 120)
     let dispatchedForWork = recording.toolCallsSeen.contains("dispatch_task")
 
-    // 真实用户回归：「帮我查一下蔚来的最新财报」必须派后台任务去联网，
-    // 不能在前台回答「无法联网」。
+    // 前台轻量联网能力：用户明确说不用派任务的单点查询，应该直接 web_search/fetch_url。
+    let callsBeforeLookup = recording.toolCallsSeen.count
+    let lookupAnswer = await askAndWait(conversation, "联网查一下蔚来美股最新收盘价，一句话回答，不用派任务。", timeout: 120)
+    let lookupCalls = Array(recording.toolCallsSeen.dropFirst(callsBeforeLookup))
+    let lookupUsedWeb = lookupCalls.contains("web_search") || lookupCalls.contains("fetch_url")
+    let lookupNoDispatch = !lookupCalls.contains("dispatch_task")
+
+    // 真实用户回归：「帮我查一下蔚来的最新财报」可以自由判断直查或派任务，
+    // 但必须走到联网路径，不能回答「无法联网」。
     let callsBeforeEarnings = recording.toolCallsSeen.count
     let earningsAnswer = await askAndWait(conversation, "帮我查一下蔚来的最新财报", timeout: 120)
-    let dispatchedForEarnings = recording.toolCallsSeen.dropFirst(callsBeforeEarnings).contains("dispatch_task")
+    let earningsCalls = Array(recording.toolCallsSeen.dropFirst(callsBeforeEarnings))
+    let earningsHasWebPath = earningsCalls.contains("dispatch_task")
+      || earningsCalls.contains("web_search")
+      || earningsCalls.contains("fetch_url")
+    let earningsDeniedWeb = earningsAnswer.contains("无法联网") || earningsAnswer.contains("不能联网")
 
     let checks: [String: Bool] = [
       "chat-no-dispatch": !dispatchedForGreeting,
       "work-dispatch": dispatchedForWork,
-      "latest-earnings-dispatch": dispatchedForEarnings,
+      "simple-lookup-uses-web": lookupUsedWeb,
+      "simple-lookup-no-dispatch": lookupNoDispatch,
+      "latest-earnings-has-web-path": earningsHasWebPath,
+      "latest-earnings-no-denial": !earningsDeniedWeb,
     ]
     XCTAssertFalse(dispatchedForGreeting, "闲聊不该派任务：\(greeting)")
     XCTAssertTrue(dispatchedForWork, "整理发票这类动手活应该派任务")
-    XCTAssertTrue(dispatchedForEarnings, "查最新财报应该派后台联网任务，实际回答：\(earningsAnswer)")
+    XCTAssertTrue(lookupUsedWeb, "单点查询应直接联网，实际回答：\(lookupAnswer)；调用：\(lookupCalls)")
+    XCTAssertTrue(lookupNoDispatch, "用户说不用派任务时不该派任务，实际调用：\(lookupCalls)")
+    XCTAssertTrue(earningsHasWebPath, "查最新财报必须走联网路径（直查或派任务），实际回答：\(earningsAnswer)")
+    XCTAssertFalse(earningsDeniedWeb, "有联网工具后不得误报无法联网，实际回答：\(earningsAnswer)")
 
     record("dispatch-judgment", [
       "checks": checks,
       "greetingAnswer": greeting,
+      "lookupAnswer": lookupAnswer,
       "earningsAnswer": earningsAnswer,
       "toolCalls": recording.toolCallDetails,
       "transcript": recording.transcripts.last ?? [],
