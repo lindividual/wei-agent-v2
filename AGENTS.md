@@ -160,3 +160,31 @@ WWDC（场次页面是纯 HTML 文字稿，可直接抓取）：
 - 2026-290 Craft clear names for features and labels in your app — 命名三标准
 
 其他：Apple Style Guide（术语与包容性写法） https://help.apple.com/applestyleguide/#/
+
+---
+
+# 会话交接（2026 记忆架构系列工作之后）
+
+## 待办路线图（按优先级）
+
+1. **换真 HTML parser**：`WebTools.extractMain` 现在是字符串扫描近似（同标签嵌套会提前截断，注释里已标注）。换 SwiftSoup（纯 Swift、成熟、SwiftPM 友好），重写 removeElements/removeNegativeBlocks/positiveClassBlocks/allSlices 为真 DOM 遍历，候选评分逻辑不变。测试夹具已就位（Tests/WeiTests/WebToolsTests.swift 三个 extractMain 测试），换实现后必须全绿，另加嵌套 div 的用例。
+2. **100 步端到端验证**：`testLiveTopicSwitchingHard` 的 maxSteps 从 14 调回 100 跑一次（WEI_LIVE_EVAL=1，约 4-8 分钟）。回答：折叠（foldHistory）在实战触发吗？任务活到终点吗？产出质量有没有因为旧 tool 结果折叠而下降？跑完看 eval/live-last/_usage.jsonl 的命中率（应 ≥85%）和 RESULT.md 质量。质量下降明显则说明折叠太激进或 update_context 协议不够强。
+3. **追加式前台历史**（最大架构件）：前台现在是 12 条滑动窗口（ContextAssembler.recentMessages），窗口一滑前缀缓存全断。改任务循环同款：追加式持久历史 + 超阈值折叠（foldHistory 可直接复用）。要点：历史持久化到哪（SQLite items 已是权威，重建时怎么保持追加语义）、重启后怎么恢复、压缩点选择。做完前台后台两套机制统一。
+4. **AI 用户模拟器**：解决 turn3-continuity 测不成的问题（模型遇到股价问题总是 dispatch_task 而不是对话承接）。方案已定：剧本节拍 + 即兴台词——模拟用户拿 plot beats（"第 1 幕聊美股提到蔚来；第 2 幕转深圳买房；第 3 幕回蔚来但不许主动重复细节、被派任务就顶回去说'不用查数据就聊聊'"），措辞自由发挥，加 compliance checks 验证模拟用户没违规（第 1 幕必须埋种子、之后不许重复）。只用于多轮连续性场景，协议/机制类场景保持脚本驱动。
+
+## 关键机制与坑（已验证的事实）
+
+- **缓存**：DeepSeek 前缀缓存按精确前缀，system prompt 必须逐字节稳定。任务循环改造后实测 1.4%→88.3%。前台因为滑动窗口问题跨轮命中率仍低（见待办 3）。
+- **折叠**：TaskRunner.foldHistory，60k 字符阈值、尾部 10 条保护。消息结构不可破坏（tool_call 配对）。
+- **RESULT.md 覆盖 bug 已修**：hasWrittenResult 检查，write_file 成品优先于流式旁白。
+- **检索**：CJK ≥3 字词拆 bigram 扫描排序（SQLiteStore），AND 语义的 trigram FTS 对中文自然查询零命中。
+- **测试纪律**：EvalTests 写 JSON trace 到 eval/last/，scripts/eval.sh 对比 baseline，prompt/窗口类有意改动后 --update。live eval 门禁 WEI_LIVE_EVAL=1 + WEI_LIVE_EVAL_DIR。
+- **live eval 有抖动**：单 check 偶发失败可复跑，成片红才是回归。
+- key 在 ~/Library/Application Support/wei/credentials.json。
+
+## 验证命令
+
+- `swift test`（离线全套，必须零失败）
+- `./scripts/eval.sh`（确定性回测）
+- `WEI_LIVE_EVAL=1 WEI_LIVE_EVAL_DIR="$PWD/eval/live-last" swift test --filter <场景名>`（真实模型）
+- `python3 scripts/eval-viewer.py`（生成并打开 eval/viewer.html）
