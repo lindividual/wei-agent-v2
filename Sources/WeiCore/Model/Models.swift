@@ -9,6 +9,9 @@ import Foundation
 
 enum TaskStatus: String, Codable, Sendable {
   case queued, running, done, failed, cancelled
+  /// 模型自己声明「做了一部分」或步数用完：有产出但不能算完成。
+  /// 与 done 分开是因为「跑满步数」和「交付结果」是两件事。
+  case partial
 
   var label: String {
     switch self {
@@ -17,6 +20,7 @@ enum TaskStatus: String, Codable, Sendable {
     case .done: return "完成"
     case .failed: return "失败"
     case .cancelled: return "已取消"
+    case .partial: return "部分完成"
     }
   }
 }
@@ -93,6 +97,16 @@ struct OutputRecord: Identifiable, Codable, Sendable {
   let path: String
   let kind: String
   let createdAt: Date
+}
+
+/// `remember` 工具留下的原始记忆条目。编译器把它们沉淀进记忆库页面后标记 consumed。
+struct MemoryEntry: Identifiable, Sendable {
+  let id: String
+  let text: String
+  /// 谁记下的："user"（前台对话）或 "task:<id>"。
+  let source: String
+  let createdAt: Date
+  var consumedAt: Date?
 }
 
 struct WeiSettings: Codable, Sendable {

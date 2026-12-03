@@ -126,7 +126,9 @@ enum TopicMemory {
 
   /// 进 system prompt 的「前期话题」锚点。
   ///
-  /// 只取归档或已精炼的话题；与最近窗口重叠的不取（那些内容本来就在上下文里）；
+  /// 与最近窗口重叠的话题不取（那些内容本来就在上下文里）；其余话题都进，
+  /// 但**已归档/已精炼的排在前面**：只有一句 summary 的话题是兜底 ——
+  /// 不取它们会留下一段「滑出窗口、又没沉淀」的记忆空档，模型对那段历史完全失明。
   /// 明确告诉模型「可能过时」，并且它只是背景，不是用户原话。
   static func memoryAnchor(
     topics: [TopicRecord],
@@ -137,11 +139,15 @@ enum TopicMemory {
   ) -> String {
     let recentIDs = Set(items.suffix(recentWindow).map { $0.id })
     let candidates = topics
-      .filter { $0.isArchived || !$0.compactedSummary.isEmpty }
       .filter { topic in
         !topic.ranges.contains { recentIDs.contains($0.startID) || recentIDs.contains($0.endID) }
       }
-      .sorted { $0.updatedAt > $1.updatedAt }
+      .sorted { lhs, rhs in
+        let lhsSettled = lhs.isArchived || !lhs.compactedSummary.isEmpty
+        let rhsSettled = rhs.isArchived || !rhs.compactedSummary.isEmpty
+        if lhsSettled != rhsSettled { return lhsSettled }
+        return lhs.updatedAt > rhs.updatedAt
+      }
 
     var lines: [String] = []
     var used = 0

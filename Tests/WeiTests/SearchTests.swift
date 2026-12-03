@@ -103,6 +103,46 @@ final class SearchTests: XCTestCase {
     XCTAssertTrue(try store.search("合同审批").isEmpty)
   }
 
+  // MARK: - 自然语言查询的模糊召回（live eval recall 场景抓到的真实失败）
+
+  /// 模型查「供应商报价 结论」，原文写的是「供应商的报价」——
+  /// 连续子串 + AND 永远零命中，模型会如实回答「查不到」。
+  /// bigram 扩展 + 命中数排序后，这种错位必须能召回。
+  func testNaturalLanguageQueryMatchesNonContiguousText() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try makeStore(dir)
+    try store.insertItem(item("i1", "帮我对比一下三家供应商的报价"))
+    try store.insertItem(item("i2", "蓝星供应商单价 42 元，比红星便宜 8%"))
+
+    let rows = try store.search("供应商报价 结论")
+    XCTAssertTrue(rows.contains { $0.refID == "i1" }, "错位的自然查询要召回 i1：\(rows.map(\.refID))")
+    XCTAssertTrue(rows.contains { $0.refID == "i2" }, "错位的自然查询要召回 i2：\(rows.map(\.refID))")
+  }
+
+  /// 宽进不等于乱放：只沾一个词边的文档不能进来。
+  func testFuzzySearchStillFiltersBarelyRelatedText() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try makeStore(dir)
+    try store.insertItem(item("i1", "这是一段关于对比合同报价的对话内容"))
+
+    XCTAssertTrue(try store.search("合同审批流程").isEmpty,
+                  "只命中一个 bigram 的文档要滤掉")
+  }
+
+  /// 命中更多 bigram 的文档排前面。
+  func testFuzzySearchRanksByBigramHits() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try makeStore(dir)
+    try store.insertItem(item("weak", "供应商资质一般"))
+    try store.insertItem(item("strong", "三家供应商的报价对比，蓝星供应商最低"))
+
+    let rows = try store.search("供应商报价对比")
+    XCTAssertEqual(rows.first?.refID, "strong", "命中多的排前面：\(rows.map(\.refID))")
+  }
+
   // MARK: - ASCII 与大小写
 
   func testASCIICaseFolding() throws {

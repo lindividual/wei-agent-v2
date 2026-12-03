@@ -3,7 +3,9 @@ import Foundation
 import XCTest
 @testable import WeiCore
 
-/// 任务 runner 的失败语义：已经流出的正文不能因为最后一次调用失败就消失。
+/// 任务 runner 的失败语义与完成协议：
+/// - 已经流出的正文不能因为最后一次调用失败就消失；
+/// - finish_task / 步数上限 / 自然结束映射到不同的 TaskOutcome。
 final class TaskRunnerTests: XCTestCase {
   private final class Recorder: @unchecked Sendable {
     private let lock = NSLock()
@@ -43,7 +45,44 @@ final class TaskRunnerTests: XCTestCase {
     }
   }
 
-  private func makeFixture(provider: Provider, maxSteps: Int = 3) throws -> (TaskRunner, Desk, SQLiteStore, URL) {
+  /// 一直要工具、永远不收尾：用来验证步数上限 → partial 而不是 done。
+  private final class EndlessToolProvider: Provider, @unchecked Sendable {
+    func complete(messages: [ChatMessage],
+                  onTextDelta: (@Sendable (String) -> Void)?,
+                  onReasoningDelta: (@Sendable (String) -> Void)?,
+                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+      ModelReply(text: "再查一步。", requests: [
+        PrimitiveRequest(id: "c" + UUID().uuidString.prefix(4), primitive: .unrecognized,
+                         arguments: "{\"query\":\"x\"}", name: "search_history")
+      ])
+    }
+  }
+
+  /// 第一步干活，第二步声明 partial。
+  private final class PartialFinishProvider: Provider, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    func complete(messages: [ChatMessage],
+                  onTextDelta: (@Sendable (String) -> Void)?,
+                  onReasoningDelta: (@Sendable (String) -> Void)?,
+                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+      lock.lock(); calls += 1; let n = calls; lock.unlock()
+      if n == 1 {
+        return ModelReply(text: "", requests: [
+          PrimitiveRequest(id: "c1", primitive: .unrecognized,
+                           arguments: "{\"markdown\":\"工作集\"}", name: "update_context")
+        ])
+      }
+      return ModelReply(text: "做了一半。", requests: [
+        PrimitiveRequest(id: "c2", primitive: .unrecognized,
+                         arguments: "{\"status\":\"partial\",\"note\":\"缺少报价单\"}",
+                         name: "finish_task")
+      ])
+    }
+  }
+
+  private func makeFixture(provider: Provider, maxSteps: Int = 3) throws
+    -> (TaskRunner, Desk, SQLiteStore, URL) {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("wei-runner-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -51,8 +90,16 @@ final class TaskRunnerTests: XCTestCase {
     let store = try SQLiteStore(path: dir.appendingPathComponent("wei.sqlite3"))
     let runner = TaskRunner(taskID: "t1", title: "测试任务", brief: "做点事",
                             desk: desk, store: store, provider: provider,
-                            recentConversation: "", maxSteps: maxSteps)
+                            feed: TaskContextFeed(""), maxSteps: maxSteps)
     return (runner, desk, store, dir)
+  }
+
+  private func lastFinished(_ recorder: Recorder) -> (text: String, outcome: TaskOutcome)? {
+    for update in recorder.all.reversed() {
+      if case let .finished(text, outcome) = update { return (text, outcome) }
+      if case .cancelled = update { return nil }
+    }
+    return nil
   }
 
   func testFailureKeepsAlreadyStreamedText() throws {
@@ -61,15 +108,13 @@ final class TaskRunnerTests: XCTestCase {
     let recorder = Recorder()
     runner.run { recorder.append($0) }
 
-    guard case let .finished(text, error)? = recorder.all.last(where: {
-      if case .finished = $0 { return true }
-      if case .cancelled = $0 { return true }
-      return false
-    }) else {
+    guard let result = lastFinished(recorder) else {
       return XCTFail("没有收到结束事件")
     }
-    XCTAssertNotNil(error, "第二次调用失败，任务应判失败")
-    XCTAssertTrue(text.contains("第一步结论"), "失败时也要保留已经流出的正文，实际：\(text)")
+    guard case .failed = result.outcome else {
+      return XCTFail("第二次调用失败，任务应判失败，实际：\(result.outcome)")
+    }
+    XCTAssertTrue(result.text.contains("第一步结论"), "失败时也要保留已经流出的正文，实际：\(result.text)")
   }
 
   func testOversizedResultFailsInsteadOfSilentlyLosingOutput() throws {
@@ -78,14 +123,84 @@ final class TaskRunnerTests: XCTestCase {
     let recorder = Recorder()
     runner.run { recorder.append($0) }
 
-    guard case let .finished(text, error)? = recorder.all.last(where: {
-      if case .finished = $0 { return true }
-      return false
-    }) else {
+    guard let result = lastFinished(recorder) else {
       return XCTFail("没有收到结束事件")
     }
-    XCTAssertNotNil(error, "RESULT.md 写失败不能算完成")
-    XCTAssertTrue(error?.contains("RESULT.md") == true, "错误要说清是 RESULT.md 没写进去：\(error ?? "")")
-    XCTAssertFalse(text.isEmpty, "写失败时正文仍要交给调用方")
+    guard case .failed(let reason) = result.outcome else {
+      return XCTFail("RESULT.md 写失败不能算完成，实际：\(result.outcome)")
+    }
+    XCTAssertTrue(reason.contains("RESULT.md"), "错误要说清是 RESULT.md 没写进去：\(reason)")
+    XCTAssertFalse(result.text.isEmpty, "写失败时正文仍要交给调用方")
+  }
+
+  /// 步数用完但模型一直没收尾：必须是 partial，不是 done ——
+  /// 「跑满步数」和「交付结果」是两件事。
+  func testStepLimitIsPartialNotDone() throws {
+    let (runner, _, _, dir) = try makeFixture(provider: EndlessToolProvider(), maxSteps: 3)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let recorder = Recorder()
+    runner.run { recorder.append($0) }
+
+    guard let result = lastFinished(recorder) else {
+      return XCTFail("没有收到结束事件")
+    }
+    guard case .partial = result.outcome else {
+      return XCTFail("步数用完应判部分完成，实际：\(result.outcome)")
+    }
+  }
+
+  /// finish_task status=partial → TaskOutcome.partial，正文保留。
+  func testFinishTaskPartialMapsToPartial() throws {
+    let (runner, _, _, dir) = try makeFixture(provider: PartialFinishProvider())
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let recorder = Recorder()
+    runner.run { recorder.append($0) }
+
+    guard let result = lastFinished(recorder) else {
+      return XCTFail("没有收到结束事件")
+    }
+    guard case .partial(let note) = result.outcome else {
+      return XCTFail("finish_task partial 应映射为 partial，实际：\(result.outcome)")
+    }
+    XCTAssertTrue(note.contains("报价单"), "partial 的 note 要带上原因：\(note)")
+    XCTAssertTrue(result.text.contains("做了一半"), "正文要保留")
+  }
+
+  /// 模型 write_file 写好 RESULT.md 后又用 finish_task 收尾：
+  /// 收尾的流式旁白不能覆盖成品 —— live eval 抓到的真实覆盖 bug。
+  func testWriteFileResultSurvivesFinishFallback() throws {
+    final class WriteThenFinishProvider: Provider, @unchecked Sendable {
+      private let lock = NSLock()
+      private var calls = 0
+      func complete(messages: [ChatMessage],
+                    onTextDelta: (@Sendable (String) -> Void)?,
+                    onReasoningDelta: (@Sendable (String) -> Void)?,
+                    onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+        lock.lock(); calls += 1; let n = calls; lock.unlock()
+        if n == 1 {
+          let args = "{\"path\":\"RESULT.md\",\"content\":\"# 成品报告\\n\\n这是认真写的内容\"}"
+          return ModelReply(text: "我先写报告。", requests: [
+            PrimitiveRequest(id: "w1", primitive: .unrecognized, arguments: args, name: "write_file")
+          ])
+        }
+        return ModelReply(text: "收尾旁白。", requests: [
+          PrimitiveRequest(id: "f1", primitive: .unrecognized,
+                           arguments: "{\"status\":\"done\"}", name: "finish_task")
+        ])
+      }
+    }
+
+    let (runner, desk, _, dir) = try makeFixture(provider: WriteThenFinishProvider())
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let recorder = Recorder()
+    runner.run { recorder.append($0) }
+
+    guard let finished = lastFinished(recorder), case .done = finished.outcome else {
+      return XCTFail("应判 done")
+    }
+    let result = try desk.read(taskID: runner.taskID, path: "RESULT.md")
+    XCTAssertTrue(result.contains("认真写的内容"),
+                  "write_file 的成品必须保住，实际 RESULT.md：\(result)")
+    XCTAssertFalse(result.contains("收尾旁白"), "旁白不能覆盖成品")
   }
 }

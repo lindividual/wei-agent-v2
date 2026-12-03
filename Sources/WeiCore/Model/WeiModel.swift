@@ -20,6 +20,8 @@ final class WeiModel {
   var tasks: [TaskRecord] { board.tasks }
   /// 话题状态已拆到 TopicCenter；下面是给视图的只读转发。
   let topicCenter: TopicCenter
+  /// 记忆库（remember 条目 → wiki 页面 → 检索/锚点）。
+  let wiki: WikiCenter
   var topics: [TopicRecord] { topicCenter.topics }
   var topicsBusy: Bool { topicCenter.busy }
   var topicsError: String? { topicCenter.error }
@@ -108,6 +110,8 @@ final class WeiModel {
       desk = try! Desk(root: support.appendingPathComponent("Desk", isDirectory: true))
     }
     board = TaskBoard(desk: desk, store: store)
+    let wikiStore = WikiStore(root: desk.root.appendingPathComponent("memory", isDirectory: true))
+    wiki = WikiCenter(store: store, wiki: wikiStore)
 
     var loaded = Self.loadSettings()
     let demo = LaunchFlags.has("--demo")
@@ -134,8 +138,8 @@ final class WeiModel {
       }
     )
 
-    // 先把上次没跑完的任务标失败，再读，内存里就是最终状态。
-    persist("收尾上次未完成的任务") { try store.markUnfinishedFailed() }
+    // 只把上次还在 running 的任务标失败；queued 的保持排队，markReady 后重新泵起。
+    persist("收尾上次中断的任务") { try store.failInterruptedTasks() }
     loadState()
     statusLine = loaded.offline ? "示例模式 · 不发网络请求" : "模型：" + loaded.model
 
@@ -166,13 +170,14 @@ final class WeiModel {
         guard let self else { throw WeiError.setupIncomplete }
         return try self.providers.taskProvider(settings: self.settings, brief: task.brief, title: task.title)
       },
-      recentConversation: { [weak self] in self?.conversation.recentConversation() ?? "" },
+      taskContext: { [weak self] query in self?.taskContextBlock(query: query) ?? "" },
       topicForLatest: { [weak self] in self?.topicCenter.topicIDForLatestConversation() },
       outputs: { [weak self] in self?.outputs ?? [] },
       upsertOutput: { [weak self] output in self?.upsertOutputRecord(output) },
       reloadOutputs: { [weak self] in self?.reloadOutputsFromStore() },
       deskChanged: { [weak self] in self?.refreshDesk() },
       briefDirty: { [weak self] in self?.scheduleBriefRefresh() },
+      wikiCompileIfNeeded: { [weak self] in self?.wiki.compileIfNeeded() },
       persist: { [weak self] what, action in self?.persist(what, action) }
     )
     conversation.deps = Conversation.Deps(
@@ -189,9 +194,20 @@ final class WeiModel {
       },
       cancelTask: { [weak self] id in self?.board.cancel(id) },
       steerTask: { [weak self] id, message in self?.board.steer(taskID: id, message: message) },
-      organizeIfNeeded: { [weak self] in self?.topicCenter.organizeIfNeeded() },
+      organizeIfNeeded: { [weak self] in
+        self?.topicCenter.organizeIfNeeded()
+        self?.wiki.compileIfNeeded()
+      },
+      relevantMemories: { [weak self] query in self?.wiki.relevantSection(query: query) ?? "" },
+      wikiIndex: { [weak self] in self?.wiki.indexSection() ?? "" },
       persist: { [weak self] what, action in self?.persist(what, action) }
     )
+
+    // 记忆库页面清单 + 搜索索引回填；之后 prompt 才能看到 wiki 内容。
+    wiki.load()
+    // deps 全部接好、状态已发（同步路径）或会发（异步路径）：放行任务泵。
+    // 异步装载晚到的 queued 任务由 board.load → pump 捞起。
+    board.markReady()
 
     if LaunchFlags.has("--demo-task") {
       draft = "下周去上海出差三天，周三见客户，周四回。帮我把行程和要带的东西理一下。"
@@ -275,6 +291,25 @@ final class WeiModel {
 
   func steer(taskID: String, message: String) {
     board.steer(taskID: taskID, message: message)
+  }
+
+  /// 任务 prompt 的动态上下文块：最近对话 + 长期记忆锚点 + 记忆库目录/相关页 + 已发布产出。
+  /// TaskBoard 在建任务和每个 step 边界调用；query 用任务标题+原话做相关性打分。
+  private func taskContextBlock(query: String) -> String {
+    var sections: [String] = []
+    let conv = conversation.recentConversation()
+    if !conv.isEmpty { sections.append("最近对话：\n" + conv) }
+    let anchor = TopicMemory.memoryAnchor(topics: topics, items: items)
+    if !anchor.isEmpty { sections.append(anchor) }
+    let index = wiki.indexSection()
+    if !index.isEmpty { sections.append(index) }
+    let relevant = wiki.relevantSection(query: query)
+    if !relevant.isEmpty { sections.append(relevant) }
+    let outputLines = outputs.prefix(20).map { "- \($0.id) \($0.title) → \($0.path)" }
+    if !outputLines.isEmpty {
+      sections.append("已发布产出（用 read_output 读原文）：\n" + outputLines.joined(separator: "\n"))
+    }
+    return sections.joined(separator: "\n\n")
   }
 
   func task(_ id: String?) -> TaskRecord? {

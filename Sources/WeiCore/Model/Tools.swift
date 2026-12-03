@@ -106,6 +106,77 @@ enum WeiTools {
         ]
       ]
     ],
+    [
+      "type": "function",
+      "function": [
+        "name": "search_history",
+        "description": "检索历史对话、任务、产出、记忆库。需要引用过去的结论、找之前的产出、确认用户说过什么时调用。只读。检索词用 2–4 字的关键词效果最好；查不到可以拆开或换词再试。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "query": ["type": "string", "description": "检索关键词，多个词用空格分开"]
+          ],
+          "required": ["query"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "read_output",
+        "description": "读一条已发布产出的内容。path 形如 \"t_xxx/RESULT.md\"，见系统提示里的产出列表。只读。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "path": ["type": "string", "description": "产出路径，例如 t_1700000000_ab12cd/RESULT.md"]
+          ],
+          "required": ["path"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "web_search",
+        "description": "联网搜索。需要最新信息、政策、新闻、行情时调用。返回标题+链接+摘要，详情用 fetch_url 抓。检索词用 2–6 个字的关键词效果最好。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "query": ["type": "string", "description": "搜索关键词"]
+          ],
+          "required": ["query"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "fetch_url",
+        "description": "抓取一个网页的正文。配合 web_search 用：搜到链接后抓原文。只读。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "url": ["type": "string", "description": "http/https 链接"]
+          ],
+          "required": ["url"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "finish_task",
+        "description": "声明任务结束状态。完成或无法继续时调用：done=交付完成，partial=做了一部分，blocked=需要用户补充信息才能继续。调用后不要再发起别的操作。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "status": ["type": "string", "description": "done / partial / blocked"],
+            "note": ["type": "string", "description": "一句话说明：partial 还差什么，blocked 需要用户提供什么"]
+          ],
+          "required": ["status"]
+        ]
+      ]
+    ],
   ]
 
 
@@ -162,8 +233,44 @@ enum WeiTools {
         try desk.move(taskID: taskID, from: from, to: to)
         return "已移动 " + from + " → " + to
 
+      case "search_history":
+        let query = json["query"] as? String ?? ""
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "检索词是空的。" }
+        do {
+          return ContextAssembler.formatSearchResults(try store.search(trimmed, limit: 10))
+        } catch {
+          return "搜索暂时不可用：" + String(describing: error)
+        }
+
+      case "read_output":
+        let path = json["path"] as? String ?? ""
+        // 只允许读「已发布」的产出：先在 output 表里核对路径，再按归属任务读文件。
+        let outputs = (try? store.loadOutputs()) ?? []
+        guard outputs.contains(where: { $0.path == path }) else {
+          return "没有这条已发布产出：" + path + "。先用 search_history 找，或确认路径。"
+        }
+        let parts = path.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true)
+        guard parts.count == 2, Desk.isValidTaskID(String(parts[0])) else {
+          return "产出路径格式不对：" + path
+        }
+        return try desk.read(taskID: String(parts[0]), path: String(parts[1]))
+
+      case "web_search":
+        let query = json["query"] as? String ?? ""
+        return try WebTools.search(query: query)
+
+      case "fetch_url":
+        let url = json["url"] as? String ?? ""
+        return try WebTools.fetch(url: url)
+
+      case "finish_task":
+        // finish_task 由 TaskRunner 在循环层拦截，不会走到这里；
+        // 走到说明调用方没接协议，给一句说明而不是静默成功。
+        return "finish_task 由任务运行器处理，不要当普通工具调用。"
+
       default:
-        return "未知工具：" + name + "。可用：update_context / read_file / write_file / list_files / make_folder / move_file / publish_output"
+        return "未知工具：" + name + "。可用：update_context / read_file / write_file / list_files / make_folder / move_file / publish_output / search_history / read_output / web_search / fetch_url / finish_task"
       }
     } catch {
       return "错误：" + String(describing: error)
@@ -231,6 +338,34 @@ enum ForegroundTools {
             ]
           ],
           "required": ["message"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "search_history",
+        "description": "检索历史对话、任务、产出和记忆库。用户问「之前说过什么」「那个任务结果呢」这类要翻旧账的问题时调用。只读。检索词用 2–4 字的关键词效果最好；查不到可以拆开或换词再试。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "query": ["type": "string", "description": "检索关键词"]
+          ],
+          "required": ["query"]
+        ]
+      ]
+    ],
+    [
+      "type": "function",
+      "function": [
+        "name": "remember",
+        "description": "把一条值得长期记住的事实记进记忆库：用户的偏好、约定、决定、身份信息、未完成事项。只记用户明确要求记住的，或对后续明显有用的稳定事实；闲聊不要记。",
+        "parameters": [
+          "type": "object",
+          "properties": [
+            "text": ["type": "string", "description": "要记住的内容，一句话说清对象和事实"]
+          ],
+          "required": ["text"]
         ]
       ]
     ]

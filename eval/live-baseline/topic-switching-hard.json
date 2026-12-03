@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "result-file-exists": true,
+    "result-mentions-policy": true,
+    "task-actually-ran": true,
+    "task-used-web": true,
+    "turn3-about-nio": true,
+    "turn3-continuity": false,
+    "turn3-no-housing-bleed": true
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "checks": {
+    "completed-done": true,
+    "covers-aftersale": true,
+    "covers-payment": true,
+    "covers-price": true,
+    "result-file": true,
+    "used-context-tool": true
+  }
+}

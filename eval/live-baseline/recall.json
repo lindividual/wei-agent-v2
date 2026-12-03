@@ -1,0 +1,7 @@
+{
+  "checks": {
+    "mentions-discount": true,
+    "mentions-lanxing": true,
+    "searched": true
+  }
+}

@@ -117,7 +117,9 @@ final class TopicMemoryTests: XCTestCase {
 
   // MARK: - 长期记忆
 
-  func testMemoryAnchorOnlyTakesArchivedOrCompactedAndSkipsRecentWindow() {
+  /// 记忆空档修复后的契约：滑出窗口但未沉淀的话题用 summary 兜底进锚点，
+  /// 已归档/已精炼的排在前面；与最近窗口重叠的仍然不进。
+  func testMemoryAnchorIncludesUnsettledTopicsAsFallback() {
     let recent = (0..<12).map { item("r\($0)") }
     let old = (0..<3).map { item("o\($0)") }
     let all = old + recent
@@ -133,8 +135,12 @@ final class TopicMemoryTests: XCTestCase {
     XCTAssertTrue(anchor.contains("结论 A"))
     XCTAssertTrue(anchor.contains("结论 B"))
     XCTAssertFalse(anchor.contains("还在聊"), "与最近窗口重叠的话题不进记忆")
-    XCTAssertFalse(anchor.contains("普通摘要"), "只有 summary 的话题不算长期记忆")
+    // 空档修复：只有 summary 的话题也进锚点 —— 它滑出窗口后不再隐形。
+    XCTAssertTrue(anchor.contains("普通摘要"), "未沉淀的话题要用 summary 兜底，不能留记忆空档")
     XCTAssertTrue(anchor.contains("可能已过时"))
+    // 已沉淀的排在前面：结论 A/B 应该出现在普通摘要之前。
+    XCTAssertLessThan(anchor.range(of: "结论 A")!.lowerBound,
+                      anchor.range(of: "普通摘要")!.lowerBound)
   }
 
   func testMemoryAnchorRespectsCharBudget() {

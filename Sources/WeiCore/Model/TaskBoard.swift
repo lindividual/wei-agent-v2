@@ -11,8 +11,9 @@ final class TaskBoard {
   struct Deps {
     var settings: @MainActor () -> WeiSettings = { WeiSettings() }
     var taskProvider: @MainActor (TaskRecord) throws -> Provider = { _ in throw WeiError.setupIncomplete }
-    /// 最近对话摘要，注入任务 prompt。
-    var recentConversation: @MainActor () -> String = { "" }
+    /// 任务 prompt 里的动态上下文（最近对话 + 记忆锚点 + 相关记忆页 + 已发布产出）。
+    /// 入参是任务标题+原话，用来做记忆相关性打分；返回整段渲染好的文本。
+    var taskContext: @MainActor (_ query: String) -> String = { _ in "" }
     /// 新任务挂到覆盖最新消息的话题；没有返回 nil。
     var topicForLatest: @MainActor () -> String? = { nil }
     var outputs: @MainActor () -> [OutputRecord] = { [] }
@@ -24,14 +25,19 @@ final class TaskBoard {
     var deskChanged: @MainActor () -> Void = {}
     /// 任务完成/产出变化后简报要重算。
     var briefDirty: @MainActor () -> Void = {}
+    /// 任务完成后检查是否该编译记忆库（WikiCenter.compileIfNeeded）。
+    var wikiCompileIfNeeded: @MainActor () -> Void = {}
     var persist: @MainActor (String, () throws -> Void) -> Void = { _, _ in }
   }
 
   private(set) var tasks: [TaskRecord] = []
 
   /// 启动装载：内存镜像整体换成库里的最终状态。
+  /// 注意：queue 是内存态，重启后为空 —— 库里 status=queued 的任务
+  /// 由 markReady → pump 重新入队，不需要 queue 记住它们。
   func load(_ loaded: [TaskRecord]) {
     tasks = loaded
+    pump()
   }
 
   /// 话题整理改归属：只动内存镜像，写库由调用方用 applyTopicSnapshot 一次提交。
@@ -48,6 +54,15 @@ final class TaskBoard {
   @ObservationIgnored let desk: Desk
   @ObservationIgnored let store: SQLiteStore
   @ObservationIgnored var deps = Deps()
+  /// deps 接线完成前不泵任务：provider 闭包还没就位时启动只会批量失败。
+  @ObservationIgnored private var ready = false
+
+  /// WeiModel 在所有 Deps 接好、状态装载完之后调用。
+  /// 之后每次调用都顺带 pump —— 异步装载晚到的 queued 任务也能被捞起。
+  func markReady() {
+    ready = true
+    pump()
+  }
 
   init(desk: Desk, store: SQLiteStore) {
     self.desk = desk
@@ -131,6 +146,11 @@ final class TaskBoard {
   // MARK: - 运行
 
   private func pump() {
+    guard ready else { return }
+    // 库里 queued 的任务重启后 queue 数组是空的：从 tasks 里把它们捞回来。
+    for task in tasks where task.status == .queued && !queue.contains(task.id) {
+      queue.append(task.id)
+    }
     while runningCount < maxConcurrent, !queue.isEmpty {
       let id = queue.removeFirst()
       guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].status == .queued
@@ -158,10 +178,11 @@ final class TaskBoard {
     deps.persist("保存任务") { try store.updateTask(tasks[index]) }
     deps.persist("保存任务步骤") { try store.appendStep(taskID: task.id, line: "开始") }
 
+    let feed = TaskContextFeed(deps.taskContext(task.title + " " + task.brief))
     let runner = TaskRunner(taskID: task.id, title: task.title, brief: task.brief,
-                            desk: desk, store: store, provider: provider,
-                            recentConversation: deps.recentConversation())
+                            desk: desk, store: store, provider: provider, feed: feed)
     runners[task.id] = runner
+    store.appendTaskEvent(taskID: task.id, kind: "dequeued")
 
     let onUpdate: @Sendable (TaskUpdate) -> Void = { [weak self] update in
       Task { @MainActor [weak self] in
@@ -184,11 +205,25 @@ final class TaskBoard {
       if tasks[index].steps.last != line {
         tasks[index].steps.append(line)
         deps.persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: line) }
+        // 步边界刷新动态上下文：任务能看到启动之后的新对话和新记忆。
+        if let task = tasks.first(where: { $0.id == taskID }) {
+          runners[taskID]?.feed.update(deps.taskContext(task.title + " " + task.brief))
+        }
       }
 
-    case let .finished(text, error):
-      tasks[index].status = error == nil ? .done : .failed
-      finishTask(at: index, text: text, error: error, stepLine: error.map { "失败：" + $0 } ?? "完成")
+    case let .finished(text, outcome):
+      switch outcome {
+      case .done:
+        tasks[index].status = .done
+        finishTask(at: index, text: text, error: nil, stepLine: "完成")
+      case let .partial(note):
+        tasks[index].status = .partial
+        tasks[index].error = note
+        finishTask(at: index, text: text, error: note, stepLine: "部分完成：" + note)
+      case let .failed(reason):
+        tasks[index].status = .failed
+        finishTask(at: index, text: text, error: reason, stepLine: "失败：" + reason)
+      }
 
     case let .cancelled(text):
       tasks[index].status = .cancelled
@@ -205,11 +240,14 @@ final class TaskBoard {
     tasks[index].steps.append(stepLine)
     deps.persist("保存任务") { try store.updateTask(tasks[index]) }
     deps.persist("保存任务步骤") { try store.appendStep(taskID: taskID, line: stepLine) }
-    if tasks[index].status == .done {
+    // done 和 partial 都可能留了 RESULT.md：部分完成的产出照样值得被看到，
+    // 区别只在状态标签，不在要不要交付。
+    if tasks[index].status == .done || tasks[index].status == .partial {
       promoteResult(for: tasks[index])
       deps.reloadOutputs()
       deps.briefDirty()
     }
+    deps.wikiCompileIfNeeded()
     deps.deskChanged()
     pump()
   }

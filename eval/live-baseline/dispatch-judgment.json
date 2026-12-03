@@ -1,0 +1,6 @@
+{
+  "checks": {
+    "chat-no-dispatch": true,
+    "work-dispatch": true
+  }
+}

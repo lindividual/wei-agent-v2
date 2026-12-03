@@ -1,0 +1,8 @@
+{
+  "checks": {
+    "fact-in-page": true,
+    "has-source": true,
+    "pages-written": true,
+    "pending-consumed": true
+  }
+}

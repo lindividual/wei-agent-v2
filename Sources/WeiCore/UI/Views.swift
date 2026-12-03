@@ -228,6 +228,7 @@ struct TaskCard: View {
     switch task.status {
     case .running: return Wei.Palette.accent
     case .done: return .green
+    case .partial: return .orange
     case .failed: return .red
     case .queued, .cancelled: return .secondary
     }

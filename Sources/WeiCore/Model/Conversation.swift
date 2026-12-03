@@ -19,6 +19,10 @@ final class Conversation {
     var cancelTask: @MainActor (String) -> Void = { _ in }
     var steerTask: @MainActor (String, String) -> Void = { _, _ in }
     var organizeIfNeeded: @MainActor () -> Void = {}
+    /// 与当前提问相关的记忆页正文（WikiCenter.relevantSection）。
+    var relevantMemories: @MainActor (_ query: String) -> String = { _ in "" }
+    /// 记忆库目录（WikiCenter.indexSection）。
+    var wikiIndex: @MainActor () -> String = { "" }
     var persist: @MainActor (String, () throws -> Void) -> Void = { _, _ in }
   }
 
@@ -49,7 +53,9 @@ final class Conversation {
 
   /// 默认是「说一句」；只有明确作为任务时才派活。
   func dispatchChat(_ text: String, context: String?) {
-    let history = chatHistory()
+    // 长期记忆不放这里：伪造的 user/assistant 轮会被模型当成真实对话。
+    // 它走 makeChatSystemPrompt 的 system prompt，并标注「可能过时」。
+    let history = ContextAssembler.recentMessages(items: items, tasks: deps.tasks())
     let now = Date()
     let userItem = TimelineItem(id: UUID().uuidString, kind: .user, text: text,
                                 taskID: nil, date: now, context: context)
@@ -86,27 +92,42 @@ final class Conversation {
 
   // MARK: - 前台对话
 
-  private func chatHistory(limit: Int = 12) -> [ChatMessage] {
-    var result: [ChatMessage] = []
-    // 长期记忆不放这里：伪造的 user/assistant 轮会被模型当成真实对话。
-    // 它现在走 makeChatSystemPrompt 的 system prompt，并标注「可能过时」。
-    for item in items.suffix(limit) {
-      switch item.kind {
-      case .user:
-        result.append(.user(text: item.text, images: []))
-      case .assistant:
-        if !item.text.isEmpty {
-          result.append(.assistant(text: item.text, toolCalls: []))
-        }
-      case .task:
-        if let task = deps.tasks().first(where: { $0.id == item.taskID }),
-           task.status == .done, !task.text.isEmpty {
-          result.append(.assistant(text: "[任务：" + task.title + "]\n" + task.text,
-                                   toolCalls: []))
-        }
-      }
+  /// 前台可本地执行的工具：只读检索和记忆写入，不需要模型再跑一轮确认。
+  /// dispatch/cancel/steer 仍是「动作工具」，走 finishChat 的分支处理。
+  private nonisolated static func isLocalTool(_ name: String) -> Bool {
+    name == "search_history" || name == "remember"
+  }
+
+  /// 本地工具的执行结果。store 自带锁，可以在后台线程直接调。
+  private nonisolated func executeLocalTool(_ request: PrimitiveRequest) -> String {
+    guard let data = request.arguments.data(using: .utf8),
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      return "工具参数不是合法 JSON。"
     }
-    return result
+    switch request.name {
+    case "search_history":
+      let query = (json["query"] as? String ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !query.isEmpty else { return "检索词是空的。" }
+      do {
+        return ContextAssembler.formatSearchResults(try store.search(query, limit: 8))
+      } catch {
+        return "搜索暂时不可用：" + String(describing: error)
+      }
+    case "remember":
+      let text = (json["text"] as? String ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !text.isEmpty else { return "要记住的内容是空的。" }
+      // 记忆失败不该打断对话：写库失败只回一句说明，不往上抛。
+      do {
+        _ = try store.addMemory(text: text, source: "user")
+        return "已记住。"
+      } catch {
+        return "没能保存这条记忆：" + String(describing: error)
+      }
+    default:
+      return "未知工具：" + request.name
+    }
   }
 
   private func startNextChat() {
@@ -122,13 +143,33 @@ final class Conversation {
       return
     }
 
-    let prompt = makeChatSystemPrompt()
+    let prompt = makeChatSystemPrompt(query: job.text)
     let itemContext = items.first(where: { $0.id == job.itemID })?.context
 
     Task.detached(priority: .userInitiated) {
-      var messages: [ChatMessage] = [.system(prompt)]
-      messages.append(contentsOf: job.history)
-      messages.append(.user(text: job.text, images: []))
+      await self.runChat(job: job, provider: provider, prompt: prompt,
+                         itemContext: itemContext)
+    }
+  }
+
+  /// 前台对话循环：模型可以先用本地工具（查历史/记东西）再回答，
+  /// 最多 4 轮；出现动作工具（派任务/取消/插话）或没有工具调用时收尾。
+  /// 整个循环在后台线程跑 —— provider.complete 是同步阻塞的，不能进主线程。
+  private nonisolated func runChat(job: ChatJob, provider: Provider, prompt: String,
+                                   itemContext: String?) async {
+    var messages: [ChatMessage] = [.system(prompt)]
+    messages.append(contentsOf: job.history)
+    messages.append(.user(text: job.text, images: []))
+
+    var finalReply: ModelReply?
+    var failure: Error?
+    let maxRounds = 4
+
+    for round in 0..<maxRounds {
+      // 新一轮开始清掉上一轮的「让我查一下」式过渡文本，只留最终回答的流式显示。
+      if round > 0 {
+        await MainActor.run { self.resetChatStream(job.itemID) }
+      }
       do {
         let reply = try provider.complete(
           messages: messages,
@@ -138,11 +179,51 @@ final class Conversation {
           onReasoningDelta: nil,
           onNotice: nil
         )
-        Task { @MainActor in self.finishChat(job.itemID, reply: reply, context: itemContext) }
+
+        let local = reply.requests.filter { Self.isLocalTool($0.name) }
+        let actions = reply.requests.filter { !Self.isLocalTool($0.name) }
+
+        // 只有本地工具且还有轮次：执行后把结果喂回去继续。
+        if !local.isEmpty && actions.isEmpty && round < maxRounds - 1 {
+          let calls = reply.requests.map {
+            ChatMessage.ToolCall(id: $0.id, name: $0.name, arguments: $0.arguments)
+          }
+          messages.append(.assistant(text: reply.text, toolCalls: calls))
+          for request in local {
+            let result = executeLocalTool(request)
+            messages.append(.tool(id: request.id, content: result))
+          }
+          continue
+        }
+
+        // 收尾轮：本地工具照样执行（remember 的副作用要生效），
+        // 但结果不再喂回 —— 动作工具由 finishChat 处理。
+        for request in local {
+          _ = executeLocalTool(request)
+        }
+        finalReply = reply
+        break
       } catch {
-        Task { @MainActor in self.finishChat(job.itemID, error: String(describing: error)) }
+        failure = error
+        break
       }
     }
+
+    if let failure {
+      await MainActor.run {
+        self.finishChat(job.itemID, context: itemContext, error: String(describing: failure))
+      }
+    } else {
+      await MainActor.run {
+        self.finishChat(job.itemID, reply: finalReply, context: itemContext)
+      }
+    }
+  }
+
+  /// 新一轮对话开始前清空流式文本：多轮工具调用时只显示最后一轮的正文。
+  @MainActor private func resetChatStream(_ id: String) {
+    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+    items[index].text = ""
   }
 
   private func appendChatDelta(_ id: String, _ piece: String) {
@@ -223,7 +304,7 @@ final class Conversation {
     TaskTargeting.activeTask(in: deps.tasks(), matching: taskID)
   }
 
-  private func makeChatSystemPrompt() -> String {
+  private func makeChatSystemPrompt(query: String = "") -> String {
     let active = deps.tasks().filter { $0.status == .running || $0.status == .queued }
     var taskSection = ""
     if !active.isEmpty {
@@ -232,27 +313,28 @@ final class Conversation {
     }
     let memory = TopicMemory.memoryAnchor(topics: deps.topics(), items: items)
     let memorySection = memory.isEmpty ? "" : "\n" + memory + "\n"
+    // 记忆库：目录给全貌，相关页给细节。query 为空（比如整理类调用）就只给目录。
+    let wikiIndex = deps.wikiIndex()
+    let wikiSection = wikiIndex.isEmpty ? "" : "\n" + wikiIndex + "\n"
+    let relevant = query.isEmpty ? "" : deps.relevantMemories(query)
+    let relevantSection = relevant.isEmpty ? "" : "\n" + relevant + "\n"
     return """
     你是 Wei，一个会自己整理工作台、调度任务与上下文的助理。
-    \(taskSection)\(memorySection)
+    \(taskSection)\(memorySection)\(wikiSection)\(relevantSection)
     职责：
     1. 普通问答、简短解释、日常交流：直接回答，不要调用任何工具。
     2. 需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
     3. 如果用户要求停止或取消某个正在跑的任务：调用 cancel_task 工具。
     4. 如果用户对正在执行的任务补充细节、修改要求或追加指令：调用 steer_task 工具向该任务插话。
-    5. 简洁，先结论后依据；主动语态，不要客套。
+    5. 用户问「之前说过什么」「那个任务怎么样了」这类要翻历史的问题：先用 search_history 查，再回答；查不到就如实说。
+    6. 用户明确要求记住某件事（偏好、约定、决定、待办）：用 remember 记一条，不要复述确认过程。
+    7. 简洁，先结论后依据；主动语态，不要客套。
     """
   }
 
   /// 最近对话摘要，给任务 runner 注入上下文。TaskBoard 经 Deps 调用。
+  /// 窗口规则在 ContextAssembler —— 前台历史和任务看到的是同一份口径。
   func recentConversation() -> String {
-    let recent = items.suffix(10).map { item -> String in
-      switch item.kind {
-      case .user: return "用户：" + item.text
-      case .assistant: return "你：" + item.text
-      case .task: return "任务：" + item.text
-      }
-    }
-    return recent.joined(separator: "\n")
+    ContextAssembler.conversationDigest(items: items)
   }
 }

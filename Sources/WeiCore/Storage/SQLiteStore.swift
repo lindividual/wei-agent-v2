@@ -107,6 +107,20 @@ final class SQLiteStore: @unchecked Sendable {
         id TEXT PRIMARY KEY, task_id TEXT, topic_id TEXT,
         title TEXT, path TEXT, kind TEXT, created_at REAL)
       """)
+    // remember 工具留下的原始记忆；编译器沉淀进记忆库页面后标 consumed_at。
+    try execute("""
+      CREATE TABLE IF NOT EXISTS memory(
+        id TEXT PRIMARY KEY, text TEXT, source TEXT,
+        created_at REAL, consumed_at REAL)
+      """)
+    // 任务 journal：关键决策点的结构化记录，task_step 是给人看的步骤流，
+    // 这个是给「这任务进行到哪了」做审计的。
+    try execute("""
+      CREATE TABLE IF NOT EXISTS task_event(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT,
+        kind TEXT, payload TEXT, created_at REAL)
+      """)
+    try execute("CREATE INDEX IF NOT EXISTS idx_task_event_task ON task_event(task_id, id)")
     try execute("CREATE INDEX IF NOT EXISTS idx_output_task ON output(task_id)")
     // 轻量迁移：老库补列，不重建表。
     try ensureColumn(table: "task", column: "topic_id", type: "TEXT")
@@ -344,18 +358,19 @@ final class SQLiteStore: @unchecked Sendable {
     return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
   }
 
-  /// 上次退出时还停在 running / queued 的任务一律标失败，原因写清楚。
-  func markUnfinishedFailed() throws {
+  /// 上次退出时还在 running 的任务标失败（中断没法续跑）；
+  /// queued 的任务**保持排队**，启动后由 TaskBoard 重新泵起 ——
+  /// 它们从没开始过，没有「中断」可言。
+  func failInterruptedTasks() throws {
     lock.lock(); defer { lock.unlock() }
     let statement = try prepareLocked("UPDATE task SET status=?, error=?, finished_at=?"
-                                      + " WHERE status IN (?,?)",
+                                      + " WHERE status=?",
                                       [.text(TaskStatus.failed.rawValue),
-                                       .text("上次退出时未完成"),
+                                       .text("上次退出时中断"),
                                        .real(Date().timeIntervalSince1970),
-                                       .text(TaskStatus.running.rawValue),
-                                       .text(TaskStatus.queued.rawValue)])
+                                       .text(TaskStatus.running.rawValue)])
     defer { sqlite3_finalize(statement) }
-    try stepDoneLocked(statement, "mark unfinished failed")
+    try stepDoneLocked(statement, "fail interrupted tasks")
   }
 
 
@@ -382,7 +397,15 @@ final class SQLiteStore: @unchecked Sendable {
   /// 索引/分词器版本：老库（unicode61、没有触发器维护的 search_doc）靠它触发一次性重建。
   private static let searchIndexVersion = "2"
 
-  /// 只读查询。每个词都至少 3 个字符且 trigram 可用时走 FTS，否则 LIKE 扫 search_doc。
+  /// 只读查询。
+  ///
+  /// 中文检索的特殊性：模型/用户写的查询是自然语言（「供应商报价 结论」），
+  /// 而原文是另一种写法（「供应商的报价」）——逐词连续子串 + AND 在这种错位下永远零命中，
+  /// 模型拿到空结果会如实回答「查不到」，这是事实性错误的源头。
+  /// 所以 CJK 长词拆成重叠 bigram、按命中数排序、宽进严排：
+  /// search_history 的消费者是 LLM，它能自己判断相关性 —— 召回率比精确率重要。
+  /// 纯 ASCII 词不受影响（空格分词本来就是开的），仍走 FTS 连续匹配。
+  ///
   /// 索引没有迁移成功时抛错，调用方可以退回内存扫描。
   func search(_ query: String, limit: Int = 60) throws -> [SearchRow] {
     let terms = Self.searchTerms(query)
@@ -391,19 +414,41 @@ final class SQLiteStore: @unchecked Sendable {
     guard searchIndexReady else {
       throw StoreError.sqlFailed("搜索索引不可用", "search")
     }
-    if searchFTSUsable, terms.allSatisfy({ $0.unicodeScalars.count >= 3 }) {
+    let atoms = Self.searchAtoms(terms)
+    let needsFuzzy = atoms != terms
+    if !needsFuzzy, searchFTSUsable, terms.allSatisfy({ $0.unicodeScalars.count >= 3 }) {
       do {
         return try searchFTSLocked(terms, limit: limit)
       } catch {
-        // FTS 挂了退回 LIKE 扫描，结果仍正确但会变慢 —— 留痕以便发现索引损坏。
-        log.error("FTS search failed, falling back to LIKE scan: \(String(describing: error), privacy: .public)")
+        // FTS 挂了退回扫描，结果仍正确但会变慢 —— 留痕以便发现索引损坏。
+        log.error("FTS search failed, falling back to scan: \(String(describing: error), privacy: .public)")
       }
     }
-    return try likeSearchLocked(terms, limit: limit)
+    return try rankedScanLocked(atoms: atoms, limit: limit)
   }
 
   private static func searchTerms(_ query: String) -> [String] {
     query.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+  }
+
+  /// 检索词 → 匹配原子。含 CJK 且长度 ≥3 的词拆成重叠 bigram
+  /// （"供应商报价" → 供应/应商/商报/报价）；短词与纯 ASCII 词保持原样。
+  static func searchAtoms(_ terms: [String]) -> [String] {
+    var atoms: [String] = []
+    for term in terms {
+      let chars = Array(term)
+      let hasCJK = term.unicodeScalars.contains { $0.value >= 0x2E80 }
+      if hasCJK && chars.count >= 3 {
+        for index in 0..<(chars.count - 1) {
+          atoms.append(String(chars[index]) + String(chars[index + 1]))
+        }
+      } else {
+        atoms.append(term)
+      }
+    }
+    // 去重保序：重复 atom 会让命中数虚高
+    var seen = Set<String>()
+    return atoms.filter { seen.insert($0).inserted }
   }
 
   private func searchFTSLocked(_ terms: [String], limit: Int) throws -> [SearchRow] {
@@ -415,24 +460,45 @@ final class SQLiteStore: @unchecked Sendable {
     return try readSearchRowsLocked(statement)
   }
 
-  /// 1–2 字查询走这里：只读扫描 search_doc。instr 不解释通配符，
-  /// lower 只折叠 ASCII —— 和 SQLite LIKE 的大小写折叠范围一致。
-  private func likeSearchLocked(_ terms: [String], limit: Int) throws -> [SearchRow] {
-    let conditions = Array(repeating: "(instr(lower(title), lower(?)) > 0"
-                           + " OR instr(lower(body), lower(?)) > 0)",
-                           count: terms.count).joined(separator: " AND ")
-    var values: [Value] = []
-    for term in terms {
-      values.append(.text(term))
-      values.append(.text(term))
-    }
-    values.append(.int(Int64(limit)))
-    let statement = try prepareLocked("SELECT type, ref_id, title, body FROM search_doc WHERE " + conditions
-                                      + " ORDER BY CASE type WHEN 'message' THEN 0 WHEN 'topic' THEN 1"
-                                      + " WHEN 'task' THEN 2 ELSE 3 END, created_at DESC LIMIT ?",
-                                      values)
+  /// 宽进严排的扫描：按命中 atom 数排序，命中 ≥ min(2, atom 数) 才收录。
+  /// search_doc 是个人级数据量（千行级、每行几百字节），全扫成本可忽略；
+  /// 换来的是召回语义完全可控，不受分词器对中文的处理方式牵制。
+  private func rankedScanLocked(atoms: [String], limit: Int) throws -> [SearchRow] {
+    let statement = try prepareLocked("SELECT type, ref_id, title, body, created_at FROM search_doc")
     defer { sqlite3_finalize(statement) }
-    return try readSearchRowsLocked(statement)
+    let lowered = atoms.map { $0.lowercased() }
+    let needed = min(2, atoms.count)
+
+    struct Scored {
+      var row: SearchRow
+      var hits: Int
+      var created: Double
+    }
+    var scored: [Scored] = []
+    while true {
+      let step = sqlite3_step(statement)
+      if step == SQLITE_DONE { break }
+      guard step == SQLITE_ROW else {
+        throw StoreError.sqlFailed(String(cString: sqlite3_errmsg(db)), "scan search_doc")
+      }
+      guard let type = columnText(statement, 0),
+            let refID = columnText(statement, 1),
+            let title = columnText(statement, 2),
+            let body = columnText(statement, 3) else { continue }
+      let haystack = (title + "\n" + body).lowercased()
+      var hits = 0
+      for atom in lowered where haystack.contains(atom) { hits += 1 }
+      guard hits >= needed else { continue }
+      scored.append(Scored(row: SearchRow(type: type, refID: refID, title: title, body: body),
+                           hits: hits,
+                           created: sqlite3_column_double(statement, 4)))
+    }
+    scored.sort { lhs, rhs in
+      if lhs.hits != rhs.hits { return lhs.hits > rhs.hits }
+      if lhs.created != rhs.created { return lhs.created > rhs.created }
+      return lhs.row.refID < rhs.row.refID
+    }
+    return scored.prefix(limit).map(\.row)
   }
 
   private func readSearchRowsLocked(_ statement: OpaquePointer) throws -> [SearchRow] {
@@ -481,7 +547,8 @@ final class SQLiteStore: @unchecked Sendable {
     let storedVersion = try? metaValueLocked("index_version")
     let docCount = (try? intLocked("SELECT COUNT(*) FROM search_doc")) ?? 0
     let sourceCount = (try? intLocked("SELECT (SELECT COUNT(*) FROM item) + (SELECT COUNT(*) FROM task)"
-                                      + " + (SELECT COUNT(*) FROM topic) + (SELECT COUNT(*) FROM output)")) ?? 0
+                                      + " + (SELECT COUNT(*) FROM topic) + (SELECT COUNT(*) FROM output)"
+                                      + " + (SELECT COUNT(*) FROM memory)")) ?? 0
     if storedVersion != Self.searchIndexVersion || (docCount == 0 && sourceCount > 0) {
       needsRebuild = true
     }
@@ -562,6 +629,11 @@ final class SQLiteStore: @unchecked Sendable {
       SELECT 'output', id, COALESCE(title, ''),
              COALESCE(title, '') || ' ' || COALESCE(path, ''), COALESCE(created_at, 0) FROM output
       """)
+    try execute("""
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      SELECT 'memory', id, '记忆', COALESCE(text, ''), COALESCE(created_at, 0) FROM memory
+      """)
+    // wiki 页是文件不是表：重建后由 WikiCenter.load 重新 upsert（见 WikiCenter.reindexSearch）。
   }
 
   private func objectSQLLocked(_ name: String) -> String? {
@@ -907,6 +979,99 @@ final class SQLiteStore: @unchecked Sendable {
     if sqlite3_changes(db) == 0 {
       throw StoreError.notFound("topic " + topic.id)
     }
+  }
+
+  // MARK: - 记忆（remember 原始条目）
+
+  /// remember 工具的落点。返回条目 id。
+  @discardableResult
+  func addMemory(text: String, source: String) throws -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { throw StoreError.sqlFailed("记忆内容为空", "addMemory") }
+    let id = "mem_" + UUID().uuidString.prefix(8).lowercased()
+    let now = Date().timeIntervalSince1970
+    lock.lock(); defer { lock.unlock() }
+    let statement = try prepareLocked("INSERT INTO memory(id, text, source, created_at)"
+                                      + " VALUES(?,?,?,?)",
+                                      [.text(id), .text(trimmed), .text(source), .real(now)])
+    defer { sqlite3_finalize(statement) }
+    try stepDoneLocked(statement, "add memory")
+    // 原始记忆也进搜索索引：编译之前它就应该能被 search_history 命中。
+    try upsertSearchDocLocked(type: "memory", refID: id, title: "记忆",
+                              body: trimmed, createdAt: now)
+    return id
+  }
+
+  /// 还没被编译器沉淀的记忆条目。
+  func pendingMemories() throws -> [MemoryEntry] {
+    lock.lock(); defer { lock.unlock() }
+    let statement = try prepareLocked("SELECT id, text, source, created_at FROM memory"
+                                      + " WHERE consumed_at IS NULL ORDER BY created_at, rowid")
+    defer { sqlite3_finalize(statement) }
+    var result: [MemoryEntry] = []
+    while sqlite3_step(statement) == SQLITE_ROW {
+      guard let id = columnText(statement, 0),
+            let text = columnText(statement, 1) else { continue }
+      result.append(MemoryEntry(id: id, text: text,
+                                source: columnText(statement, 2) ?? "user",
+                                createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)),
+                                consumedAt: nil))
+    }
+    return result
+  }
+
+  /// 编译成功后把这批记忆标为已沉淀。只标传入的 id，不误伤后到的条目。
+  func consumeMemories(ids: [String]) throws {
+    guard !ids.isEmpty else { return }
+    lock.lock(); defer { lock.unlock() }
+    let now = Date().timeIntervalSince1970
+    for id in ids {
+      try runLocked("UPDATE memory SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
+                    [.real(now), .text(id)], what: "consume memory " + id)
+    }
+  }
+
+  // MARK: - 任务 journal
+
+  /// 关键决策点的结构化记录。写失败由调用方记日志 —— journal 不能反过来弄挂任务。
+  func appendTaskEvent(taskID: String, kind: String, payload: String = "") {
+    lock.lock(); defer { lock.unlock() }
+    guard let statement = try? prepareLocked(
+      "INSERT INTO task_event(task_id, kind, payload, created_at) VALUES(?,?,?,?)",
+      [.text(taskID), .text(kind), .text(payload),
+       .real(Date().timeIntervalSince1970)]) else { return }
+    defer { sqlite3_finalize(statement) }
+    try? stepDoneLocked(statement, "append task event")
+  }
+
+  // MARK: - 搜索索引手工维护
+
+  /// 手工维护的索引行（memory / wiki 页）：没有源表触发器，写入方自己 upsert。
+  /// search_doc 的触发器会把它同步进 FTS。
+  func upsertSearchDoc(type: String, refID: String, title: String, body: String) {
+    lock.lock(); defer { lock.unlock() }
+    try? upsertSearchDocLocked(type: type, refID: refID, title: title, body: body,
+                               createdAt: Date().timeIntervalSince1970)
+  }
+
+  private func upsertSearchDocLocked(type: String, refID: String, title: String,
+                                     body: String, createdAt: Double) throws {
+    let statement = try prepareLocked("""
+      INSERT INTO search_doc(type, ref_id, title, body, created_at)
+      VALUES(?,?,?,?,?)
+      ON CONFLICT(type, ref_id) DO UPDATE SET
+        title = excluded.title, body = excluded.body, created_at = excluded.created_at
+      """, [.text(type), .text(refID), .text(title), .text(body), .real(createdAt)])
+    defer { sqlite3_finalize(statement) }
+    try stepDoneLocked(statement, "upsert search doc")
+  }
+
+  func removeSearchDoc(type: String, refID: String) {
+    lock.lock(); defer { lock.unlock() }
+    guard let statement = try? prepareLocked("DELETE FROM search_doc WHERE type=? AND ref_id=?",
+                                             [.text(type), .text(refID)]) else { return }
+    defer { sqlite3_finalize(statement) }
+    try? stepDoneLocked(statement, "remove search doc")
   }
 
   // MARK: - 简报缓存

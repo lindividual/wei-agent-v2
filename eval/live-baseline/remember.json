@@ -1,0 +1,6 @@
+{
+  "checks": {
+    "fact-saved": true,
+    "remember-called": true
+  }
+}

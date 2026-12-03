@@ -1,0 +1,9 @@
+{
+  "checks": {
+    "turn1-answered": true,
+    "turn1-no-dispatch": true,
+    "turn2-dispatch": true,
+    "turn3-about-nio": true,
+    "turn3-no-housing-bleed": true
+  }
+}
