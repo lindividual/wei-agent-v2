@@ -303,10 +303,11 @@ final class TaskRunner: @unchecked Sendable {
       "1. 任务开始时，先用 update_context 写下工作集：已知、假设、待查、来源。阶段切换或拿到重要信息后更新它。",
       "2. 需要材料时用 read_file / list_files；不要假装读过没读过的文件。",
       "3. 要引用历史对话、过去任务或已发布产出时，用 search_history 检索、read_output 读产出原文。",
-      "4. 产物写到任务文件夹里（write_file）；可以用 make_folder / move_file 整理目录。重要产出用 publish_output 发布。最终结果写到 RESULT.md。",
-      "5. 每次回复先给结论，再给依据；不要客套。",
-      "6. 结束时调用 finish_task 声明状态：done=完成，partial=做了一部分，blocked=需要用户补充信息。自然收尾（不再调工具）也算 done，但尽量显式声明。",
-      "7. 如果用户在执行中途发来了补充要求（[用户补充要求]），必须在接下来的操作和最终结果中一并满足。"
+      "4. 需要最新或外部信息时，用 web_search 找来源、用 fetch_url 抓原文；不要说无法联网。工具失败时写明失败原因，换关键词或来源再试。",
+      "5. 产物写到任务文件夹里（write_file）；可以用 make_folder / move_file 整理目录。重要产出用 publish_output 发布。最终结果写到 RESULT.md。",
+      "6. 每次回复先给结论，再给依据；不要客套。",
+      "7. 结束时调用 finish_task 声明状态：done=完成，partial=做了一部分，blocked=需要用户补充信息。自然收尾（不再调工具）也算 done，但尽量显式声明。",
+      "8. 如果用户在执行中途发来了补充要求（[用户补充要求]），必须在接下来的操作和最终结果中一并满足。"
     ].joined(separator: "\n")
   }
 

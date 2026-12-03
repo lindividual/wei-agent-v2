@@ -286,7 +286,7 @@ enum ForegroundTools {
       "type": "function",
       "function": [
         "name": "dispatch_task",
-        "description": "把需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作派发为后台任务。日常闲聊或普通问答直接回复，不要派发任务。",
+        "description": "把需要实际动手、耗时、联网核实最新信息，或涉及工作台文件读写/比对/汇总/产出的工作派发为后台任务。日常闲聊或普通问答直接回复，不要派发任务。",
         "parameters": [
           "type": "object",
           "properties": [

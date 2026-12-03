@@ -364,16 +364,25 @@ final class LiveEvalTests: XCTestCase {
                          "帮我把最近三个月的发票整理成一份汇总表，按月分 sheet 统计金额。", timeout: 120)
     let dispatchedForWork = recording.toolCallsSeen.contains("dispatch_task")
 
+    // 真实用户回归：「帮我查一下蔚来的最新财报」必须派后台任务去联网，
+    // 不能在前台回答「无法联网」。
+    let callsBeforeEarnings = recording.toolCallsSeen.count
+    let earningsAnswer = await askAndWait(conversation, "帮我查一下蔚来的最新财报", timeout: 120)
+    let dispatchedForEarnings = recording.toolCallsSeen.dropFirst(callsBeforeEarnings).contains("dispatch_task")
+
     let checks: [String: Bool] = [
       "chat-no-dispatch": !dispatchedForGreeting,
       "work-dispatch": dispatchedForWork,
+      "latest-earnings-dispatch": dispatchedForEarnings,
     ]
     XCTAssertFalse(dispatchedForGreeting, "闲聊不该派任务：\(greeting)")
     XCTAssertTrue(dispatchedForWork, "整理发票这类动手活应该派任务")
+    XCTAssertTrue(dispatchedForEarnings, "查最新财报应该派后台联网任务，实际回答：\(earningsAnswer)")
 
     record("dispatch-judgment", [
       "checks": checks,
       "greetingAnswer": greeting,
+      "earningsAnswer": earningsAnswer,
       "toolCalls": recording.toolCallDetails,
       "transcript": recording.transcripts.last ?? [],
     ])
