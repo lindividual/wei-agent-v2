@@ -78,4 +78,42 @@ final class WebToolsTests: XCTestCase {
     XCTAssertThrowsError(try WebTools.fetch(url: "ftp://example.com/x"))
     XCTAssertThrowsError(try WebTools.fetch(url: "notaurl"))
   }
+
+  /// article 容器胜出：导航/页脚被剔除，正文保留。
+  func testExtractMainPrefersArticle() {
+    let longText = String(repeating: "这是正文段落，讲述购房政策的细节。", count: 40)
+    let html = """
+    <html><body>
+    <nav><ul><li>首页</li><li>导航垃圾导航垃圾</li></ul></nav>
+    <article><h1>标题</h1><p>\(longText)</p></article>
+    <footer>版权所有 备案号 噪音噪音</footer>
+    </body></html>
+    """
+    let main = WebTools.extractMain(from: html)
+    let text = WebTools.htmlToText(main)
+    XCTAssertTrue(text.contains("正文段落"), "正文要留下")
+    XCTAssertFalse(text.contains("导航垃圾"), "nav 要剔除，实际：\(text.prefix(200))")
+    XCTAssertFalse(text.contains("备案号"), "footer 要剔除")
+  }
+
+  /// 负向 class 块剔除：sidebar/related 推荐位不进正文。
+  func testExtractMainRemovesNegativeClass() {
+    let longText = String(repeating: "main 容器正文内容。", count: 50)
+    let html = """
+    <html><body>
+    <main><p>\(longText)</p></main>
+    <div class="sidebar-related"><p>相关阅读推荐位噪音</p></div>
+    </body></html>
+    """
+    let text = WebTools.htmlToText(WebTools.extractMain(from: html))
+    XCTAssertTrue(text.contains("容器正文"))
+    XCTAssertFalse(text.contains("推荐位噪音"), "sidebar/related 要剔除")
+  }
+
+  /// 没有 article/main 的页面兜底 body 全文 —— 抽空是大忌。
+  func testExtractMainFallbackToBody() {
+    let html = "<html><body><div><p>普通页面的正文内容在这里</p></div></body></html>"
+    let text = WebTools.htmlToText(WebTools.extractMain(from: html))
+    XCTAssertTrue(text.contains("正文内容"), "兜底要给全文，实际：\(text)")
+  }
 }
