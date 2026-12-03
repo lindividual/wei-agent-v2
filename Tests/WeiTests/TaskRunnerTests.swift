@@ -203,4 +203,33 @@ final class TaskRunnerTests: XCTestCase {
                   "write_file 的成品必须保住，实际 RESULT.md：\(result)")
     XCTAssertFalse(result.contains("收尾旁白"), "旁白不能覆盖成品")
   }
+
+  /// 历史超限后旧 tool 结果折叠成 stub：结构不断（tool 配对完整）、
+  /// 尾部新结果保持全文、总长度回落。
+  func testFoldHistoryPreservesStructure() throws {
+    // 造 11 条消息：system + user + 9 条大 tool 结果
+    var messages: [ChatMessage] = [
+      .system("sys"),
+      .user(text: "brief", images: []),
+    ]
+    for i in 0..<9 {
+      messages.append(.tool(id: "t\(i)", content: String(repeating: "长文本", count: 2000) + "\(i)"))
+    }
+    let folded = TaskRunner.foldHistory(&messages, keepTail: 3, maxChars: 1000)
+    XCTAssertTrue(folded)
+    // 前 6 条（除 system/user 外）应被折叠；末尾 3 条保持全文
+    var stubCount = 0
+    var fullCount = 0
+    for m in messages {
+      if case let .tool(_, content) = m {
+        if content.hasPrefix("[已折叠") { stubCount += 1 }
+        if content.count > 1000 { fullCount += 1 }
+      }
+    }
+    XCTAssertEqual(stubCount, 6, "尾部 3 条之前的 tool 结果都要折叠，实际 \(stubCount)")
+    XCTAssertEqual(fullCount, 3, "尾部 3 条保持全文")
+    // 未超阈值不折叠
+    var small: [ChatMessage] = [.system("s"), .tool(id: "x", content: "短")]
+    XCTAssertFalse(TaskRunner.foldHistory(&small, keepTail: 3, maxChars: 1000))
+  }
 }

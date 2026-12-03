@@ -148,6 +148,11 @@ final class TaskRunner: @unchecked Sendable {
           messages.append(.user(text: "[用户补充要求] " + s, images: []))
         }
 
+        if Self.foldHistory(&messages) {
+          store.appendTaskEvent(taskID: taskID, kind: "fold", payload: "历史超限，旧工具结果已折叠")
+          onUpdate(.step("上下文超限，旧工具结果已折叠"))
+        }
+
         let snap = stateSnapshot(step: step)
         var stateText = snap.header
         if snap.key != lastStateKey {
@@ -303,6 +308,34 @@ final class TaskRunner: @unchecked Sendable {
       "6. 结束时调用 finish_task 声明状态：done=完成，partial=做了一部分，blocked=需要用户补充信息。自然收尾（不再调工具）也算 done，但尽量显式声明。",
       "7. 如果用户在执行中途发来了补充要求（[用户补充要求]），必须在接下来的操作和最终结果中一并满足。"
     ].joined(separator: "\n")
+  }
+
+  /// 超长历史折叠。tool 结果是膨胀主力（一次 fetch 几万字），而模型本该
+  /// 把要点消化进工作集 —— 旧结果留在原文里只是烧钱 + 加速撞上下文上限。
+  /// 超过 maxChars 后，尾部 keepTail 条之前的 tool 结果折叠成 stub：
+  /// 消息结构不动（tool_call 配对不能断），前缀缓存破一次，之后每步都受益。
+  /// 这是 100 步任务能活到终点的生存机制，不是纯粹的成本优化。
+  static func foldHistory(_ messages: inout [ChatMessage], keepTail: Int = 10, maxChars: Int = 60_000) -> Bool {
+    let total = messages.reduce(0) { $0 + messageChars($1) }
+    guard total > maxChars, messages.count > keepTail + 2 else { return false }
+    let cutoff = messages.count - keepTail
+    var folded = false
+    for i in 1..<cutoff {
+      if case let .tool(id, content) = messages[i], content.count > 400 {
+        messages[i] = .tool(id: id, content: "[已折叠，要点应已进工作集] " + String(content.prefix(120)))
+        folded = true
+      }
+    }
+    return folded
+  }
+
+  private static func messageChars(_ message: ChatMessage) -> Int {
+    switch message {
+    case let .system(text): return text.count
+    case let .user(text, _): return text.count
+    case let .assistant(text, calls): return text.count + calls.count * 200
+    case let .tool(_, content): return content.count
+    }
   }
 
   /// 每步追加到消息流尾部的状态快照，拆两段：
