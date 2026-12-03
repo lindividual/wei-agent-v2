@@ -144,7 +144,7 @@ final class SlowProvider: Provider, @unchecked Sendable {
   func complete(messages: [ChatMessage],
                 onTextDelta: (@Sendable (String) -> Void)?,
                 onReasoningDelta: (@Sendable (String) -> Void)?,
-                onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+                onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
     let slowed: (@Sendable (String) -> Void)? = onTextDelta.map { sink in
       let send: @Sendable (String) -> Void = { piece in
         Thread.sleep(forTimeInterval: 0.06)
@@ -152,9 +152,9 @@ final class SlowProvider: Provider, @unchecked Sendable {
       }
       return send
     }
-    return try inner.complete(messages: messages,
-                              onTextDelta: slowed,
-                              onReasoningDelta: onReasoningDelta,
-                              onNotice: onNotice)
+    return try await inner.complete(messages: messages,
+                                     onTextDelta: slowed,
+                                     onReasoningDelta: onReasoningDelta,
+                                     onNotice: onNotice)
   }
 }
