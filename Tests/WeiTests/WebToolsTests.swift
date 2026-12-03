@@ -116,4 +116,30 @@ final class WebToolsTests: XCTestCase {
     let text = WebTools.htmlToText(WebTools.extractMain(from: html))
     XCTAssertTrue(text.contains("正文内容"), "兜底要给全文，实际：\(text)")
   }
+
+  /// 同标签嵌套是字符串扫描的死穴、真 DOM 的主场：
+  /// 正文 div 里再嵌 div，闭合必须精确配对，内容一个字不能丢。
+  func testExtractMainNestedDivs() {
+    let longText = String(repeating: "嵌套正文内容。", count: 60)
+    let html = """
+    <html><body>
+    <div class="post-content">
+      <div class="section"><p>\(longText)</p>
+        <div class="inner"><p>深层嵌套的细节内容</p></div>
+      </div>
+    </div>
+    <div class="sidebar"><div><p>侧栏噪音</p></div></div>
+    </body></html>
+    """
+    let text = WebTools.htmlToText(WebTools.extractMain(from: html))
+    XCTAssertTrue(text.contains("深层嵌套的细节内容"), "嵌套内容必须完整保留，实际：\(text.suffix(150))")
+    XCTAssertFalse(text.contains("侧栏噪音"))
+  }
+
+  /// 畸形 HTML 不许崩：未闭合标签、孤立尖括号都是真实网页的日常。
+  func testParserSurvivesMalformed() {
+    let html = "<div><p>没闭合的标签<span>还有更多 < 孤立尖括号"
+    let main = WebTools.extractMain(from: html)
+    XCTAssertFalse(WebTools.htmlToText(main).isEmpty, "畸形页面也要抽出东西")
+  }
 }

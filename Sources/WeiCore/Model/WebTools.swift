@@ -117,145 +117,54 @@ enum WebTools {
     return clampText(text, limit: 16_000)
   }
 
-  /// 正文提取（readability-lite，参考 Mozilla Readability 与 trafilatura 的思路，
-  /// 无依赖简化版）：
-  /// 1. 剔噪声元素：nav/footer/header/aside/form/iframe，及 class/id 命中负向词
-  ///    （nav/sidebar/comment/related/promo/ad/share/menu/cookie/banner）的 div/section；
-  /// 2. 候选容器优选：<article>、<main>、class/id 命中正向词（article/content/post/
-  ///    entry/main/story）的容器，取纯文本量最大者；足够长（≥600 字）就认定为正文；
-  /// 3. 兜底：body 全文 —— 宁可多给噪声，不能抽空了事（抽空模型会以为页面没内容）。
-  /// 嵌套标签的闭合匹配是近似的（同标签嵌套会提前截断），对正文提取这种
-  /// 启发式场景够用 —— 追求精确该上真正的 HTML parser，那是另一个量级的依赖。
+  /// 正文提取（readability-lite，思路参考 Mozilla Readability 与 trafilatura）：
+  /// 1. 真 DOM 解析（HTMLDOM —— 嵌套精确，同标签嵌套不再是问题）；
+  /// 2. 摘噪声：nav/footer/header/aside/form/iframe 标签 + class/id 命中
+  ///    负向词（nav/sidebar/comment/related/promo/ad/share/menu/cookie/banner）的元素；
+  /// 3. 候选优选：<article>/<main>/正向 class 容器，取纯文本量最大者，
+  ///    ≥600 字认定为正文；
+  /// 4. 兜底 body 全文 —— 宁可多给噪声不能抽空，抽空模型会以为页面没内容。
   static func extractMain(from html: String) -> String {
-    var work = html
-    work = removeElements(work, tags: ["nav", "footer", "header", "aside", "form", "iframe"])
-    work = removeNegativeBlocks(work)
+    let root = HTMLDOM.parse(html)
 
-    let body = sliceBetween(work, open: "<body", close: "</body>") ?? work
-
-    var candidates: [String] = []
-    for tag in ["article", "main"] {
-      candidates.append(contentsOf: allSlices(work, tag: tag))
+    // 1. 噪声标签摘除
+    for tag in ["script", "style", "noscript", "svg", "nav", "footer", "header", "aside", "form", "iframe"] {
+      for node in HTMLDOM.elements(root, tag: tag) { HTMLDOM.detach(node) }
     }
-    candidates.append(contentsOf: positiveClassBlocks(work))
+    // 2. 负向 class/id 摘除。注意先摘后代再摘祖先会重复 —— detach 幂等，无所谓顺序。
+    let negative = ["nav", "sidebar", "sidenav", "footer", "comment", "related", "recommend",
+                    "share", "promo", "advert", "ad-", "ad_", "menu", "cookie", "banner",
+                    "popup", "breadcrumb", "pagination"]
+    for node in HTMLDOM.elementsMatching(root, keywords: negative) {
+      // 正向容器即使名字沾边也不摘（post-content 含 "content" 是正资产）——
+      // 但 article/main 标签本身不会在负向词表里，这里只管 class/id。
+      if node.tag == "article" || node.tag == "main" { continue }
+      HTMLDOM.detach(node)
+    }
 
-    var best = ""
+    // 3. 候选评分：纯文本量最大者
+    var candidates: [HTMLDOM.Node] = []
+    candidates.append(contentsOf: HTMLDOM.elements(root, tag: "article"))
+    candidates.append(contentsOf: HTMLDOM.elements(root, tag: "main"))
+    let positive = ["article", "content", "post", "entry", "main", "story"]
+    candidates.append(contentsOf: HTMLDOM.elementsMatching(root, keywords: positive)
+      .filter { $0.tag == "div" || $0.tag == "section" })
+
+    var best: HTMLDOM.Node?
     var bestLen = 0
     for candidate in candidates {
-      let len = stripTags(candidate)
-        .trimmingCharacters(in: .whitespacesAndNewlines).count
+      let len = candidate.text().trimmingCharacters(in: .whitespacesAndNewlines).count
       if len > bestLen { bestLen = len; best = candidate }
     }
-    if bestLen >= 600 { return best }
-    return body
-  }
-
-  /// 删除指定标签及其内容。大小写不敏感，近似匹配（不处理同标签嵌套）。
-  static func removeElements(_ html: String, tags: [String]) -> String {
-    var result = html
-    for tag in tags {
-      while let openRange = result.range(of: "<" + tag, options: .caseInsensitive) {
-        // 确认是标签开头而不是名字前缀（<navx 不算 <nav）
-        let afterOpen = result[openRange.upperBound...]
-        guard let first = afterOpen.first, first == ">" || first == " " || first == "\n" || first == "/" else { break }
-        guard let gtIndex = result[openRange.upperBound...].firstIndex(of: ">") else { break }
-        let contentStart = result.index(after: gtIndex)
-        guard let closeRange = result.range(of: "</" + tag + ">",
-                                            options: .caseInsensitive,
-                                            range: contentStart..<result.endIndex) else {
-          // 没有闭合标签：只删开标签本身
-          result.removeSubrange(openRange.lowerBound..<contentStart)
-          continue
-        }
-        result.removeSubrange(openRange.lowerBound..<closeRange.upperBound)
-      }
+    if let best, bestLen >= 600 {
+      return HTMLDOM.serialize(best)
     }
-    return result
-  }
 
-  /// class/id 命中负向词的 div/section 整块删除。正则在这里够用：
-  /// 目标是启发式去噪，不是精确解析。
-  static func removeNegativeBlocks(_ html: String) -> String {
-    let negative = "nav|sidebar|sidenav|footer|comment|related|recommend|share|promo|advert|ad[-_]|menu|cookie|banner|popup|breadcrumb|pagination"
-    return removeBlocksMatching(html, pattern: "<(div|section)[^>]*(?:class|id)=[\"'][^\"']*(?:" + negative + ")[^\"']*[\"'][^>]*>")
-  }
-
-  /// class/id 命中正向词的容器，全部收为候选。
-  static func positiveClassBlocks(_ html: String) -> [String] {
-    let positive = "article|content|post|entry|main|story|article-body|post-content"
-    guard let regex = try? NSRegularExpression(
-      pattern: "<(div|section)[^>]*(?:class|id)=[\"'][^\"']*(?:" + positive + ")[^\"']*[\"'][^>]*>",
-      options: .caseInsensitive) else { return [] }
-    let ns = html as NSString
-    var blocks: [String] = []
-    for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
-      let openEnd = match.range.upperBound
-      // 找对应的闭合标签：同标签近似 —— 取 </div> 或 </section> 中先到的
-      guard openEnd < ns.length else { continue }
-      let rest = ns.substring(from: openEnd) as String
-      let closeDiv = rest.range(of: "</div>", options: .caseInsensitive)
-      let closeSec = rest.range(of: "</section>", options: .caseInsensitive)
-      var closeEnd: String.Index?
-      switch (closeDiv, closeSec) {
-      case let (d?, s?): closeEnd = min(d.upperBound, s.upperBound)
-      case let (d?, nil): closeEnd = d.upperBound
-      case let (nil, s?): closeEnd = s.upperBound
-      default: closeEnd = nil
-      }
-      guard let end = closeEnd else { continue }
-      let openStart = String.Index(utf16Offset: match.range.location, in: html)
-      let restStart = String.Index(utf16Offset: openEnd, in: html)
-      let piece = String(html[openStart..<restStart]) + String(rest[..<end])
-      blocks.append(piece)
+    // 4. 兜底：body（没有 body 就整棵树）
+    if let body = HTMLDOM.elements(root, tag: "body").first {
+      return HTMLDOM.serialize(body)
     }
-    return blocks
-  }
-
-  private static func removeBlocksMatching(_ html: String, pattern: String) -> String {
-    guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return html }
-    var result = html
-    // 反复扫：每删一块重扫，避免索引失效。负向块通常不多，代价可接受。
-    while true {
-      let ns = result as NSString
-      guard let match = regex.firstMatch(in: result, range: NSRange(result.startIndex..., in: result)) else { break }
-      let openStart = String.Index(utf16Offset: match.range.location, in: result)
-      let openEnd = String.Index(utf16Offset: match.range.upperBound, in: result)
-      let rest = result[openEnd...]
-      guard let close = rest.range(of: "</div>", options: .caseInsensitive)
-        ?? rest.range(of: "</section>", options: .caseInsensitive) else {
-        result.removeSubrange(openStart..<openEnd)
-        continue
-      }
-      result.removeSubrange(openStart..<close.upperBound)
-    }
-    return result
-  }
-
-  /// 取第一个 <tag ...>...</tag> 之间的内容（含标签本身）。
-  static func sliceBetween(_ html: String, open: String, close: String) -> String? {
-    guard let openRange = html.range(of: open, options: .caseInsensitive),
-          let gt = html[openRange.upperBound...].firstIndex(of: ">") else { return nil }
-    let start = html.index(after: gt)
-    guard let closeRange = html.range(of: close, options: .caseInsensitive,
-                                      range: start..<html.endIndex) else { return nil }
-    return String(html[start..<closeRange.lowerBound])
-  }
-
-  /// 所有 <tag>...</tag> 块（非重叠，近似）。
-  static func allSlices(_ html: String, tag: String) -> [String] {
-    var blocks: [String] = []
-    var cursor = html.startIndex
-    while cursor < html.endIndex {
-      guard let openRange = html.range(of: "<" + tag, options: .caseInsensitive,
-                                       range: cursor..<html.endIndex),
-            let gt = html[openRange.upperBound...].firstIndex(of: ">") else { break }
-      let start = html.index(after: gt)
-      guard let closeRange = html.range(of: "</" + tag + ">", options: .caseInsensitive,
-                                        range: start..<html.endIndex) else { break }
-      blocks.append(String(html[start..<closeRange.lowerBound]))
-      cursor = closeRange.upperBound
-    }
-    return blocks
+    return HTMLDOM.serialize(root)
   }
 
   /// HTML → 纯文本：去 script/style/noscript，剥标签，解常见实体，收白空。
