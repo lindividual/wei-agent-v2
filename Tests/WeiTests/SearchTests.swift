@@ -376,4 +376,27 @@ final class SearchTests: XCTestCase {
     XCTAssertFalse(selfHit.contains { $0.body == seed }, "提问本身不是召回，是复读")
   }
 
+  /// 长度偏置回归：长文档靠几个偶然撞上的 bigram 攒出高原始分，
+  /// 把短而密的种子压下去（sim-user-continuity 的召回 trace 里真实出现）。
+  /// recall 的分数必须按文档长度归一：同样一个稀有命中，短文档的信息密度更高。
+  func testRecallLengthNormalizationKeepsShortSeedAheadOfLongNoise() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try makeStore(dir)
+
+    let seed = "我蔚来成本价6.2美元，去年底建的仓。"
+    try store.insertItem(item("seed", seed))
+
+    let filler = String(repeating: "阳台植物的浇水记录里只有绿萝、薄荷和光照方向。", count: 8)
+    let longNoise = "泡面只在开头出现。" + filler
+      + "随便两个字夹在中间。" + filler
+      + "觉得这个词落在末尾。"
+    try store.insertItem(item("long-noise", longNoise))
+
+    let query = "泡面那套回头再聊，先说蔚来。实时数据我懒得盯了，就想随便聊聊它前景，你觉得它这盘棋能走通吗"
+    let rows = try store.recall(query: query, limit: 2)
+    XCTAssertEqual(rows.first?.refID, "seed",
+                   "短种子的信息密度必须压过长文档的偶然命中：\(rows.map(\.refID))")
+  }
+
 }

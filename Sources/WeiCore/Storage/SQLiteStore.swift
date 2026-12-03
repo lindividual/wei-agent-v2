@@ -470,9 +470,13 @@ final class SQLiteStore: @unchecked Sendable {
   /// 做法是一遍扫描的穷人版 IDF：bigram 的文档频率 1-6 才算「有信息量」，
   /// 满大街的（我们/就是/一个）不算数。闲聊查询没有稀有 bigram，自然零注入 ——
   /// 噪声抑制不是靠阈值而是靠「没什么可说的」。消费者是模型，宽进它自己会筛。
+  ///
+  /// 排名看信息密度而不是原始命中数：长文档即使不相关，也有更多位置偶然撞上
+  /// 查询里的 bigram；不除以正文长度，短而关键的种子会被这些偶然命中压过去。
+  /// body 是 canonical 正文（message 的 title 与 body 相同），所以长度只按 body 算。
   func recall(query: String, limit: Int = 4) throws -> [SearchRow] {
     lock.lock(); defer { lock.unlock() }
-    let atoms = Self.searchAtoms([query]).map { $0.lowercased() }
+    let atoms = Self.searchAtoms(Self.searchTerms(query)).map { $0.lowercased() }
     guard !atoms.isEmpty else { return [] }
     let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -512,13 +516,19 @@ final class SQLiteStore: @unchecked Sendable {
       let freq = df[atom] ?? 0
       return freq >= 1 && freq <= 6
     }
-    var scored: [(row: SearchRow, score: Int, created: Double)] = []
+    var scored: [(row: SearchRow, density: Double, hits: Int, created: Double)] = []
     for doc in docs {
-      let score = doc.matched.filter(informative).count
-      if score > 0 { scored.append((doc.row, score, doc.created)) }
+      let hits = doc.matched.filter(informative).count
+      guard hits > 0 else { continue }
+      // 24 字以下的正文不再继续放大密度：超短残片撞上一个大词不该凭「短」
+      // 压过真正有内容的记忆；24 以上按线性长度归一，因为偶然命中的机会随长度线性增长。
+      let length = max(24, doc.row.body.count)
+      let density = Double(hits) / Double(length)
+      scored.append((doc.row, density, hits, doc.created))
     }
     scored.sort { lhs, rhs in
-      if lhs.score != rhs.score { return lhs.score > rhs.score }
+      if lhs.density != rhs.density { return lhs.density > rhs.density }
+      if lhs.hits != rhs.hits { return lhs.hits > rhs.hits }
       if lhs.created != rhs.created { return lhs.created > rhs.created }
       return lhs.row.refID < rhs.row.refID
     }
