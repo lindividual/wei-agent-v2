@@ -1,0 +1,9 @@
+{
+  "checks": {
+    "agent-continuity": true,
+    "sim-improvised": true,
+    "sim-no-leak": true,
+    "sim-seed-planted": true,
+    "turns-completed": true
+  }
+}

@@ -463,6 +463,68 @@ final class SQLiteStore: @unchecked Sendable {
   /// 宽进严排的扫描：按命中 atom 数排序，命中 ≥ min(2, atom 数) 才收录。
   /// search_doc 是个人级数据量（千行级、每行几百字节），全扫成本可忽略；
   /// 换来的是召回语义完全可控，不受分词器对中文的处理方式牵制。
+  /// 主动召回专用检索，和 search() 是不同的契约：
+  /// search 服务模型主动查 —— 查询短而精，AND 阈值防噪声；
+  /// recall 服务自动注入 —— 查询是整句口语（又长又稀），AND 阈值必死
+  /// （实测：「随便聊聊蔚来前景…」整句查询对「蔚来成本价」种子零命中）。
+  /// 做法是一遍扫描的穷人版 IDF：bigram 的文档频率 1-6 才算「有信息量」，
+  /// 满大街的（我们/就是/一个）不算数。闲聊查询没有稀有 bigram，自然零注入 ——
+  /// 噪声抑制不是靠阈值而是靠「没什么可说的」。消费者是模型，宽进它自己会筛。
+  func recall(query: String, limit: Int = 4) throws -> [SearchRow] {
+    lock.lock(); defer { lock.unlock() }
+    let atoms = Self.searchAtoms([query]).map { $0.lowercased() }
+    guard !atoms.isEmpty else { return [] }
+    let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    let statement = try prepareLocked("SELECT type, ref_id, title, body, created_at FROM search_doc")
+    defer { sqlite3_finalize(statement) }
+
+    struct DocStat {
+      var row: SearchRow
+      var matched: [String]
+      var created: Double
+    }
+    var docs: [DocStat] = []
+    var df: [String: Int] = [:]
+    while true {
+      let step = sqlite3_step(statement)
+      if step == SQLITE_DONE { break }
+      guard step == SQLITE_ROW else {
+        throw StoreError.sqlFailed(String(cString: sqlite3_errmsg(db)), "scan search_doc")
+      }
+      guard let type = columnText(statement, 0),
+            let refID = columnText(statement, 1),
+            let title = columnText(statement, 2),
+            let body = columnText(statement, 3) else { continue }
+      // 自命中过滤：提问本身刚入库，body 与 query 全同的那篇不是「召回」是复读。
+      if body.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedQuery { continue }
+      let haystack = (title + "\n" + body).lowercased()
+      let matched = atoms.filter { haystack.contains($0) }
+      guard !matched.isEmpty else { continue }
+      for atom in matched { df[atom, default: 0] += 1 }
+      docs.append(DocStat(row: SearchRow(type: type, refID: refID, title: title, body: body),
+                          matched: matched,
+                          created: sqlite3_column_double(statement, 4)))
+    }
+
+    // 信息量过滤 + 评分：命中稀有 bigram 才算数
+    func informative(_ atom: String) -> Bool {
+      let freq = df[atom] ?? 0
+      return freq >= 1 && freq <= 6
+    }
+    var scored: [(row: SearchRow, score: Int, created: Double)] = []
+    for doc in docs {
+      let score = doc.matched.filter(informative).count
+      if score > 0 { scored.append((doc.row, score, doc.created)) }
+    }
+    scored.sort { lhs, rhs in
+      if lhs.score != rhs.score { return lhs.score > rhs.score }
+      if lhs.created != rhs.created { return lhs.created > rhs.created }
+      return lhs.row.refID < rhs.row.refID
+    }
+    return scored.prefix(limit).map(\.row)
+  }
+
   private func rankedScanLocked(atoms: [String], limit: Int) throws -> [SearchRow] {
     let statement = try prepareLocked("SELECT type, ref_id, title, body, created_at FROM search_doc")
     defer { sqlite3_finalize(statement) }

@@ -198,7 +198,14 @@ final class WeiModel {
         self?.topicCenter.organizeIfNeeded()
         self?.wiki.compileIfNeeded()
       },
-      relevantMemories: { [weak self] query in self?.wiki.relevantSection(query: query) ?? "" },
+      // 主动召回：wiki 页、memory 条目、原始对话历史在同一个 FTS 索引里，
+      // 一次检索全覆盖。用户随口提过的实体（成本价、人名、项目）由此自动回到
+      // 上下文 —— 不等模型想起要 search_history。这是「检索管想起」的那层。
+      relevantMemories: { [weak self] query in
+        guard let rows = try? self?.store.recall(query: query), !rows.isEmpty else { return "" }
+        return "可能相关的历史与记忆（自动检索，仅供判断）：\n"
+          + ContextAssembler.formatSearchResults(rows, limit: 5)
+      },
       wikiIndex: { [weak self] in self?.wiki.indexSection() ?? "" },
       persist: { [weak self] what, action in self?.persist(what, action) }
     )

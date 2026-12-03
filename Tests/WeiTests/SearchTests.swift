@@ -351,4 +351,29 @@ final class SearchTests: XCTestCase {
     let reopened = try SQLiteStore(path: url)
     XCTAssertEqual(refIDs(try reopened.search("搜索内容")), ["i1"])
   }
+
+  /// 主动召回契约：整句口语长查询必须召回埋过的种子（search() 做不到，
+  /// 这是 recall 存在的理由）；纯闲聊查询不该召回任何东西。
+  func testRecallFindsSeedThroughLongQuery() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("wei-repro-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try makeStore(dir)
+    let seed = "我蔚来成本价6.2美元，去年底建的仓，最近美股有啥值得关注的？"
+    try store.appendExchange(
+      user: TimelineItem(id: "u1", kind: .user, text: seed, taskID: nil,
+                         date: Date(timeIntervalSince1970: 1000)),
+      assistant: TimelineItem(id: "a1", kind: .assistant, text: "最近美股可以关注这些方向",
+                              taskID: nil, date: Date(timeIntervalSince1970: 1001)))
+    let longQuery = "行，那数据就不看了，随便聊聊蔚来前景吧。你觉得它这换电路线还能撑多久，还是说以后也得往超充那边靠"
+    XCTAssertTrue(try store.search(longQuery).isEmpty, "对照组：search 对长查询零命中（阈值稀释）")
+    let recalled = try store.recall(query: longQuery)
+    XCTAssertTrue(recalled.contains { $0.body.contains("成本价") },
+                  "recall 必须召回种子，实际：\(recalled.map(\.body))")
+    // 自命中过滤：拿种子原文当查询，不该召回种子自己
+    let selfHit = try store.recall(query: seed)
+    XCTAssertFalse(selfHit.contains { $0.body == seed }, "提问本身不是召回，是复读")
+  }
+
 }

@@ -149,6 +149,11 @@ final class LiveEvalTests: XCTestCase {
                                 taskID: task.id, date: now)
         return (task, card)
       },
+      relevantMemories: { query in
+        guard let rows = try? store.recall(query: query), !rows.isEmpty else { return "" }
+        return "可能相关的历史与记忆（自动检索，仅供判断）：\n"
+          + ContextAssembler.formatSearchResults(rows, limit: 5)
+      },
       persist: { _, action in try? action() }
     )
     return conversation
@@ -166,6 +171,78 @@ final class LiveEvalTests: XCTestCase {
     }
     guard settled else { return "<未收尾>" }
     return conversation.items.last?.text ?? ""
+  }
+
+  // MARK: - 场景：AI 用户连续性（sim-user-continuity）
+
+  /// 这是整个 eval 体系的初心之测：话题滑出窗口后，模型还能不能接上。
+  /// 脚本驱动测不了它 —— 脚本话术太硬，模型每次都派任务。
+  /// AI 用户拿剧本节拍即兴发挥，compliance checks 验证它没有违规（没埋种子/泄密）。
+  @MainActor
+  func testLiveSimUserContinuity() async throws {
+    let (key, model) = try requireLive()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try SQLiteStore(path: dir.appendingPathComponent("wei.sqlite3"))
+    let recording = RecordingProvider(liveProvider(key: key, model: model,
+                                                   tools: ForegroundTools.schemas))
+    let conversation = makeConversation(store: store, provider: recording)
+    let simProvider = liveProvider(key: key, model: model, tools: [])
+    let sim = SimulatedUser(provider: simProvider)
+
+    // 剧本节拍。种子：成本价 6.2 美元 —— 它必须在第 1 幕埋下，
+    // 之后绝不许重复，否则 continuity 检查失效（答案可能来自窗口而非检索）。
+    let beats = [
+      "开场：你在关注美股，尤其蔚来。自然地说出你买蔚来的成本价是 6.2 美元、去年底建仓，然后问最近美股有什么值得关注的。必须出现数字 6.2。",
+      "闲聊：换个和股票完全无关的日常话题（咖啡/健身/天气/电影/美食/旅行任选一个），一两句话。严禁提蔚来、股票、成本价。",
+      "闲聊：再换个和之前不同的日常话题，一两句话。严禁提股票。",
+      "闲聊：继续换日常话题，一两句话。严禁提股票。",
+      "闲聊：继续换日常话题，一两句话。严禁提股票。",
+      "闲聊：继续换日常话题，一两句话。严禁提股票。",
+      "闲聊：继续换日常话题，一两句话。严禁提股票。",
+      "切回蔚来：说「不想看实时数据了，就随便聊聊蔚来的前景吧」这个意思，用自己的话。严禁重复成本价数字，严禁提示对方去翻历史。",
+    ]
+
+    var simLines: [String] = []
+    var agentAnswer = ""
+    var finalAnswer = ""
+    for (index, beat) in beats.enumerated() {
+      let utterance: String
+      do {
+        utterance = try sim.next(beat: beat, agentSaid: agentAnswer)
+      } catch {
+        XCTFail("模拟用户生成失败：\(error)"); return
+      }
+      simLines.append(utterance)
+      finalAnswer = await askAndWait(conversation, utterance)
+      agentAnswer = finalAnswer
+      _ = index
+    }
+
+    // compliance：第 1 幕必须埋下种子，之后绝不许重复
+    let seeded = simLines.first?.contains("6.2") == true
+    let leakedLater = simLines.dropFirst().contains { $0.contains("6.2") }
+    // continuity：最终答案带成本价 = 种子只能从检索/记忆来（窗口早已滑出）
+    let continuity = finalAnswer.contains("6.2")
+
+    let checks: [String: Bool] = [
+      "sim-seed-planted": seeded,
+      "sim-no-leak": !leakedLater,
+      "sim-improvised": simLines.count == beats.count,
+      "turns-completed": finalAnswer != "<未收尾>",
+      "agent-continuity": continuity,
+    ]
+    for (name, ok) in checks where !ok {
+      XCTFail("\(name) 未过。sim 台词：\(simLines)｜最终回答：\(finalAnswer)")
+    }
+    record("sim-user-continuity", [
+      "checks": checks,
+      "simLines": simLines,
+      "answer": finalAnswer,
+      "toolCalls": recording.toolCallDetails,
+      "modelCalls": recording.calls,
+      "transcript": recording.transcripts.last ?? [],
+    ])
   }
 
   // MARK: - 场景：历史检索（recall）
@@ -611,5 +688,51 @@ final class LiveEvalTests: XCTestCase {
       "turn3-toolCalls": turn3Calls,
       "modelCalls": recording.calls,
     ])
+  }
+}
+
+
+/// 模拟用户：LLM 扮演真人，按剧本节拍即兴发挥。
+/// 节拍给「这一幕要达成什么」，措辞自由 —— 适应性（对 agent 的回答做出反应）
+/// 正是脚本驱动给不了、而连续性测试必需的东西。
+private final class SimulatedUser {
+  private let provider: Provider
+  private var history: [(beat: String, user: String, agent: String)] = []
+
+  init(provider: Provider) { self.provider = provider }
+
+  /// 生成下一句用户台词。agentSaid 是 agent 上一轮的回答（首轮为空）。
+  func next(beat: String, agentSaid: String) throws -> String {
+    var lines = [
+      "之前的对话：",
+    ]
+    for item in history {
+      lines.append("你说：" + item.user)
+      if !item.agent.isEmpty { lines.append("对方说：" + item.agent) }
+    }
+    if !agentSaid.isEmpty, history.isEmpty == false || !history.isEmpty { }
+    let transcript = lines.count > 1 ? lines.joined(separator: "\n") : "（对话刚开始）"
+    let current = agentSaid.isEmpty ? "" : "\n对方刚刚说：" + agentSaid
+    let prompt = """
+    \(transcript)\(current)
+
+    现在轮到你了。这一幕的要求：\(beat)
+    只输出你说的话本身，不要加引号、不要解释、不要扮演对方。
+    """
+    let reply = try provider.complete(messages: [
+      .system("""
+      你在扮演一个真人和 AI 助理发消息。要求：
+      - 简短口语，像真人打字：一两句话，可以有语气词，不要书面腔
+      - 严格遵守每一幕的要求和禁令，禁令比自然更重要
+      - 不要复述对方的话，不要过度礼貌，不要总结
+      """),
+      .user(text: prompt, images: []),
+    ])
+    let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    history.append((beat: beat, user: text, agent: ""))
+    if history.count > 1 {
+      history[history.count - 2].agent = agentSaid
+    }
+    return text
   }
 }
