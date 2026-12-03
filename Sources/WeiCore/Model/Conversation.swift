@@ -143,12 +143,13 @@ final class Conversation {
       return
     }
 
-    let prompt = makeChatSystemPrompt(query: job.text)
+    let prompt = makeChatSystemPrompt()
+    let snapshot = contextMessage(query: job.text)
     let itemContext = items.first(where: { $0.id == job.itemID })?.context
 
     Task.detached(priority: .userInitiated) {
       await self.runChat(job: job, provider: provider, prompt: prompt,
-                         itemContext: itemContext)
+                         contextSnapshot: snapshot, itemContext: itemContext)
     }
   }
 
@@ -156,9 +157,12 @@ final class Conversation {
   /// 最多 4 轮；出现动作工具（派任务/取消/插话）或没有工具调用时收尾。
   /// 整个循环在后台线程跑 —— provider.complete 是同步阻塞的，不能进主线程。
   private nonisolated func runChat(job: ChatJob, provider: Provider, prompt: String,
-                                   itemContext: String?) async {
+                                   contextSnapshot: String, itemContext: String?) async {
     var messages: [ChatMessage] = [.system(prompt)]
     messages.append(contentsOf: job.history)
+    if !contextSnapshot.isEmpty {
+      messages.append(.user(text: contextSnapshot, images: []))
+    }
     messages.append(.user(text: job.text, images: []))
 
     var finalReply: ModelReply?
@@ -304,23 +308,14 @@ final class Conversation {
     TaskTargeting.activeTask(in: deps.tasks(), matching: taskID)
   }
 
-  private func makeChatSystemPrompt(query: String = "") -> String {
-    let active = deps.tasks().filter { $0.status == .running || $0.status == .queued }
-    var taskSection = ""
-    if !active.isEmpty {
-      let lines = active.map { "- ID: \($0.id) · 标题：\($0.title)（\($0.status.label)）" }
-      taskSection = "\n当前正在排队或执行的后台任务：\n" + lines.joined(separator: "\n") + "\n"
-    }
-    let memory = TopicMemory.memoryAnchor(topics: deps.topics(), items: items)
-    let memorySection = memory.isEmpty ? "" : "\n" + memory + "\n"
-    // 记忆库：目录给全貌，相关页给细节。query 为空（比如整理类调用）就只给目录。
-    let wikiIndex = deps.wikiIndex()
-    let wikiSection = wikiIndex.isEmpty ? "" : "\n" + wikiIndex + "\n"
-    let relevant = query.isEmpty ? "" : deps.relevantMemories(query)
-    let relevantSection = relevant.isEmpty ? "" : "\n" + relevant + "\n"
-    return """
+  /// 静态部分：角色 + 职责。一个会话期间逐字节不变 —— 前缀缓存纪律与任务循环一致：
+  /// 任务列表/记忆锚点/记忆库这些会变的，全部走尾部上下文消息（见 contextMessage）。
+  private func makeChatSystemPrompt() -> String {
+    """
     你是 Wei，一个会自己整理工作台、调度任务与上下文的助理。
-    \(taskSection)\(memorySection)\(wikiSection)\(relevantSection)
+
+    每条用户消息前你会收到一条「上下文」消息：当前任务列表、记忆锚点、记忆库目录与相关记忆。它是每轮重算的快照，以最新一条为准。
+
     职责：
     1. 普通问答、简短解释、日常交流：直接回答，不要调用任何工具。
     2. 需要实际动手、耗时、涉及工作台文件读写/比对/汇总/产出的工作：调用 dispatch_task 工具派发后台任务，并在回复中告知用户。
@@ -330,6 +325,25 @@ final class Conversation {
     6. 用户明确要求记住某件事（偏好、约定、决定、待办）：用 remember 记一条，不要复述确认过程。
     7. 简洁，先结论后依据；主动语态，不要客套。
     """
+  }
+
+  /// 易变快照：任务列表 + 记忆锚点 + 记忆库。作为独立 user 消息放在用户新消息前面，
+  /// 不进 system prompt —— 它每轮都可能变，进 system 等于每轮作废全部前缀缓存。
+  private func contextMessage(query: String) -> String {
+    let active = deps.tasks().filter { $0.status == .running || $0.status == .queued }
+    var parts: [String] = []
+    if !active.isEmpty {
+      let lines = active.map { "- ID: \($0.id) · 标题：\($0.title)（\($0.status.label)）" }
+      parts.append("当前正在排队或执行的后台任务：\n" + lines.joined(separator: "\n"))
+    }
+    let memory = TopicMemory.memoryAnchor(topics: deps.topics(), items: items)
+    if !memory.isEmpty { parts.append(memory) }
+    let wikiIndex = deps.wikiIndex()
+    if !wikiIndex.isEmpty { parts.append(wikiIndex) }
+    let relevant = query.isEmpty ? "" : deps.relevantMemories(query)
+    if !relevant.isEmpty { parts.append(relevant) }
+    if parts.isEmpty { return "" }
+    return "[上下文]\n" + parts.joined(separator: "\n\n")
   }
 
   /// 最近对话摘要，给任务 runner 注入上下文。TaskBoard 经 Deps 调用。
