@@ -92,9 +92,22 @@ func nsColor(_ argb: Int32) -> NSColor {
 
 // MARK: - The view
 
+// controlTextDidBeginEditing is unreliable as an activation signal:
+// on click-focus it often arrives only after the first keystroke.
+// becomeFirstResponder is exact — it fires however focus arrives.
+final class WeiInputField: NSTextField {
+  var onFocus: (() -> Void)?
+
+  override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { onFocus?() }
+    return became
+  }
+}
+
 final class WeiView: NSView, NSTextFieldDelegate {
   var commands: [DrawCmd] = []
-  let input = NSTextField()
+  let input = WeiInputField()
   var overlayFocused = false
 
   override var isFlipped: Bool { true }
@@ -102,6 +115,7 @@ final class WeiView: NSView, NSTextFieldDelegate {
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
+    input.onFocus = { deng_input_focused() }
     input.delegate = self
     input.isBezeled = true
     input.bezelStyle = .roundedBezel

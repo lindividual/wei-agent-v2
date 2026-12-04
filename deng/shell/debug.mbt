@@ -93,6 +93,11 @@ fn dispatch_debug(line : String) -> String {
       handle_input_focused()
       "{\"ok\":true}"
     }
+    "state" =>
+      match state_provider.val {
+        Some(f) => "{\"ok\":true,\"state\":" + f() + "}"
+        None => "{\"ok\":false,\"error\":\"no state provider\"}"
+      }
     "frame" =>
       // splice the frame in as a nested object: it is already JSON,
       // re-encoding it as a string would double-escape a large payload
@@ -108,4 +113,15 @@ pub async fn serve_debug(port : Int32) -> Unit {
   let addr = @socket.Addr::parse("127.0.0.1:\{port}")
   let server = @socket.TcpServer::TcpServer(addr, reuse_addr=true)
   server.run_forever((conn, _addr) => handle_debug_conn(conn))
+}
+
+///|
+/// Apps register a state introspection hook: the TEA model is a plain
+/// value, so dumping it is the framework's cheapest truthful answer
+/// to "what does the app think is happening right now".
+let state_provider : Ref[(() -> String)?] = { val: None }
+
+///|
+pub fn register_state_provider(f : () -> String) -> Unit {
+  state_provider.val = Some(f)
 }
