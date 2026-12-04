@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/agent/shellmain"
+
+import {
+  "moonbitlang/async/external_loop_integration",
+}
+
+// Values
+pub fn wei_run() -> Int32
+
+// Errors
+
+// Types and methods
+type AppKitLoop
+pub impl @external_loop_integration.ExternalEventLoop for AppKitLoop
+
+// Type aliases
+
+// Traits

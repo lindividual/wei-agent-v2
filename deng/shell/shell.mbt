@@ -1,0 +1,206 @@
+///|
+/// The generic macOS shell bridge: framework-owned mechanism, app-owned policy.
+///
+/// The demo-era bridge hardwired one concrete app into the FFI exports.
+/// That does not scale — exported symbols are process-global, but which
+/// app they serve is a registration decision. This package owns:
+///   - the FFI boundary (measure, frame protocol, exported entry points)
+///   - dirty tracking (when the shell needs to pull a fresh frame)
+/// The app owns: everything semantic — what a tap means, what a key does.
+///
+/// One app per process is not a limitation but a fact of the platform:
+/// a desktop binary hosts one UI. The registry exists exactly once.
+
+///|
+/// Implemented by the concrete application. Every method mutates state
+/// and nothing more — frame production is pull-based, so the shell's
+/// event loop stays trivially correct no matter which entry mutated
+/// the model (including async callbacks with no shell-visible entry).
+pub(open) trait ShellApp {
+  fn tap(Self, Double, Double) -> Unit
+  fn wheel(Self, Double, Double, Double) -> Unit
+  fn input(Self, String) -> Unit
+  fn submit(Self) -> Unit
+  /// Semantic key events: "enter", "shift+enter", "cmd+enter", "escape".
+  /// The shell decides what is intercepted; the app decides what it means.
+  fn key(Self, String) -> Unit
+  /// The native input overlay became first responder. Apps use this
+  /// to activate composer-centered interactions (AskDock expansion).
+  fn input_focused(Self) -> Unit
+  /// Produce the frame. Measure is injected per-call because it is an
+  /// FFI import of this package — apps must not need to know it exists.
+  fn render(
+    Self,
+    Double,
+    Double,
+    (String, Double, Bool, Double) -> (Double, Double),
+  ) -> @core.Frame
+}
+
+///|
+let current : Ref[&ShellApp?] = { val: None, }
+
+///|
+let dirty : Ref[Bool] = { val: true, }
+
+///|
+/// Registration happens once at startup, before the shell loop runs.
+pub fn register(app : &ShellApp) -> Unit {
+  current.val = Some(app)
+}
+
+///|
+/// Mark the frame stale. Public because async event sources (streaming
+/// replies, timers) mutate the model without any shell-visible entry —
+/// the shell's only correct design is pulling when dirty.
+pub fn invalidate() -> Unit {
+  dirty.val = true
+}
+
+///|
+// The shell measures text through CoreText. Fixed-point packing:
+// width×64 in the high 32 bits, height×64 in the low 32 bits.
+#borrow(text)
+extern "C" fn measure_raw(
+  text : String,
+  size : Double,
+  bold : Int32,
+  max_w : Double,
+) -> Int64 = "deng_measure_text"
+
+///|
+fn measure(
+  text : String,
+  size : Double,
+  bold : Bool,
+  max_w : Double,
+) -> (Double, Double) {
+  let b = if bold { 1 } else { 0 }
+  let packed = measure_raw(text, size, b, max_w)
+  let w64 = (packed >> 32).to_int()
+  let h64 = (packed & 0xffffffffL).to_int()
+  (w64.to_double() / 64.0, h64.to_double() / 64.0)
+}
+
+///|
+fn cmd_json(cmd : @core.DrawCmd) -> Json {
+  match cmd {
+    Rect(x~, y~, w~, h~, color~, radius~) =>
+      {
+        "cmd": "rect",
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
+        "color": color.reinterpret_as_int(),
+        "radius": radius,
+      }
+    TextCmd(x~, y~, text~, size~, bold~, color~, max_w~) =>
+      {
+        "cmd": "text",
+        "x": x,
+        "y": y,
+        "text": text,
+        "size": size,
+        "bold": bold,
+        "color": color.reinterpret_as_int(),
+        "maxW": max_w,
+      }
+    ClipPush(x~, y~, w~, h~) =>
+      { "cmd": "clipPush", "x": x, "y": y, "w": w, "h": h }
+    ClipPop => { "cmd": "clipPop" }
+  }
+}
+
+///|
+fn frame_json(frame : @core.Frame) -> String {
+  let input_json : Json = match frame.input {
+    Some(o) =>
+      {
+        "x": o.x,
+        "y": o.y,
+        "w": o.w,
+        "h": o.h,
+        "value": o.value,
+        "placeholder": o.placeholder,
+        "focused": o.focused,
+      }
+    None => Json::null()
+  }
+  Json::object({
+    "commands": Json::array(frame.commands.map(cmd_json)),
+    "input": input_json,
+  }).stringify()
+}
+
+///|
+fn with_app(f : (&ShellApp) -> Unit) -> Unit {
+  match current.val {
+    Some(app) => {
+      f(app)
+      dirty.val = true
+    }
+    None => ()
+  }
+}
+
+///|
+#export_name("deng_frame")
+pub fn deng_frame(width : Double, height : Double) -> String {
+  match current.val {
+    Some(app) => {
+      dirty.val = false
+      frame_json(app.render(width, height, measure))
+    }
+    None => "{\"commands\":[],\"input\":null}"
+  }
+}
+
+///|
+/// Whether the model changed since the last frame pull. The shell
+/// checks this after every event-loop wake — cheap, and correct for
+/// updates that arrive with no shell-visible cause (async streaming).
+#export_name("deng_dirty")
+pub fn deng_dirty() -> Int32 {
+  if dirty.val {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+#export_name("deng_tap")
+pub fn deng_tap(x : Double, y : Double) -> Unit {
+  with_app(fn(app) { app.tap(x, y) })
+}
+
+///|
+#export_name("deng_wheel")
+pub fn deng_wheel(x : Double, y : Double, delta_y : Double) -> Unit {
+  with_app(fn(app) { app.wheel(x, y, delta_y) })
+}
+
+///|
+#export_name("deng_input")
+pub fn deng_input(text : String) -> Unit {
+  with_app(fn(app) { app.input(text) })
+}
+
+///|
+#export_name("deng_submit")
+pub fn deng_submit() -> Unit {
+  with_app(fn(app) { app.submit() })
+}
+
+///|
+#export_name("deng_key")
+pub fn deng_key(name : String) -> Unit {
+  with_app(fn(app) { app.key(name) })
+}
+
+///|
+#export_name("deng_input_focused")
+pub fn deng_input_focused() -> Unit {
+  with_app(fn(app) { app.input_focused() })
+}

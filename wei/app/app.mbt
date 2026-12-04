@@ -1,0 +1,86 @@
+///|
+/// The runtime wrapper: where effects live.
+///
+/// TEA purity ends at the model. This layer observes messages, performs
+/// the effects they imply (spawning a provider turn), and mirrors kernel
+/// observations back into the state machine. It is the honest version of
+/// TEA "commands": explicit, in one place, and testable headless because
+/// the kernel itself is injectable at construction.
+pub(all) struct WeiApp {
+  canvas : @core.CanvasApp[AppModel, Msg]
+  conv : @kernel.Conversation?
+}
+
+///|
+pub fn WeiApp::new(conv : @kernel.Conversation?) -> WeiApp {
+  { canvas: @core.CanvasApp::new(AppModel::new(), update, view), conv, }
+}
+
+///|
+pub fn WeiApp::get_model(self : WeiApp) -> AppModel {
+  self.canvas.get_model()
+}
+
+///|
+/// Mirror one kernel event into the state machine. Same thread,
+/// synchronous — the single-threaded architecture makes the
+/// streaming-into-UI path exactly as boring as it should be.
+pub fn WeiApp::on_conv_event(self : WeiApp, ev : @kernel.ConvEvent) -> Unit {
+  let msg = match ev {
+    @kernel.ConvEvent::ItemAppended(item) =>
+      Msg::ItemAppended(
+        id=item.id,
+        is_user=item.kind is @kernel.ItemKind::User,
+        text=item.text,
+      )
+    @kernel.ConvEvent::TextDelta(id~, delta~) => Msg::Delta(id~, text=delta)
+    @kernel.ConvEvent::ReasoningDelta(id~, delta~) =>
+      Msg::Reasoning(id~, text=delta)
+    @kernel.ConvEvent::TurnEnded(id~) => Msg::TurnEnded(id~)
+    @kernel.ConvEvent::TurnFailed(id~, message~) =>
+      Msg::TurnFailed(id~, message~)
+    @kernel.ConvEvent::Notice(text) => Msg::NoticeMsg(text)
+    @kernel.ConvEvent::Usage(..) => return // v1: cost lands in a later slice
+  }
+  self.canvas.dispatch(msg)
+  // chat auto-stick: new content pins the view to the bottom edge
+  match msg {
+    Msg::ItemAppended(..) | Msg::Delta(..) =>
+      self.canvas.scroll_to_bottom("chat")
+    _ => ()
+  }
+}
+
+///|
+/// Dispatch with effect execution. This is the ONLY entry the shell
+/// bridge and tests need: intentions go in, effects come out correctly.
+pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
+  // the send effect is observed BEFORE the dispatch consumes the draft
+  let send_text = match msg {
+    SubmitComposer => {
+      let model = self.canvas.get_model()
+      if model.draft.trim(chars=" \t\r\n") != "" && !model.sending {
+        Some(model.draft)
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
+  self.canvas.dispatch(msg)
+  match (send_text, self.conv) {
+    (Some(text), Some(conv)) =>
+      // spawning requires the ambient task group — wired at startup
+      match spawn_turn(conv, text, self) {
+        true => ()
+        false =>
+          // no async context: surface it rather than dropping silently
+          self.canvas.dispatch(
+            Msg::NoticeMsg(
+              "内部错误：运行时未就绪，消息未发送。",
+            ),
+          )
+      }
+    _ => ()
+  }
+}

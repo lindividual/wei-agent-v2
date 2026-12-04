@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/deng/demo"
+
+import {
+  "wei/deng/core",
+}
+
+// Values
+pub fn chat_update(ChatMsg, ChatModel) -> ChatModel
+
+pub fn chat_view(ChatModel) -> Array[@core.Node[ChatMsg]]
+
+// Errors
+
+// Types and methods
+pub(all) struct ChatModel {
+  messages : Array[Message]
+  draft : String
+  mut next_id : Int32
+}
+pub fn ChatModel::new() -> Self
+
+pub(all) enum ChatMsg {
+  EditDraft(String)
+  Send
+  Receive(String)
+}
+
+pub(all) struct Message {
+  id : Int32
+  author : String
+  body : String
+  outgoing : Bool
+}
+
+// Type aliases
+
+// Traits

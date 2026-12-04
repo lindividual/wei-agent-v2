@@ -1,0 +1,122 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/deng/core"
+
+// Values
+pub fn[Msg] button(String, Msg, props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] column(Array[Node[Msg]], props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] row(Array[Node[Msg]], props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] scroll(Node[Msg], key? : String) -> Node[Msg]
+
+pub fn[Msg] text(String, props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] text_input(String, (String) -> Msg, on_submit? : Msg?, key? : String, props? : Array[Prop]) -> Node[Msg]
+
+// Errors
+
+// Types and methods
+pub(all) enum Event {
+  Click
+  Input
+  Submit
+} derive(Eq)
+pub fn Event::equal(Self, Self) -> Bool
+pub fn Event::not_equal(Self, Self) -> Bool
+
+pub(all) enum Handler[Msg] {
+  Simple(Msg)
+  Text((String) -> Msg)
+}
+
+pub(all) struct Instance[Msg] {
+  id : Int
+  kind : Kind
+  key : String
+  children : Array[Instance[Msg]]
+}
+
+pub(all) enum Kind {
+  Column
+  Row
+  Scroll
+  Text
+  Button
+  TextInput
+  Image
+  Spacer
+  Custom(String)
+} derive(Eq)
+pub fn Kind::equal(Self, Self) -> Bool
+pub fn Kind::not_equal(Self, Self) -> Bool
+
+pub(all) struct Node[Msg] {
+  kind : Kind
+  key : String
+  props : Array[Prop]
+  on : Array[(Event, Handler[Msg])]
+  text : String
+  children : Array[Node[Msg]]
+}
+pub fn[Msg] Node::keyed(Self[Msg], String) -> Self[Msg]
+pub fn[Msg] Node::new(Kind, key? : String, props? : Array[Prop], on? : Array[(Event, Handler[Msg])], text? : String, children? : Array[Self[Msg]]) -> Self[Msg]
+
+pub(all) enum Op {
+  Create(id~ : Int, parent~ : Int, index~ : Int, kind~ : Kind, key~ : String, props~ : Array[Prop], text~ : String, on~ : Array[(Event, Int)])
+  Update(id~ : Int, props~ : Array[Prop], text~ : String, on~ : Array[(Event, Int)])
+  Remove(id~ : Int)
+}
+pub fn Op::target(Self) -> Int
+
+pub(all) enum Prop {
+  Width(Size)
+  Height(Size)
+  Gap(Double)
+  Padding(Double)
+  FontSize(Double)
+  Bold(Bool)
+  Color(UInt)
+  Background(UInt)
+  Placeholder(String)
+  Value(String)
+  CornerRadius(Double)
+} derive(Eq)
+pub fn Prop::equal(Self, Self) -> Bool
+pub fn Prop::not_equal(Self, Self) -> Bool
+
+pub(all) struct Reconciler[Msg] {
+  mut next_id : Int
+  handlers : Map[Int, Handler[Msg]]
+  mut instances : Array[Instance[Msg]]
+}
+pub fn[Msg] Reconciler::handler(Self[Msg], Int) -> Handler[Msg]?
+pub fn[Msg] Reconciler::new() -> Self[Msg]
+pub fn[Msg] Reconciler::render(Self[Msg], Array[Node[Msg]], Int, Array[Op]) -> Unit
+
+pub(all) struct Runtime[Model, Msg] {
+  mut model : Model
+  update : (Msg, Model) -> Model
+  view : (Model) -> Array[Node[Msg]]
+  reconciler : Reconciler[Msg]
+  mut pending : Array[Op]
+  mount : Int
+}
+pub fn[Model, Msg] Runtime::dispatch(Self[Model, Msg], Msg) -> Unit
+pub fn[Model, Msg] Runtime::dispatch_event(Self[Model, Msg], Int, String) -> Bool
+pub fn[Model, Msg] Runtime::drain(Self[Model, Msg]) -> Array[Op]
+pub fn[Model, Msg] Runtime::get_model(Self[Model, Msg]) -> Model
+pub fn[Model, Msg] Runtime::new(Model, (Msg, Model) -> Model, (Model) -> Array[Node[Msg]], mount? : Int) -> Self[Model, Msg]
+pub fn[Model, Msg] Runtime::start(Self[Model, Msg]) -> Array[Op]
+
+pub(all) enum Size {
+  Auto
+  Px(Double)
+  Fill
+} derive(Eq)
+pub fn Size::equal(Self, Self) -> Bool
+pub fn Size::not_equal(Self, Self) -> Bool
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,12 @@
+// Weak stubs for shell-provided primitives, so headless builds and tests
+// link without the macOS shell. The real shell supplies strong symbols
+// and the linker prefers them — same contract as deng_measure_text.
+#include <stdint.h>
+
+__attribute__((weak)) int32_t wei_shell_init(void) { return 0; }
+__attribute__((weak)) int32_t wei_shell_poll(int32_t timeout) {
+  (void)timeout;
+  return 0;
+}
+__attribute__((weak)) void wei_shell_wakeup(void) {}
+__attribute__((weak)) void wei_shell_terminate(void) {}

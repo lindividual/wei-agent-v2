@@ -1,0 +1,169 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/agent/kernel"
+
+import {
+  "daqing/sqlite",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn encode_request(ProviderConfig, Array[ChatMessage], stream~ : Bool) -> @json.Json
+
+pub fn is_done_sentinel(String) -> Bool
+
+pub fn join_endpoint(String) -> String
+
+pub fn load_settings(String) -> Settings raise SettingsError
+
+pub fn parse_chunk(String) -> StreamDelta?
+
+pub fn provider_config(Settings, String) -> ProviderConfig
+
+pub fn resolve_api_key(String) -> String? raise SettingsError
+
+pub fn retry_delay_ms(Int32, jitter_ms~ : Int32) -> Int32
+
+pub fn runtime_root() -> String raise SettingsError
+
+pub fn save_api_key(String, String) -> Unit raise SettingsError
+
+pub fn save_settings(String, Settings) -> Unit raise SettingsError
+
+pub async fn stream_chat(ProviderConfig, Array[ChatMessage], StreamSink, jitter_ms? : Int32) -> Unit raise ProviderError
+
+// Errors
+#derive(Show)
+pub(all) suberror ProviderError {
+  BadStatus(code~ : Int32, body~ : String)
+  Transport(String)
+}
+
+#derive(Show)
+pub(all) suberror SettingsError {
+  Malformed(path~ : String)
+  IoFailed(String)
+}
+
+#derive(Show)
+pub(all) suberror StorageError {
+  OpenFailed
+  ExecFailed(String)
+  MigrationFailed(version~ : Int32, sql~ : String)
+  CorruptRow(String)
+}
+
+// Types and methods
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct ChatMessage {
+  role : String
+  content : String
+}
+
+#derive(Show, @debug.Debug)
+pub(all) enum ConvEvent {
+  ItemAppended(Item)
+  TextDelta(id~ : String, delta~ : String)
+  ReasoningDelta(id~ : String, delta~ : String)
+  TurnEnded(id~ : String)
+  Usage(id~ : String, input~ : Int32, output~ : Int32)
+  Notice(String)
+  TurnFailed(id~ : String, message~ : String)
+}
+
+pub(all) struct Conversation {
+  storage : Storage
+  config : ProviderConfig
+  clock : () -> Int64
+  system_prompt : String
+}
+pub fn Conversation::close(Self) -> Unit
+pub fn Conversation::gen_id(Self) -> String raise
+pub fn Conversation::items(Self) -> Array[Item] raise
+pub fn Conversation::new(Storage, ProviderConfig, clock~ : () -> Int64, system_prompt? : String) -> Self
+pub fn Conversation::open(String, ProviderConfig, clock~ : () -> Int64, system_prompt? : String) -> Self raise
+pub async fn Conversation::say(Self, String, (ConvEvent) -> Unit) -> Unit
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct Item {
+  id : String
+  kind : ItemKind
+  text : String
+  created_at_ms : Int64
+  metadata : String
+}
+pub fn Item::new(id~ : String, kind~ : ItemKind, text~ : String, created_at_ms~ : Int64) -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) enum ItemKind {
+  User
+  Assistant
+}
+pub fn ItemKind::from_text(String) -> Self?
+pub fn ItemKind::to_text(Self) -> String
+
+pub(all) struct ProviderConfig {
+  endpoint : String
+  api_key : String
+  model : String
+  temperature : Double
+}
+pub fn ProviderConfig::new(endpoint~ : String, api_key~ : String, model~ : String, temperature? : Double) -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct Settings {
+  endpoint : String
+  model : String
+  offline : Bool
+}
+pub fn Settings::default() -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct SseEvent {
+  data : String
+  event : String
+  id : String
+}
+
+pub struct SseParser {
+  mut buf : String
+  mut data : String
+  mut event : String
+  mut id : String
+  mut has_data : Bool
+}
+pub fn SseParser::feed(Self, String) -> Array[SseEvent]
+pub fn SseParser::finish(Self) -> Array[SseEvent]
+pub fn SseParser::new() -> Self
+
+pub struct Storage {
+  db : @sqlite.Database
+}
+pub fn Storage::all_items(Self) -> Array[Item] raise StorageError
+pub fn Storage::close(Self) -> Unit
+pub fn Storage::gen_id(Self) -> String raise StorageError
+pub fn Storage::insert(Self, Item) -> Unit raise StorageError
+pub fn Storage::open(String) -> Self raise StorageError
+pub fn Storage::set_metadata(Self, String, String) -> Unit raise StorageError
+pub fn Storage::update_text(Self, String, String) -> Unit raise StorageError
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct StreamDelta {
+  text : String
+  reasoning : String
+  input_tokens : Int32
+  output_tokens : Int32
+}
+pub fn StreamDelta::empty() -> Self
+
+pub(all) struct StreamSink {
+  on_text : (String) -> Unit
+  on_reasoning : (String) -> Unit
+  on_usage : (Int32, Int32) -> Unit
+  on_notice : (String) -> Unit
+}
+pub fn StreamSink::new(on_text~ : (String) -> Unit, on_reasoning? : (String) -> Unit, on_usage? : (Int32, Int32) -> Unit, on_notice? : (String) -> Unit) -> Self
+
+// Type aliases
+
+// Traits

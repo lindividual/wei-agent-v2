@@ -1,0 +1,190 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/deng/core"
+
+// Values
+pub fn argb(Int32, Int32, Int32, Int32) -> UInt32
+
+pub fn[Msg] button(String, Msg, props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] column(Array[Node[Msg]], props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] layout(Node[Msg], Double, Double, Double, (String, Double, Bool, Double) -> (Double, Double), height_override? : Double) -> Box[Msg]
+
+pub fn[Msg] overlay(Array[Node[Msg]], key? : String, props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] render_frame(Array[Box[Msg]]) -> Frame
+
+pub fn rgb(Int32, Int32, Int32) -> UInt32
+
+pub fn[Msg] row(Array[Node[Msg]], props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] scroll(Node[Msg], key? : String, props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] text(String, props? : Array[Prop]) -> Node[Msg]
+
+pub fn[Msg] text_input(String, (String) -> Msg, on_submit? : Msg?, key? : String, props? : Array[Prop]) -> Node[Msg]
+
+// Errors
+
+// Types and methods
+pub(all) struct Box[Msg] {
+  node : Node[Msg]
+  x : Double
+  mut y : Double
+  w : Double
+  h : Double
+  children : Array[Box[Msg]]
+  content_h : Double
+  mut scrolled_by : Double
+}
+
+pub(all) struct CanvasApp[Model, Msg] {
+  mut model : Model
+  update : (Msg, Model) -> Model
+  view : (Model) -> Array[Node[Msg]]
+  mut boxes : Array[Box[Msg]]
+  mut frame : Frame
+  scroll_offsets : Map[String, Double]
+}
+pub fn[Model, Msg] CanvasApp::dispatch(Self[Model, Msg], Msg) -> Unit
+pub fn[Model, Msg] CanvasApp::get_model(Self[Model, Msg]) -> Model
+pub fn[Model, Msg] CanvasApp::new(Model, (Msg, Model) -> Model, (Model) -> Array[Node[Msg]]) -> Self[Model, Msg]
+pub fn[Model, Msg] CanvasApp::render(Self[Model, Msg], Double, (String, Double, Bool, Double) -> (Double, Double), height? : Double) -> Frame
+pub fn[Model, Msg] CanvasApp::scroll_offset(Self[Model, Msg], String) -> Double
+pub fn[Model, Msg] CanvasApp::scroll_to_bottom(Self[Model, Msg], String) -> Unit
+pub fn[Model, Msg] CanvasApp::set_scroll(Self[Model, Msg], String, Double) -> Unit
+pub fn[Model, Msg] CanvasApp::tap(Self[Model, Msg], Double, Double) -> Bool
+pub fn[Model, Msg] CanvasApp::wheel(Self[Model, Msg], Double, Double, Double) -> Bool
+
+pub(all) enum DrawCmd {
+  Rect(x~ : Double, y~ : Double, w~ : Double, h~ : Double, color~ : UInt32, radius~ : Double)
+  TextCmd(x~ : Double, y~ : Double, text~ : String, size~ : Double, bold~ : Bool, color~ : UInt32, max_w~ : Double)
+  ClipPush(x~ : Double, y~ : Double, w~ : Double, h~ : Double)
+  ClipPop
+}
+
+#derive(Eq)
+pub(all) enum Event {
+  Click
+  Input
+  Submit
+}
+pub fn Event::equal(Self, Self) -> Bool
+pub fn Event::not_equal(Self, Self) -> Bool
+
+pub(all) struct Frame {
+  commands : Array[DrawCmd]
+  input : InputOverlay?
+}
+
+pub(all) enum Handler[Msg] {
+  Simple(Msg)
+  Text((String) -> Msg)
+}
+
+pub(all) struct InputOverlay {
+  x : Double
+  y : Double
+  w : Double
+  h : Double
+  value : String
+  placeholder : String
+  focused : Bool
+}
+
+pub(all) struct Instance[Msg] {
+  id : Int32
+  kind : Kind
+  key : String
+  children : Array[Instance[Msg]]
+}
+
+#derive(Eq)
+pub(all) enum Kind {
+  Column
+  Row
+  Overlay
+  Scroll
+  Text
+  Button
+  TextInput
+  Image
+  Spacer
+  Custom(String)
+}
+pub fn Kind::equal(Self, Self) -> Bool
+pub fn Kind::not_equal(Self, Self) -> Bool
+
+pub(all) struct Node[Msg] {
+  kind : Kind
+  key : String
+  props : Array[Prop]
+  on : Array[(Event, Handler[Msg])]
+  text : String
+  children : Array[Node[Msg]]
+}
+pub fn[Msg] Node::keyed(Self[Msg], String) -> Self[Msg]
+pub fn[Msg] Node::new(Kind, key? : String, props? : Array[Prop], on? : Array[(Event, Handler[Msg])], text? : String, children? : Array[Self[Msg]]) -> Self[Msg]
+
+pub(all) enum Op {
+  Create(id~ : Int32, parent~ : Int32, index~ : Int32, kind~ : Kind, key~ : String, props~ : Array[Prop], text~ : String, on~ : Array[(Event, Int32)])
+  Update(id~ : Int32, props~ : Array[Prop], text~ : String, on~ : Array[(Event, Int32)])
+  Remove(id~ : Int32)
+}
+pub fn Op::target(Self) -> Int32
+
+#derive(Eq)
+pub(all) enum Prop {
+  Width(Size)
+  Height(Size)
+  Gap(Double)
+  Padding(Double)
+  FontSize(Double)
+  Bold(Bool)
+  Color(UInt32)
+  Background(UInt32)
+  Placeholder(String)
+  Value(String)
+  CornerRadius(Double)
+  Focused(Bool)
+  AnchorBottom(Bool)
+}
+pub fn Prop::equal(Self, Self) -> Bool
+pub fn Prop::not_equal(Self, Self) -> Bool
+
+pub(all) struct Reconciler[Msg] {
+  mut next_id : Int32
+  handlers : Map[Int32, Handler[Msg]]
+  mut instances : Array[Instance[Msg]]
+}
+pub fn[Msg] Reconciler::handler(Self[Msg], Int32) -> Handler[Msg]?
+pub fn[Msg] Reconciler::new() -> Self[Msg]
+pub fn[Msg] Reconciler::render(Self[Msg], Array[Node[Msg]], Int32, Array[Op]) -> Unit
+
+pub(all) struct Runtime[Model, Msg] {
+  mut model : Model
+  update : (Msg, Model) -> Model
+  view : (Model) -> Array[Node[Msg]]
+  reconciler : Reconciler[Msg]
+  mut pending : Array[Op]
+  mount : Int32
+}
+pub fn[Model, Msg] Runtime::dispatch(Self[Model, Msg], Msg) -> Unit
+pub fn[Model, Msg] Runtime::dispatch_event(Self[Model, Msg], Int32, String) -> Bool
+pub fn[Model, Msg] Runtime::drain(Self[Model, Msg]) -> Array[Op]
+pub fn[Model, Msg] Runtime::get_model(Self[Model, Msg]) -> Model
+pub fn[Model, Msg] Runtime::new(Model, (Msg, Model) -> Model, (Model) -> Array[Node[Msg]], mount? : Int32) -> Self[Model, Msg]
+pub fn[Model, Msg] Runtime::start(Self[Model, Msg]) -> Array[Op]
+
+#derive(Eq)
+pub(all) enum Size {
+  Auto
+  Px(Double)
+  Fill
+}
+pub fn Size::equal(Self, Self) -> Bool
+pub fn Size::not_equal(Self, Self) -> Bool
+
+// Type aliases
+
+// Traits

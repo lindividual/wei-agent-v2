@@ -1,0 +1,44 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/deng/shell"
+
+import {
+  "wei/deng/core",
+}
+
+// Values
+pub fn deng_dirty() -> Int32
+
+pub fn deng_frame(Double, Double) -> String
+
+pub fn deng_input(String) -> Unit
+
+pub fn deng_input_focused() -> Unit
+
+pub fn deng_key(String) -> Unit
+
+pub fn deng_submit() -> Unit
+
+pub fn deng_tap(Double, Double) -> Unit
+
+pub fn deng_wheel(Double, Double, Double) -> Unit
+
+pub fn invalidate() -> Unit
+
+pub fn register(&ShellApp) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
+pub(open) trait ShellApp {
+  fn tap(Self, Double, Double) -> Unit
+  fn wheel(Self, Double, Double, Double) -> Unit
+  fn input(Self, String) -> Unit
+  fn submit(Self) -> Unit
+  fn key(Self, String) -> Unit
+  fn input_focused(Self) -> Unit
+  fn render(Self, Double, Double, (String, Double, Bool, Double) -> (Double, Double)) -> @core.Frame
+}

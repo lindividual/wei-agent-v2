@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/deng/mac"
+
+// Values
+pub fn deng_frame(Double, Double) -> String
+
+pub fn deng_input(String, Double, Double) -> String
+
+pub fn deng_submit(Double, Double) -> String
+
+pub fn deng_tap(Double, Double, Double, Double) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

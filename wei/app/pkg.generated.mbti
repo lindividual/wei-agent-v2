@@ -1,0 +1,77 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/agent/app"
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/debug",
+  "wei/agent/kernel",
+  "wei/deng/core",
+  "wei/deng/shell",
+}
+
+// Values
+pub fn compose(String) -> WeiApp raise
+
+pub fn install_root_group(@async.TaskGroup[Unit]) -> Unit
+
+pub fn spawn_turn(@kernel.Conversation, String, WeiApp) -> Bool
+
+pub fn update(Msg, AppModel) -> AppModel
+
+pub fn view(AppModel) -> Array[@core.Node[Msg]]
+
+// Errors
+
+// Types and methods
+#derive(Show, @debug.Debug)
+pub(all) struct AppModel {
+  items : Array[ItemView]
+  draft : String
+  dock_active : Bool
+  sending : Bool
+  notice : String
+}
+pub fn AppModel::new() -> Self
+
+#derive(Show, @debug.Debug)
+pub(all) struct ItemView {
+  id : String
+  is_user : Bool
+  text : String
+  reasoning : String
+  streaming : Bool
+  error : String
+}
+
+#derive(Show, @debug.Debug)
+pub(all) enum Msg {
+  EditDraft(String)
+  SubmitComposer
+  ActivateDock
+  CloseDock
+  ItemAppended(id~ : String, is_user~ : Bool, text~ : String)
+  Delta(id~ : String, text~ : String)
+  Reasoning(id~ : String, text~ : String)
+  TurnEnded(id~ : String)
+  TurnFailed(id~ : String, message~ : String)
+  NoticeMsg(String)
+}
+
+pub(all) struct WeiApp {
+  canvas : @core.CanvasApp[AppModel, Msg]
+  conv : @kernel.Conversation?
+}
+pub fn WeiApp::dispatch(Self, Msg) -> Unit
+pub fn WeiApp::get_model(Self) -> AppModel
+pub fn WeiApp::new(@kernel.Conversation?) -> Self
+pub fn WeiApp::on_conv_event(Self, @kernel.ConvEvent) -> Unit
+
+pub(all) struct WeiShellApp {
+  app : WeiApp
+}
+pub fn WeiShellApp::new(WeiApp) -> Self
+pub impl @shell.ShellApp for WeiShellApp
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/x/encoding",
+  "moonbitlang/x/fs",
+}
+
+options(
+  "native-stub": [ "posix.c" ],
+  targets: { "posix_ffi.mbt": [ "native" ] },
+)

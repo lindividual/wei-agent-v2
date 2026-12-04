@@ -1,0 +1,11 @@
+import {
+  "wei/deng/core",
+  "moonbitlang/core/json",
+}
+
+options(
+  "native-stub": [ "measure_stub.c" ],
+  targets: { "shell.mbt": [ "native" ] },
+)
+
+pkgtype(kind: "foreign_library")

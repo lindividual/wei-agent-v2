@@ -1,0 +1,13 @@
+import {
+  "wei/deng/core",
+  "wei/agent/kernel",
+  "wei/agent/sys" @sysposix,
+  "moonbitlang/async",
+  "wei/deng/shell",
+}
+
+options(
+  link: { "native": { "cc-link-flags": "-lsqlite3" } },
+)
+
+pkgtype(kind: "library")

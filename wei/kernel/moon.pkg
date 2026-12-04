@@ -1,0 +1,18 @@
+import {
+  "moonbitlang/async/http",
+  "moonbitlang/async",
+  "moonbitlang/async/socket",
+  "daqing/sqlite",
+  "moonbitlang/x/uuid",
+  "moonbitlang/x/encoding",
+  "moonbitlang/x/fs",
+  "moonbitlang/x/sys",
+  "wei/agent/sys" @sysposix,
+  "moonbitlang/core/json",
+}
+
+options(
+  link: { "native": { "cc-link-flags": "-lsqlite3" } },
+)
+
+pkgtype(kind: "library")

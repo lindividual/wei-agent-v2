@@ -1,0 +1,627 @@
+{
+  "source_dir": "/Users/haolin/Documents/Wei Agent/deng",
+  "name": "wei/deng",
+  "packages": [
+    {
+      "is-main": false,
+      "is-third-party": false,
+      "root-path": "/Users/haolin/Documents/Wei Agent/deng/core",
+      "root": "wei/deng",
+      "rel": "core",
+      "files": {
+        "/Users/haolin/Documents/Wei Agent/deng/core/canvas.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/layout.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/op.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/reconcile.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/render.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/runtime.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/ui.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        }
+      },
+      "wbtest-files": {},
+      "test-files": {
+        "/Users/haolin/Documents/Wei Agent/deng/core/core_test.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        },
+        "/Users/haolin/Documents/Wei Agent/deng/core/layout_test.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        }
+      },
+      "mbt-md-files": {},
+      "deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "wbtest-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "test-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "artifact": "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi",
+      "check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "/Users/haolin/Documents/Wei Agent/deng/core/canvas.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/layout.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/op.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/reconcile.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/render.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/runtime.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/ui.mbt",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi",
+        "-pkg",
+        "wei/deng/core",
+        "-pkg-type",
+        "library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/core:/Users/haolin/Documents/Wei Agent/deng/core",
+        "-target",
+        "native",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "wbtest-check-command": null,
+      "test-check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "/Users/haolin/Documents/Wei Agent/deng/core/core_test.mbt",
+        "/Users/haolin/Documents/Wei Agent/deng/core/layout_test.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/canvas.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/layout.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/op.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/reconcile.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/render.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/runtime.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/core/ui.mbt",
+        "-include-doctests",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.blackbox_test.mi",
+        "-pkg",
+        "wei/deng/core_blackbox_test",
+        "-pkg-type",
+        "library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/core_blackbox_test:/Users/haolin/Documents/Wei Agent/deng/core",
+        "-target",
+        "native",
+        "-blackbox-test",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "supported-targets": [
+        "Wasm",
+        "WasmGC",
+        "Js",
+        "Native",
+        "LLVM"
+      ]
+    },
+    {
+      "is-main": false,
+      "is-third-party": false,
+      "root-path": "/Users/haolin/Documents/Wei Agent/deng/demo",
+      "root": "wei/deng",
+      "rel": "demo",
+      "files": {
+        "/Users/haolin/Documents/Wei Agent/deng/demo/chat.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        }
+      },
+      "wbtest-files": {},
+      "test-files": {
+        "/Users/haolin/Documents/Wei Agent/deng/demo/chat_test.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        }
+      },
+      "mbt-md-files": {},
+      "deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        },
+        {
+          "path": "wei/deng/core",
+          "alias": "core",
+          "fspath": "/Users/haolin/Documents/Wei Agent/deng/core"
+        }
+      ],
+      "wbtest-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "test-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "artifact": "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi",
+      "check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "/Users/haolin/Documents/Wei Agent/deng/demo/chat.mbt",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi",
+        "-pkg",
+        "wei/deng/demo",
+        "-pkg-type",
+        "library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/demo:/Users/haolin/Documents/Wei Agent/deng/demo",
+        "-target",
+        "native",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "wbtest-check-command": null,
+      "test-check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "/Users/haolin/Documents/Wei Agent/deng/demo/chat_test.mbt",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/demo/chat.mbt",
+        "-include-doctests",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.blackbox_test.mi",
+        "-pkg",
+        "wei/deng/demo_blackbox_test",
+        "-pkg-type",
+        "library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi:demo",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/demo_blackbox_test:/Users/haolin/Documents/Wei Agent/deng/demo",
+        "-target",
+        "native",
+        "-blackbox-test",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "supported-targets": [
+        "Wasm",
+        "WasmGC",
+        "Js",
+        "Native",
+        "LLVM"
+      ]
+    },
+    {
+      "is-main": false,
+      "is-third-party": false,
+      "root-path": "/Users/haolin/Documents/Wei Agent/deng/mac",
+      "root": "wei/deng",
+      "rel": "mac",
+      "files": {
+        "/Users/haolin/Documents/Wei Agent/deng/mac/bridge.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        }
+      },
+      "wbtest-files": {},
+      "test-files": {},
+      "mbt-md-files": {},
+      "deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        },
+        {
+          "path": "wei/deng/core",
+          "alias": "core",
+          "fspath": "/Users/haolin/Documents/Wei Agent/deng/core"
+        },
+        {
+          "path": "wei/deng/demo",
+          "alias": "demo",
+          "fspath": "/Users/haolin/Documents/Wei Agent/deng/demo"
+        }
+      ],
+      "wbtest-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "test-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "artifact": "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/mac/mac.mi",
+      "check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "/Users/haolin/Documents/Wei Agent/deng/mac/bridge.mbt",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/mac/mac.mi",
+        "-pkg",
+        "wei/deng/mac",
+        "-pkg-type",
+        "foreign_library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi:demo",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/mac:/Users/haolin/Documents/Wei Agent/deng/mac",
+        "-target",
+        "native",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "wbtest-check-command": null,
+      "test-check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/mac/bridge.mbt",
+        "-include-doctests",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/mac/mac.blackbox_test.mi",
+        "-pkg",
+        "wei/deng/mac_blackbox_test",
+        "-pkg-type",
+        "foreign_library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi:demo",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/mac/mac.mi:mac",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/mac_blackbox_test:/Users/haolin/Documents/Wei Agent/deng/mac",
+        "-target",
+        "native",
+        "-blackbox-test",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "supported-targets": [
+        "Wasm",
+        "WasmGC",
+        "Js",
+        "Native",
+        "LLVM"
+      ]
+    },
+    {
+      "is-main": false,
+      "is-third-party": false,
+      "root-path": "/Users/haolin/Documents/Wei Agent/deng/web",
+      "root": "wei/deng",
+      "rel": "web",
+      "files": {
+        "/Users/haolin/Documents/Wei Agent/deng/web/bridge.mbt": {
+          "backend": [
+            "Wasm",
+            "WasmGC",
+            "Js",
+            "Native",
+            "LLVM"
+          ],
+          "optlevel": [
+            "Release",
+            "Debug"
+          ]
+        }
+      },
+      "wbtest-files": {},
+      "test-files": {},
+      "mbt-md-files": {},
+      "deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        },
+        {
+          "path": "wei/deng/core",
+          "alias": "core",
+          "fspath": "/Users/haolin/Documents/Wei Agent/deng/core"
+        },
+        {
+          "path": "wei/deng/demo",
+          "alias": "demo",
+          "fspath": "/Users/haolin/Documents/Wei Agent/deng/demo"
+        }
+      ],
+      "wbtest-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "test-deps": [
+        {
+          "path": "moonbitlang/core/prelude",
+          "alias": "prelude",
+          "fspath": "/Users/haolin/.moon/lib/core/prelude"
+        }
+      ],
+      "artifact": "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/web/web.mi",
+      "check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "/Users/haolin/Documents/Wei Agent/deng/web/bridge.mbt",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/web/web.mi",
+        "-pkg",
+        "wei/deng/web",
+        "-pkg-type",
+        "foreign_library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi:demo",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-pkg-sources",
+        "wei/deng/web:/Users/haolin/Documents/Wei Agent/deng/web",
+        "-target",
+        "native",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "wbtest-check-command": null,
+      "test-check-command": [
+        "check",
+        "-error-format",
+        "json",
+        "-doctest-only",
+        "/Users/haolin/Documents/Wei Agent/deng/web/bridge.mbt",
+        "-include-doctests",
+        "-o",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/web/web.blackbox_test.mi",
+        "-pkg",
+        "wei/deng/web_blackbox_test",
+        "-pkg-type",
+        "foreign_library",
+        "-std-path",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/core/core.mi:core",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/demo/demo.mi:demo",
+        "-i",
+        "/Users/haolin/.moon/lib/core/_build/native/release/bundle/prelude/prelude.mi:prelude",
+        "-i",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/web/web.mi:web",
+        "-pkg-sources",
+        "wei/deng/web_blackbox_test:/Users/haolin/Documents/Wei Agent/deng/web",
+        "-target",
+        "native",
+        "-blackbox-test",
+        "-workspace-path",
+        "/Users/haolin/Documents/Wei Agent/deng",
+        "-all-pkgs",
+        "/Users/haolin/Documents/Wei Agent/deng/_build/native/debug/check/all_pkgs.json"
+      ],
+      "supported-targets": [
+        "Wasm",
+        "WasmGC",
+        "Js",
+        "Native",
+        "LLVM"
+      ]
+    }
+  ],
+  "deps": [],
+  "backend": "native",
+  "opt_level": "debug",
+  "source": null
+}

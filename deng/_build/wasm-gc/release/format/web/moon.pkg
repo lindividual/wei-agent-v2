@@ -1,0 +1,10 @@
+import {
+  "wei/deng/core",
+  "wei/deng/demo",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)
