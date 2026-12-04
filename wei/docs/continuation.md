@@ -55,3 +55,29 @@
 3. poll 20ms cap 的正解（mach port 唤醒）
 4. serve_debug port 0 支持
 5. settle 命令（静止态查询）
+
+
+## 2026-12-04 深夜：真实路径排障进展（未完成，精确现场）
+
+### 已确认的事实（全部有证据）
+1. **渲染管线完全正确**：窗口级截图（screencapture -l<wid>，比桌面截图清晰得多）证明气泡/标题/✕/发送按钮全部正确渲染，文字颜色 alpha 全部 ff 无问题
+2. **模型/kernel/流式全部正确**：state 命令读到的 items/draft/sending 与帧内容一致
+3. 已修复并验证 compile：becomeFirstResponder 确定性激活、on_conv_event 调 @shell.invalidate()（此前异步路径从不触发重绘——机械测试测不到因为 bridge frame 查询绕过脏标记）、applyFrame 不再清空 IME 组合态（hasMarkedText 守卫）
+
+### 用户报告仍未解决的两个症状（二进制确认含修复，进程唯一）
+1. 用户气泡在回复到达时才出现，而非 submit 后立即出现
+2. 首次聚焦中文输入吞字
+
+### 强烈怀疑方向（按优先级）
+- **重绘时序的实证缺口**：需要「注入 submit + screencapture -l 连拍」确定气泡可见的精确时刻。bridge 无法观测重绘（测试缺口），但连拍截图可以补上
+- kernel conv.say() 里用户 item 的 append 时机——是否真在 task 启动后立即写？还是等什么
+- IME 吞字：激活时机修复后布局不再跳动，但`input.frame = ...` 每帧重设是否仍会重置 field editor——若还会，需要只在 rect 变化时才赋值
+- **20ms poll cap 的连锁效应**：repaint 检查在 poll 尾部，但 sendEvent 内联的 FFI 调用与 frame pull 的次序值得复查
+
+### 关键工具用法（下次直接用）
+- 窗口截图：`WID=$(swift /tmp/winid.swift)` 然后 `screencapture -o -l$WID out.png`（winid.swift 在 /tmp，重建：CGWindowList 按 owner==Wei 取 kCGWindowNumber）
+- state 查询：`printf '{"cmd":"state"}\n' | nc -w2 127.0.0.1 9877`
+- frame 全文：`{"cmd":"frame"}` 同上
+
+### 教训
+- 「机械测试全绿」覆盖不了重绘路径——bridge frame 查询绕过脏标记。agent-native 契约需要把 repaint 计数/脏标记状态纳入可观测面（对接 Exact 的 perf/frames 思路）
