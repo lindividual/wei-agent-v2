@@ -115,7 +115,7 @@ fn[Msg] emit_box(
       }
       let color = match prop_color(b.node.props, "color") {
         Some(c) => c
-        None => 0x000000U
+        None => rgb(0, 0, 0)
       }
       let bold = {
         let mut found = false
@@ -146,7 +146,7 @@ fn[Msg] emit_box(
       // buttons get a chrome rect even without explicit background
       if prop_color(b.node.props, "background") is None {
         commands.push(
-          Rect(x=b.x, y=b.y, w=b.w, h=b.h, color=0x0A84FFU, radius=8.0),
+          Rect(x=b.x, y=b.y, w=b.w, h=b.h, color=rgb(10, 132, 255), radius=8.0),
         )
       }
       let size = 14.0
@@ -157,7 +157,7 @@ fn[Msg] emit_box(
           text=b.node.text,
           size~,
           bold=false,
-          color=0xFFFFFFU,
+          color=rgb(255, 255, 255),
           max_w=b.w,
         ),
       )

@@ -67,10 +67,10 @@ pub fn chat_update(msg : ChatMsg, model : ChatModel) -> ChatModel {
 
 ///|
 fn bubble(m : Message) -> @core.Node[ChatMsg] {
-  let bg = if m.outgoing { 0x0A84FFU } else { 0xE9E9EBU }
+  let bg = if m.outgoing { @core.rgb(10, 132, 255) } else { @core.rgb(233, 233, 235) }
   @core.column(
     [
-      @core.text(m.author, props=[@core.FontSize(11.0), @core.Color(0x8E8E93U)]),
+      @core.text(m.author, props=[@core.FontSize(11.0), @core.Color(@core.rgb(142, 142, 147))]),
       @core.text(m.body, props=[@core.FontSize(15.0)]),
     ],
     props=[

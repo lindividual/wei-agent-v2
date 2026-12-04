@@ -8,4 +8,4 @@ options(
   targets: { "shell.mbt": [ "native" ] },
 )
 
-pkgtype(kind: "foreign_library")
+pkgtype(kind: "library")

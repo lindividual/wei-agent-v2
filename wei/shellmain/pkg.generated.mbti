@@ -6,6 +6,22 @@ import {
 }
 
 // Values
+pub fn exp_dirty() -> Int32
+
+pub fn exp_frame(Double, Double) -> String
+
+pub fn exp_input(String) -> Unit
+
+pub fn exp_input_focused() -> Unit
+
+pub fn exp_key(String) -> Unit
+
+pub fn exp_submit() -> Unit
+
+pub fn exp_tap(Double, Double) -> Unit
+
+pub fn exp_wheel(Double, Double, Double) -> Unit
+
 pub fn wei_run() -> Int32
 
 // Errors

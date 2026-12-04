@@ -145,8 +145,7 @@ fn with_app(f : (&ShellApp) -> Unit) -> Unit {
 }
 
 ///|
-#export_name("deng_frame")
-pub fn deng_frame(width : Double, height : Double) -> String {
+pub fn handle_frame(width : Double, height : Double) -> String {
   match current.val {
     Some(app) => {
       dirty.val = false
@@ -160,8 +159,7 @@ pub fn deng_frame(width : Double, height : Double) -> String {
 /// Whether the model changed since the last frame pull. The shell
 /// checks this after every event-loop wake — cheap, and correct for
 /// updates that arrive with no shell-visible cause (async streaming).
-#export_name("deng_dirty")
-pub fn deng_dirty() -> Int32 {
+pub fn is_dirty() -> Int32 {
   if dirty.val {
     1
   } else {
@@ -170,37 +168,31 @@ pub fn deng_dirty() -> Int32 {
 }
 
 ///|
-#export_name("deng_tap")
-pub fn deng_tap(x : Double, y : Double) -> Unit {
+pub fn handle_tap(x : Double, y : Double) -> Unit {
   with_app(fn(app) { app.tap(x, y) })
 }
 
 ///|
-#export_name("deng_wheel")
-pub fn deng_wheel(x : Double, y : Double, delta_y : Double) -> Unit {
+pub fn handle_wheel(x : Double, y : Double, delta_y : Double) -> Unit {
   with_app(fn(app) { app.wheel(x, y, delta_y) })
 }
 
 ///|
-#export_name("deng_input")
-pub fn deng_input(text : String) -> Unit {
+pub fn handle_input(text : String) -> Unit {
   with_app(fn(app) { app.input(text) })
 }
 
 ///|
-#export_name("deng_submit")
-pub fn deng_submit() -> Unit {
+pub fn handle_submit() -> Unit {
   with_app(fn(app) { app.submit() })
 }
 
 ///|
-#export_name("deng_key")
-pub fn deng_key(name : String) -> Unit {
+pub fn handle_key(name : String) -> Unit {
   with_app(fn(app) { app.key(name) })
 }
 
 ///|
-#export_name("deng_input_focused")
-pub fn deng_input_focused() -> Unit {
+pub fn handle_input_focused() -> Unit {
   with_app(fn(app) { app.input_focused() })
 }

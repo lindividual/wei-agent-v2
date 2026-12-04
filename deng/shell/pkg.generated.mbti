@@ -6,23 +6,23 @@ import {
 }
 
 // Values
-pub fn deng_dirty() -> Int32
+pub fn handle_frame(Double, Double) -> String
 
-pub fn deng_frame(Double, Double) -> String
+pub fn handle_input(String) -> Unit
 
-pub fn deng_input(String) -> Unit
+pub fn handle_input_focused() -> Unit
 
-pub fn deng_input_focused() -> Unit
+pub fn handle_key(String) -> Unit
 
-pub fn deng_key(String) -> Unit
+pub fn handle_submit() -> Unit
 
-pub fn deng_submit() -> Unit
+pub fn handle_tap(Double, Double) -> Unit
 
-pub fn deng_tap(Double, Double) -> Unit
-
-pub fn deng_wheel(Double, Double, Double) -> Unit
+pub fn handle_wheel(Double, Double, Double) -> Unit
 
 pub fn invalidate() -> Unit
+
+pub fn is_dirty() -> Int32
 
 pub fn register(&ShellApp) -> Unit
 

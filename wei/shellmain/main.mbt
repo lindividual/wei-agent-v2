@@ -56,7 +56,7 @@ pub impl @extloop.ExternalEventLoop for AppKitLoop with fn terminate(self) {
 }
 
 ///|
-async fn app_main() -> Unit {
+fn compose_and_register() -> Unit {
   let root = @kernel.runtime_root() catch {
     _ => {
       println("无法确定运行目录（HOME 未设置）")
@@ -69,8 +69,12 @@ async fn app_main() -> Unit {
       return
     }
   }
-  let shell_app = @app.WeiShellApp::new(app)
-  @shell.register(shell_app)
+  @shell.register(@app.WeiShellApp::new(app))
+}
+
+///|
+async fn app_main() -> Unit {
+  compose_and_register()
   @async.with_task_group(group => {
     @app.install_root_group(group)
     // the loop's life is the shell's life: poll returns events until
@@ -84,12 +88,77 @@ async fn app_main() -> Unit {
 ///|
 /// The shell calls this once, after its own initialization, and it does
 /// not return until the application quits.
+/// Composition without the loop: harnesses and in-process tests drive
+/// the FFI surface directly without surrendering the thread.
+#export_name("wei_init")
+pub fn wei_init() -> Int32 {
+  compose_and_register()
+  0
+}
+
+///|
 #export_name("wei_run")
 pub fn wei_run() -> Int32 {
   if shell_init() != 0 {
     return 1
   }
+  // registration happens inside the async main so the task group
+  // and the app share one lifetime
   @async.set_external_event_loop(AppKitLoop::{ dead: false, })
   @async.run_async_main(app_main)
   0
+}
+
+///|
+/// The binary's FFI surface. Exports only survive whole-program
+/// compilation when they live in the final foreign-library target —
+/// which is exactly where they belong architecturally: the composition
+/// root owns what the binary exposes, the framework provides mechanism.
+
+///|
+#export_name("deng_frame")
+pub fn exp_frame(width : Double, height : Double) -> String {
+  @shell.handle_frame(width, height)
+}
+
+///|
+#export_name("deng_dirty")
+pub fn exp_dirty() -> Int {
+  @shell.is_dirty()
+}
+
+///|
+#export_name("deng_tap")
+pub fn exp_tap(x : Double, y : Double) -> Unit {
+  @shell.handle_tap(x, y)
+}
+
+///|
+#export_name("deng_wheel")
+pub fn exp_wheel(x : Double, y : Double, delta_y : Double) -> Unit {
+  @shell.handle_wheel(x, y, delta_y)
+}
+
+///|
+#export_name("deng_input")
+pub fn exp_input(text : String) -> Unit {
+  @shell.handle_input(text)
+}
+
+///|
+#export_name("deng_submit")
+pub fn exp_submit() -> Unit {
+  @shell.handle_submit()
+}
+
+///|
+#export_name("deng_key")
+pub fn exp_key(name : String) -> Unit {
+  @shell.handle_key(name)
+}
+
+///|
+#export_name("deng_input_focused")
+pub fn exp_input_focused() -> Unit {
+  @shell.handle_input_focused()
 }

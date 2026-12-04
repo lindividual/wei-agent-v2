@@ -11,3 +11,6 @@ eval/last/
 eval/live-last/
 eval/live-last/
 eval/viewer.html
+.mooncakes/
+_build/
+wei/shell/macos/WeiShell/
