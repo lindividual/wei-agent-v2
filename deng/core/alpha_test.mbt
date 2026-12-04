@@ -20,7 +20,7 @@ priv enum AlphaMsg {
 
 ///|
 test "no emitted command carries a zero-alpha color" {
-  let view = fn(_m : Int) -> Array[@core.Node[AlphaMsg]] {
+  let view = fn(_m : Int32) -> Array[@core.Node[AlphaMsg]] {
     [
       @core.column([
         @core.text("plain text, default color"),

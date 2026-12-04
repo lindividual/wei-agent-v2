@@ -77,6 +77,20 @@ async fn app_main() -> Unit {
   compose_and_register()
   @async.with_task_group(group => {
     @app.install_root_group(group)
+    // agent-native introspection: only when explicitly enabled.
+    // The debug bridge can drive every interaction an agent can —
+    // see deng/shell/debug.mbt for the protocol and its threat model.
+    match @sys.get_env_var("WEI_DEBUG_PORT") {
+      Some(port_text) =>
+        try {
+          let port = @string.parse_int(port_text)
+          group.spawn_bg(() => @shell.serve_debug(port))
+          println("debug bridge on 127.0.0.1:\{port}")
+        } catch {
+          _ => println("WEI_DEBUG_PORT is not a number: " + port_text)
+        }
+      None => ()
+    }
     // the loop's life is the shell's life: poll returns events until
     // the window closes, and the shell's terminate hook ends us
     for ;; {
@@ -123,7 +137,7 @@ pub fn exp_frame(width : Double, height : Double) -> String {
 
 ///|
 #export_name("deng_dirty")
-pub fn exp_dirty() -> Int {
+pub fn exp_dirty() -> Int32 {
   @shell.is_dirty()
 }
 

@@ -1,0 +1,111 @@
+///|
+/// The debug bridge: agent-native introspection and control.
+///
+/// A desktop UI framework that agents cannot drive themselves is a
+/// framework agents cannot iterate on. This server mirrors the FFI
+/// surface over a loopback socket: the same dispatch functions the
+/// shell's real events use, plus frame queries that return structured
+/// visual state (every rect/text with coordinates — far more useful
+/// to an agent than a screenshot).
+///
+/// Security: loopback only, and only started when the host process
+/// explicitly asks (wei reads WEI_DEBUG_PORT). Anyone who can reach
+/// the socket can drive the app — it is a development instrument,
+/// not a production feature.
+
+///|
+/// Newline-delimited JSON in both directions. Every request is one
+/// line; every response is one line. Commands:
+///   {"cmd":"input","text":"…"}   {"cmd":"submit"}
+///   {"cmd":"key","key":"escape"} {"cmd":"tap","x":1,"y":2}
+///   {"cmd":"wheel","x":1,"y":2,"dy":-10}
+///   {"cmd":"input_focused"}      {"cmd":"frame"}    {"cmd":"ping"}
+async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
+  for ;; {
+    let line = match conn.read_until("\n") {
+      Some(l) => l
+      None => return
+    }
+    let response = dispatch_debug(line)
+    conn.write(response + "\n")
+  }
+}
+
+///|
+fn json_num(obj : Map[String, Json], key : String) -> Double? {
+  match obj.get(key) {
+    Some(Number(n, ..)) => Some(n)
+    _ => None
+  }
+}
+
+///|
+fn dispatch_debug(line : String) -> String {
+  let json = @json.parse(line) catch {
+    _ => return "{\"ok\":false,\"error\":\"bad json\"}"
+  }
+  guard json is Object(obj) else {
+    return "{\"ok\":false,\"error\":\"not an object\"}"
+  }
+  let cmd = match obj.get("cmd") {
+    Some(String(s)) => s
+    _ => return "{\"ok\":false,\"error\":\"missing cmd\"}"
+  }
+  match cmd {
+    "ping" => "{\"ok\":true,\"pong\":1}"
+    "input" =>
+      match obj.get("text") {
+        Some(String(text)) => {
+          handle_input(text)
+          "{\"ok\":true}"
+        }
+        _ => "{\"ok\":false,\"error\":\"missing text\"}"
+      }
+    "submit" => {
+      handle_submit()
+      "{\"ok\":true}"
+    }
+    "key" =>
+      match obj.get("key") {
+        Some(String(name)) => {
+          handle_key(name)
+          "{\"ok\":true}"
+        }
+        _ => "{\"ok\":false,\"error\":\"missing key\"}"
+      }
+    "tap" =>
+      match (json_num(obj, "x"), json_num(obj, "y")) {
+        (Some(x), Some(y)) => {
+          handle_tap(x, y)
+          "{\"ok\":true}"
+        }
+        _ => "{\"ok\":false,\"error\":\"missing x/y\"}"
+      }
+    "wheel" =>
+      match (json_num(obj, "x"), json_num(obj, "y"), json_num(obj, "dy")) {
+        (Some(x), Some(y), Some(dy)) => {
+          handle_wheel(x, y, dy)
+          "{\"ok\":true}"
+        }
+        _ => "{\"ok\":false,\"error\":\"missing x/y/dy\"}"
+      }
+    "input_focused" => {
+      handle_input_focused()
+      "{\"ok\":true}"
+    }
+    "frame" =>
+      // splice the frame in as a nested object: it is already JSON,
+      // re-encoding it as a string would double-escape a large payload
+      "{\"ok\":true,\"frame\":" + render_frame_cached() + "}"
+    _ => "{\"ok\":false,\"error\":\"unknown cmd\"}"
+  }
+}
+
+///|
+/// Serve the debug protocol until the process exits. Spawned by the
+/// host app only when explicitly enabled; never on by default.
+pub async fn serve_debug(port : Int32) -> Unit {
+  let addr = @socket.Addr::parse("127.0.0.1:\{port}")
+  let server = @socket.TcpServer::TcpServer(addr, reuse_addr=true)
+  server.run_forever((conn, _addr) => handle_debug_conn(conn))
+}

@@ -1,13 +1,15 @@
 import {
+  "moonbitlang/x/sys",
   "wei/agent/app",
   "wei/agent/kernel",
   "wei/deng/shell",
   "moonbitlang/async",
+  "moonbitlang/core/string",
   "moonbitlang/async/external_loop_integration" @extloop,
 }
 
 options(
-  "native-stub": ["shell_stub.c"],
+  "native-stub": [ "shell_stub.c" ],
   link: { "native": { "cc-link-flags": "-lsqlite3" } },
 )
 

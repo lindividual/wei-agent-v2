@@ -28,3 +28,30 @@
 
 - `moon test --target native`：51/51 全绿基线（kernel 27 + app 6 + deng 18 左右）
 - kernel 端到端测试是真实本地 SSE 服务器，不是 mock——传输改动后必须保持这个性质
+
+
+## 2026-12-04 更新：debug bridge + 流式端到端打通
+
+### 里程碑
+- **M2-C2 通过**：真 provider（DeepSeek）流式对话端到端验证，全程机械驱动无人工（wei/test/debug_drive.py）
+- **debug bridge**（deng/shell/debug.mbt）：loopback TCP JSON 协议，命令镜像 FFI 表面 + frame 查询。`WEI_DEBUG_PORT` 环境变量启用。这是 agent-native 框架的基石——agent 可自测交互
+- Exact（expo/exact）调研完成：agent 契约十操作。差距与路线图：语义树+testId 寻址（P0）、state 内省（TEA 免费）、settle/确定性时钟（分层）、tools/intents。debug bridge 是其地基
+
+### 关键根因（血泪级别，勿再踩）
+1. **`NSApp.postEvent` 唤不醒安静应用的 mach_msg 等待**——posted event 只进内存队列不 signal mach port 集合。waiter 线程已检测到事件、调了 wakeup、主线程永远不醒。临时方案：poll 超时上限 20ms（契约允许提前返回）。正解待做：CFRunLoopWakeUp 已加但不足以唤醒 DPS 等待，可能需要 mach port 或 runloop source 方案
+2. **async 生态**: bind 走线程池（非阻塞 IO 也走），完成通知链：worker→event bus→waiter 线程→wakeup callback→主循环 poll 返回→get_events→reschedule
+3. **moonbit 字符串是 UTF-16**——`strings(1)` 验证二进制内容会误报，用 utf-16-le 编码搜索
+4. spawn_bg 闭包内 async fn 直接写即可；allow_failure=true 会静默吞错——调试期间先裸跑
+5. 测试里 serve_debug 用固定端口会泄漏 listener（结构化并发取消在 accept 上似乎不生效）；正确做法是 port 0 + 回读实际端口，待做。debug_wbtest 因此删除，debug_drive.py 是唯一回归
+
+### 状态
+- 53/53 测试绿。Wei.app 功能：窗口渲染、composer、AskDock 激活、IME、流式对话全通
+- 应用启动：WEI_DEBUG_PORT=9877 wei/shell/macos/WeiShell/Wei.app/Contents/MacOS/Wei
+- 验证：python3 wei/test/debug_drive.py
+
+### 下一步（优先级序）
+1. 语义树 + testId + 按名 tap + 结构化回报（Exact 对齐，最大 agent 效能杠杆）
+2. state 内省（TEA model dump 进 debug bridge）
+3. poll 20ms cap 的正解（mach port 唤醒）
+4. serve_debug port 0 支持
+5. settle 命令（静止态查询）

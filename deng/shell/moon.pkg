@@ -1,11 +1,13 @@
 import {
   "wei/deng/core",
   "moonbitlang/core/json",
+  "moonbitlang/async/socket",
+  "moonbitlang/async",
 }
 
 options(
   "native-stub": [ "measure_stub.c" ],
-  targets: { "shell.mbt": [ "native" ] },
+  targets: { "shell.mbt": [ "native" ], "debug.mbt": [ "native" ] },
 )
 
 pkgtype(kind: "library")

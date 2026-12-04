@@ -145,12 +145,31 @@ fn with_app(f : (&ShellApp) -> Unit) -> Unit {
 }
 
 ///|
+/// The shell knows the window size; the debug bridge does not. Cache
+/// the most recent frame size so frame queries render what the window
+/// actually shows.
+let last_size : Ref[(Double, Double)] = { val: (520.0, 680.0), }
+
+///|
 pub fn handle_frame(width : Double, height : Double) -> String {
   match current.val {
     Some(app) => {
       dirty.val = false
+      last_size.val = (width, height)
       frame_json(app.render(width, height, measure))
     }
+    None => "{\"commands\":[],\"input\":null}"
+  }
+}
+
+///|
+/// Render at the cached size WITHOUT clearing the dirty flag: a debug
+/// frame query is observation, not consumption — the shell must still
+/// repaint real changes on its own schedule.
+pub fn render_frame_cached() -> String {
+  let (w, h) = last_size.val
+  match current.val {
+    Some(app) => frame_json(app.render(w, h, measure))
     None => "{\"commands\":[],\"input\":null}"
   }
 }

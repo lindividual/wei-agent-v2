@@ -22,6 +22,8 @@ pub fn exp_tap(Double, Double) -> Unit
 
 pub fn exp_wheel(Double, Double, Double) -> Unit
 
+pub fn wei_init() -> Int32
+
 pub fn wei_run() -> Int32
 
 // Errors

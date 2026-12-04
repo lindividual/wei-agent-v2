@@ -26,6 +26,10 @@ pub fn is_dirty() -> Int32
 
 pub fn register(&ShellApp) -> Unit
 
+pub fn render_frame_cached() -> String
+
+pub async fn serve_debug(Int32) -> Unit
+
 // Errors
 
 // Types and methods

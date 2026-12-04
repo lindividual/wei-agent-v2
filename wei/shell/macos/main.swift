@@ -314,9 +314,13 @@ public func wei_shell_init() -> Int32 {
 @_cdecl("wei_shell_poll")
 public func wei_shell_poll(_ timeoutMs: Int32) -> Int32 {
   autoreleasepool {
-    let deadline = timeoutMs >= 0
-      ? Date().addingTimeInterval(Double(timeoutMs) / 1000.0)
-      : Date.distantFuture
+    // Cap the indefinite wait: a spurious return costs one cheap loop
+    // cycle, but a missed wakeup costs a stuck async runtime. AppKit's
+    // posted-event wakeup is not reliable from foreign threads even
+    // with CFRunLoopWakeUp; 20 ms is imperceptible for UI purposes and
+    // keeps streamed deltas responsive. Revisit if idle power matters.
+    let cappedMs = timeoutMs >= 0 ? min(timeoutMs, 20) : 20
+    let deadline = Date().addingTimeInterval(Double(cappedMs) / 1000.0)
     while true {
       let event = NSApp.nextEvent(matching: .any, until: deadline, inMode: .default, dequeue: true)
       guard let event else { break }
@@ -350,6 +354,12 @@ public func wei_shell_wakeup() {
   if let ev {
     NSApp.postEvent(ev, atStart: false)
   }
+  // postEvent only enqueues in memory — it does NOT signal the mach
+  // port set a quiet main thread is blocked on inside nextEvent.
+  // CFRunLoopWakeUp is the thread-safe primitive for exactly this.
+  // The posted event is still required: it persists, so a wakeup that
+  // races ahead of the wait still makes the next poll return at once.
+  CFRunLoopWakeUp(CFRunLoopGetMain())
 }
 
 @_cdecl("wei_shell_terminate")

@@ -15,14 +15,17 @@ fn probe_measure(
 
 ///|
 test "row: fill input leaves room for the auto-sized button" {
-  let view = fn(_m : Int) -> Array[@core.Node[RowProbeMsg]] {
+  let view = fn(_m : Int32) -> Array[@core.Node[RowProbeMsg]] {
     [
-      @core.row([
-        @core.text_input("", fn(_t) { RowProbeMsg::Go }, key="in", props=[
-          @core.Prop::Width(@core.Size::Fill),
-        ]),
-        @core.button("发送", RowProbeMsg::Go),
-      ], props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)]),
+      @core.row(
+        [
+          @core.text_input("", fn(_t) { RowProbeMsg::Go }, key="in", props=[
+            @core.Prop::Width(@core.Size::Fill),
+          ]),
+          @core.button("发送", RowProbeMsg::Go),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+      ),
     ]
   }
   let app = @core.CanvasApp::new(0, fn(_m, x) { x }, view)
