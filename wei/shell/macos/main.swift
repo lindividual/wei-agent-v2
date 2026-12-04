@@ -140,11 +140,15 @@ final class WeiView: NSView, NSTextFieldDelegate {
       input.isHidden = false
       input.frame = NSRect(x: o.x, y: o.y, width: o.w, height: o.h)
       input.placeholderString = o.placeholder
-      if input.stringValue != o.value, window?.firstResponder !== input.currentEditor() {
+      // Never write into an in-progress IME composition: the marked
+      // text is the user's, not the model's. For committed text the
+      // round-trip is synchronous (controlTextDidChange fires inside
+      // the keystroke), so the model is never behind the field and
+      // this overwrite is a no-op — except exactly when it should
+      // fire, such as the field clearing after a submit.
+      let composing = input.currentEditor()?.hasMarkedText() ?? false
+      if input.stringValue != o.value, !composing {
         input.stringValue = o.value
-      }
-      if input.stringValue != o.value, o.value.isEmpty {
-        input.stringValue = ""
       }
       // declarative focus, applied on transitions only — fighting the
       // window manager every frame would break the user's keyboard

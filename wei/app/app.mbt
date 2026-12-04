@@ -43,6 +43,10 @@ pub fn WeiApp::on_conv_event(self : WeiApp, ev : @kernel.ConvEvent) -> Unit {
     @kernel.ConvEvent::Usage(..) => return // v1: cost lands in a later slice
   }
   self.canvas.dispatch(msg)
+  // this path has no shell-visible cause (it is async), so nothing
+  // else will ever mark the frame stale — without this, streamed
+  // content is invisible until the user happens to touch the window
+  @shell.invalidate()
   // chat auto-stick: new content pins the view to the bottom edge
   match msg {
     Msg::ItemAppended(..) | Msg::Delta(..) =>
