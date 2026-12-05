@@ -9,53 +9,61 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
   group.spawn_bg(no_wait=true, () => {
     defer server.close()
     for ;; {
-      let (conn, _addr) = server.accept()
-      ignore(conn.read_request())
-      let body = conn.read_all().text()
-      if body.contains("workspace_read") {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "application/json",
-        })
-        conn.write(
-          Json::object({
-            "choices": Json::array([
-              Json::object({
-                "finish_reason": "tool_calls",
-                "message": Json::object({
-                  "role": "assistant",
-                  "content": "",
-                  "tool_calls": Json::array([
+      let accepted = Some(server.accept()) catch { _ => None }
+      match accepted {
+        Some((conn, _addr)) =>
+          try {
+            ignore(conn.read_request())
+            let body = conn.read_all().text()
+            if body.contains("workspace_read") {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "application/json",
+              })
+              conn.write(
+                Json::object({
+                  "choices": Json::array([
                     Json::object({
-                      "id": "finish_1",
-                      "type": "function",
-                      "function": Json::object({
-                        "name": "finish",
-                        "arguments": "{\"result\":\"# 周报\\n完成\"}",
+                      "finish_reason": "tool_calls",
+                      "message": Json::object({
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": Json::array([
+                          Json::object({
+                            "id": "finish_1",
+                            "type": "function",
+                            "function": Json::object({
+                              "name": "finish",
+                              "arguments": "{\"result\":\"# 周报\\n完成\"}",
+                            }),
+                          }),
+                        ]),
                       }),
                     }),
                   ]),
-                }),
-              }),
-            ]),
-          }).stringify(),
-        )
-      } else if body.contains("call_dispatch") {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "text/event-stream",
-        })
-        conn.write(
-          "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
-        )
-      } else {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "text/event-stream",
-        })
-        conn.write(
-          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
-        )
+                }).stringify(),
+              )
+            } else if body.contains("call_dispatch") {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "text/event-stream",
+              })
+              conn.write(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+              )
+            } else {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "text/event-stream",
+              })
+              conn.write(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+              )
+            }
+            conn.end_response()
+            conn.close()
+          } catch {
+            _ => ()
+          }
+        None => break
       }
-      conn.end_response()
-      conn.close()
     }
   })
   port
