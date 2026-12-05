@@ -206,6 +206,54 @@ test "brief and search state transitions are explicit" {
 }
 
 ///|
+test "a2ui surface store applies validated lifecycle envelopes" {
+  let app = make_app()
+  let brief : @kernel.BriefSurface = {
+    sections: [
+      {
+        id: "active",
+        title: "正在推进",
+        entries: [
+          {
+            id: "task:t1",
+            kind: "task",
+            ref_id: "t1",
+            title: "整理周报",
+            body: "收集本周产出",
+            status: "执行中",
+          },
+        ],
+      },
+    ],
+  }
+  app.dispatch(@app.Msg::BriefLoaded(brief))
+  assert_true(app.get_model().brief_a2ui is Some(_))
+  app.dispatch(
+    @app.Msg::A2uiEnvelope(
+      "{\"version\":\"1.0\",\"updateDataModel\":{\"surfaceId\":\"brief\",\"path\":\"/sections/0/title\",\"value\":\"更新后的区段\"}}",
+    ),
+  )
+  let surface = app.get_model().brief_a2ui.unwrap()
+  assert_eq(
+    @kernel.a2ui_path_value(surface.data_model, "/sections/0/title"),
+    Some(Json::string("更新后的区段")),
+  )
+  app.dispatch(
+    @app.Msg::A2uiEnvelope(
+      "{\"version\":\"1.0\",\"deleteSurface\":{\"surfaceId\":\"brief\"}}",
+    ),
+  )
+  assert_true(app.get_model().brief_a2ui is None)
+}
+
+///|
+test "a2ui surface store rejects malformed envelopes" {
+  let app = make_app()
+  app.dispatch(@app.Msg::A2uiEnvelope("not json"))
+  assert_eq(app.get_model().notice, "界面更新校验失败。")
+}
+
+///|
 test "search effect queries configured service and loads grouped results" {
   let storage = @kernel.Storage::open(":memory:")
   storage.index_search_document({

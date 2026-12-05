@@ -39,46 +39,72 @@ fn array_index(text : String, len : Int32) -> Int32? {
 }
 
 ///|
+fn copy_object(obj : Map[String, Json]) -> Map[String, Json] {
+  let out : Map[String, Json] = {}
+  for key in obj.keys() {
+    match obj.get(key) {
+      Some(value) => out[key] = value
+      None => ()
+    }
+  }
+  out
+}
+
+///|
+fn set_json_path_at(
+  current : Json,
+  segments : Array[String],
+  index : Int32,
+  value : Json,
+) -> Json? {
+  if index == segments.length() {
+    return Some(value)
+  }
+  let segment = segments[index]
+  match current {
+    Object(obj) =>
+      match obj.get(segment) {
+        Some(child) =>
+          match set_json_path_at(child, segments, index + 1, value) {
+            Some(next_child) => {
+              let next = copy_object(obj)
+              next[segment] = next_child
+              Some(Json::object(next))
+            }
+            None => None
+          }
+        None => None
+      }
+    Array(items) =>
+      match array_index(segment, items.length()) {
+        Some(item_index) =>
+          match
+            set_json_path_at(items[item_index], segments, index + 1, value) {
+            Some(next_child) => {
+              let next = items.copy()
+              next[item_index] = next_child
+              Some(Json::array(next))
+            }
+            None => None
+          }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+/// Return a new JSON tree with one existing path replaced. The input tree is
+/// never mutated; failed updates leave every observer of the old tree intact.
 fn set_json_path(data : Json, path : String, value : Json) -> Json? {
   if path == "" || path == "/" {
     return Some(value)
   }
   let segments = path_segments(path)
   if segments.length() == 0 {
-    return Some(value)
-  }
-  let last = segments[segments.length() - 1]
-  let mut current = data
-  for i in 0..<(segments.length() - 1) {
-    let seg = segments[i]
-    match current {
-      Object(obj) =>
-        match obj.get(seg) {
-          Some(next) => current = next
-          None => return None
-        }
-      Array(items) =>
-        match array_index(seg, items.length()) {
-          Some(index) => current = items[index]
-          None => return None
-        }
-      _ => return None
-    }
-  }
-  match current {
-    Object(obj) => {
-      obj[last] = value
-      Some(data)
-    }
-    Array(items) =>
-      match array_index(last, items.length()) {
-        Some(index) => {
-          items[index] = value
-          Some(data)
-        }
-        None => None
-      }
-    _ => None
+    Some(value)
+  } else {
+    set_json_path_at(data, segments, 0, value)
   }
 }
 

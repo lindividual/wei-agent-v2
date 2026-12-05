@@ -256,19 +256,8 @@ fn output_row(output : @kernel.Output) -> @core.Node[Msg] {
 }
 
 ///|
-fn validated_brief_node(brief : @kernel.BriefSurface) -> @core.Node[Msg] {
-  let validation = @kernel.parse_a2ui_message(
-    @kernel.brief_a2ui_create_surface_json(brief),
-  )
-  match validation.message {
-    Some(@kernel.A2uiMessage::CreateSurface(surface)) =>
-      render_a2ui_surface(surface) |> @core.Node::keyed("brief-a2ui")
-    _ =>
-      @core.text("简报界面校验失败，已停止渲染。", props=[
-        @core.Prop::FontSize(14.0),
-        @core.Prop::Color(@core.rgb(200, 60, 50)),
-      ])
-  }
+fn validated_brief_node(surface : @kernel.A2uiSurface) -> @core.Node[Msg] {
+  render_a2ui_surface(surface) |> @core.Node::keyed("brief-a2ui")
 }
 
 ///|
@@ -362,7 +351,8 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
     for output in model.outputs {
       content.push(output_row(output))
     }
-  } else if active == Brief && model.brief is Some(_) {
+  } else if active == Brief && model.brief_a2ui is Some(_) {
+    let surface = model.brief_a2ui.unwrap()
     let brief = model.brief.unwrap()
     let mut any_entries = false
     for section in brief.sections {
@@ -371,7 +361,7 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
       }
     }
     if any_entries {
-      content.push(validated_brief_node(brief))
+      content.push(validated_brief_node(surface))
     } else {
       content.push(
         @core.text(empty_copy(active), props=[

@@ -80,12 +80,14 @@ pub(all) suberror StorageError {
 }
 
 // Types and methods
+#derive(Show, @debug.Debug)
 pub(all) struct A2uiComponent {
   id : String
   type_ : String
   props : Map[String, @json.Json]
 }
 
+#derive(Show, @debug.Debug)
 pub(all) enum A2uiMessage {
   CreateSurface(A2uiSurface)
   UpdateComponents(surface_id~ : String, components~ : Array[A2uiComponent])
@@ -93,6 +95,7 @@ pub(all) enum A2uiMessage {
   DeleteSurface(surface_id~ : String)
 }
 
+#derive(Show, @debug.Debug)
 pub(all) struct A2uiSurface {
   id : String
   catalog_id : String
@@ -101,6 +104,7 @@ pub(all) struct A2uiSurface {
   metadata : @json.Json
 }
 
+#derive(Show, @debug.Debug)
 pub(all) struct A2uiValidation {
   message : A2uiMessage?
   errors : Array[String]

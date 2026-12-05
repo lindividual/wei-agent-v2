@@ -35,6 +35,7 @@ pub(all) struct AppModel {
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
   brief : @kernel.BriefSurface?
+  brief_a2ui : @kernel.A2uiSurface?
   search_active : Bool
   search_query : String
   search_results : @kernel.SearchResults?
@@ -55,6 +56,7 @@ pub fn AppModel::new() -> AppModel {
     tasks: [],
     outputs: [],
     brief: None,
+    brief_a2ui: None,
     search_active: false,
     search_query: "",
     search_results: None,
@@ -84,6 +86,7 @@ pub(all) enum Msg {
   CancelTask(String)
   BeginSteer(String)
   BriefLoaded(@kernel.BriefSurface)
+  A2uiEnvelope(String)
   ActivateSearch
   EditSearch(String)
   SearchLoaded(@kernel.SearchResults)
@@ -146,7 +149,47 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
     OutputsLoaded(outputs) => { ..model, outputs, }
     CancelTask(_) => model
     BeginSteer(id) => { ..model, steer_target: Some(id), dock_active: true, }
-    BriefLoaded(brief) => { ..model, brief: Some(brief), }
+    BriefLoaded(brief) => {
+      let base = { ..model, brief: Some(brief), }
+      let validation = @kernel.parse_a2ui_message(
+        @kernel.brief_a2ui_create_surface_json(brief),
+      )
+      match validation.message {
+        Some(@kernel.A2uiMessage::CreateSurface(surface)) =>
+          { ..base, brief_a2ui: Some(surface), }
+        _ =>
+          { ..base, brief_a2ui: None, notice: "简报界面校验失败。", }
+      }
+    }
+    A2uiEnvelope(text) => {
+      let validation = @kernel.parse_a2ui_message_text(text)
+      if validation.errors.length() > 0 {
+        { ..model, notice: "界面更新校验失败。", }
+      } else {
+        match validation.message {
+          Some(message) =>
+            match model.brief_a2ui {
+              Some(surface) => {
+                let (next, errors) = @kernel.apply_a2ui_message(
+                  surface, message,
+                )
+                if errors.length() > 0 {
+                  { ..model, notice: "界面更新被拒绝。", }
+                } else {
+                  { ..model, brief_a2ui: next, }
+                }
+              }
+              None =>
+                match message {
+                  @kernel.A2uiMessage::CreateSurface(surface) =>
+                    { ..model, brief_a2ui: Some(surface), }
+                  _ => { ..model, notice: "界面尚未创建。", }
+                }
+            }
+          None => { ..model, notice: "界面更新校验失败。", }
+        }
+      }
+    }
     ActivateSearch => { ..model, search_active: true, dock_active: false, }
     EditSearch(text) => { ..model, search_query: text, search_active: true, }
     SearchLoaded(results) => { ..model, search_results: Some(results), }

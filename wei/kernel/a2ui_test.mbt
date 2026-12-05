@@ -95,10 +95,31 @@ test "a2ui lifecycle application updates components, data, and deletion" {
     @kernel.a2ui_path_value(updated.unwrap().data_model, "/title"),
     Some(Json::string("新标题")),
   )
+  assert_eq(
+    @kernel.a2ui_path_value(surface.data_model, "/title"),
+    Some(Json::string("你好")),
+  )
   let deleted = @kernel.apply_a2ui_message(
     updated.unwrap(),
     @kernel.A2uiMessage::DeleteSurface(surface_id="brief"),
   )
   assert_eq(deleted.1, [])
   assert_true(deleted.0 is None)
+}
+
+///|
+test "a2ui updateComponents replaces the validated component list" {
+  let parsed = @kernel.parse_a2ui_message_text(valid_surface_text())
+  guard parsed.message is Some(@kernel.A2uiMessage::CreateSurface(surface)) else {
+    fail("surface")
+  }
+  let patch_text = "{\"version\":\"1.0\",\"updateComponents\":{\"surfaceId\":\"brief\",\"components\":[{\"id\":\"root\",\"component\":\"Column\",\"children\":[]}]}}"
+  let patch = @kernel.parse_a2ui_message_text(patch_text)
+  assert_eq(patch.errors, [])
+  let (next, errors) = @kernel.apply_a2ui_message(
+    surface,
+    patch.message.unwrap(),
+  )
+  assert_eq(errors, [])
+  assert_eq(next.unwrap().components.length(), 1)
 }

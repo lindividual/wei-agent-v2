@@ -6,6 +6,7 @@
 /// This first implementation deliberately supports a native subset of the
 /// catalog and template semantics. Unsupported shapes are validation errors,
 /// never partial execution.
+#derive(Show, Debug)
 pub(all) struct A2uiComponent {
   id : String
   type_ : String
@@ -13,6 +14,7 @@ pub(all) struct A2uiComponent {
 }
 
 ///|
+#derive(Show, Debug)
 pub(all) struct A2uiSurface {
   id : String
   catalog_id : String
@@ -22,6 +24,7 @@ pub(all) struct A2uiSurface {
 }
 
 ///|
+#derive(Show, Debug)
 pub(all) enum A2uiMessage {
   CreateSurface(A2uiSurface)
   UpdateComponents(surface_id~ : String, components~ : Array[A2uiComponent])
@@ -30,6 +33,7 @@ pub(all) enum A2uiMessage {
 }
 
 ///|
+#derive(Show, Debug)
 pub(all) struct A2uiValidation {
   message : A2uiMessage?
   errors : Array[String]
