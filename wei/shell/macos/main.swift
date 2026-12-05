@@ -138,7 +138,10 @@ final class WeiView: NSView, NSTextFieldDelegate {
     commands = cmds
     if let o = overlay {
       input.isHidden = false
-      input.frame = NSRect(x: o.x, y: o.y, width: o.w, height: o.h)
+      let nextFrame = NSRect(x: o.x, y: o.y, width: o.w, height: o.h)
+      if input.frame != nextFrame {
+        input.frame = nextFrame
+      }
       input.placeholderString = o.placeholder
       // Never write into an in-progress IME composition: the marked
       // text is the user's, not the model's. For committed text the
@@ -146,7 +149,7 @@ final class WeiView: NSView, NSTextFieldDelegate {
       // the keystroke), so the model is never behind the field and
       // this overwrite is a no-op — except exactly when it should
       // fire, such as the field clearing after a submit.
-      let composing = input.currentEditor()?.hasMarkedText() ?? false
+      let composing = (input.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
       if input.stringValue != o.value, !composing {
         input.stringValue = o.value
       }

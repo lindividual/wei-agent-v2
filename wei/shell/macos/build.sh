@@ -3,11 +3,12 @@
 # The shell links MoonBit as a library — process entry is Swift main,
 # control transfers to wei_run() and never comes back.
 set -e
+set -o pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
 
 echo "== moon build =="
-moon build --target native wei/shellmain 2>&1 | grep -vE 'Finished|^\s*$' | head -20 || true
+moon build --target native wei/shellmain
 
 # collect objects: shellmain link unit + runtime archives
 LINK_DIR=$(find _build/native/debug/build/wei/agent/shellmain/__moonbit_link_core__ -type d 2>/dev/null | head -1)

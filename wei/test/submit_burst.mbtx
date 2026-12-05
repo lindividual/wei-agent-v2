@@ -1,0 +1,136 @@
+----
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/socket",
+  "moonbitlang/async/shell",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+fn pad3(n : Int32) -> String {
+  if n < 10 {
+    "00" + n.to_string()
+  } else if n < 100 {
+    "0" + n.to_string()
+  } else {
+    n.to_string()
+  }
+}
+
+///|
+async fn bridge_cmd(conn : @socket.Tcp, json : String) -> String {
+  conn.write(json + "\n")
+  match conn.read_until("\n") {
+    Some(line) => line
+    None => fail("debug bridge closed the connection")
+  }
+}
+
+///|
+async fn capture_loop(
+  wid : String,
+  outdir : String,
+  start : Int64,
+  count : Int32,
+) -> Unit {
+  for i in 0..<count {
+    let path = outdir + "/cap_" + pad3(i) + ".png"
+    let t0 = @async.now() - start
+    println("CAP_START i=\{i} t=\{t0}")
+    let code = @shell.Cmd("screencapture", ["-x", "-o", "-l" + wid, path]).status()
+    let t1 = @async.now() - start
+    println("CAP_END i=\{i} t=\{t1} code=\{code} file=\{path}")
+    @async.sleep(5)
+  }
+}
+
+///|
+async fn observe_state(
+  conn : @socket.Tcp,
+  start : Int64,
+  text : String,
+) -> Unit {
+  let mut first_items1 : Int64 = -1
+  let mut first_items2 : Int64 = -1
+  let mut first_frame_text : Int64 = -1
+  let mut frame_checked = false
+  for i in 0..<240 {
+    let state = bridge_cmd(conn, "{\"cmd\":\"state\"}")
+    let t = @async.now() - start
+    if first_items1 < 0 && state.contains("\"items\":1") {
+      first_items1 = t
+      println("STATE_ITEMS1 t=\{t}")
+    }
+    if first_items2 < 0 && state.contains("\"items\":2") {
+      first_items2 = t
+      println("STATE_ITEMS2 t=\{t}")
+    }
+    if i % 20 == 0 {
+      println("STATE_SAMPLE i=\{i} t=\{t} state=\{state}")
+    }
+    if first_items2 >= 0 && !frame_checked {
+      frame_checked = true
+      let frame = bridge_cmd(conn, "{\"cmd\":\"frame\"}")
+      let ft = @async.now() - start
+      if frame.contains(text) {
+        first_frame_text = ft
+        println("FRAME_TEXT_VISIBLE_IN_DISPLAY_LIST t=\{ft}")
+      } else {
+        println("FRAME_TEXT_MISSING_AFTER_ITEMS2 t=\{ft}")
+      }
+    }
+    if first_items2 >= 0 && t > 1800 {
+      break
+    }
+    @async.sleep(5)
+  }
+  println(
+    "OBSERVE_DONE items1=\{first_items1} items2=\{first_items2} frame_text=\{first_frame_text}",
+  )
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  if args.length() < 3 {
+    println(
+      "usage: moon run --target native submit_burst.mbtx -- <port> <outdir>",
+    )
+    return
+  }
+  let port = @string.parse_int(args[1])
+  let outdir = args[2]
+  let text = "BURST12345"
+  let conn = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:\{port}"))
+  println("BRIDGE_CONNECTED")
+  ignore(bridge_cmd(conn, "{\"cmd\":\"input_focused\"}"))
+  ignore(bridge_cmd(conn, "{\"cmd\":\"input\",\"text\":\"" + text + "\"}"))
+  println("INPUT_SET")
+  let wid_out = @shell.Cmd("swift", ["/tmp/winid.swift"]).output()
+  let wid = wid_out.stdout().trim(chars=" \t\r\n").to_owned()
+  println("WINDOW_ID \{wid}")
+  if wid == "" {
+    fail("Wei window id not found")
+  }
+  let start = @async.now()
+  @async.with_task_group(group => {
+    group.spawn_bg(() => capture_loop(wid, outdir, start, 45))
+    // Let several clean baseline captures finish before injecting submit.
+    @async.sleep(450)
+    let t_submit_write = @async.now() - start
+    let ack = if args.length() >= 4 && args[3] == "real-enter" {
+      let code = @shell.Cmd("osascript", [
+        "-e", "tell application \"Wei\" to activate", "-e", "tell application \"System Events\" to key code 36",
+      ]).status()
+      "real-enter-status:" + code.to_string()
+    } else {
+      bridge_cmd(conn, "{\"cmd\":\"submit\"}")
+    }
+    let t_submit_ack = @async.now() - start
+    println("SUBMIT write_t=\{t_submit_write} ack_t=\{t_submit_ack} ack=\{ack}")
+    observe_state(conn, start, text)
+  })
+  println("EXPERIMENT_DONE")
+}

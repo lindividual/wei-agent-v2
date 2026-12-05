@@ -81,3 +81,33 @@
 
 ### 教训
 - 「机械测试全绿」覆盖不了重绘路径——bridge frame 查询绕过脏标记。agent-native 契约需要把 repaint 计数/脏标记状态纳入可观测面（对接 Exact 的 perf/frames 思路）
+
+## 2026-12-05 早晨：submit+连拍实证（用户气泡并未等回复）
+
+### 实验资产与前提
+- 新增 `wei/test/submit_burst.mbtx`：debug bridge 注入 input/submit（可选 `real-enter` 用 System Events 按真实 Return），并行 `screencapture -l<wid>` 连拍，输出统一毫秒时间轴。
+- 修正 macOS 构建脚本：`set -o pipefail`，并取消 moon build 的 `|| true` 掩盖；此前 `swiftc ... | head` 会把 Swift 编译失败伪装成“built”，导致旧二进制继续被运行。`hasMarkedText` 编译修正后，当前二进制才确实包含 repaint/invalidate 修复。
+- 截图权限是 TCC responsibility chain 问题，不是渲染问题；授权后的 shell 里 `screencapture -o -l<wid>` 稳定成功。
+
+### 注入 submit 实验（`/tmp/wei-submit-burst-20261205-083316`）
+- submit write `t=450ms`，ack `t=459ms`。
+- state 首次 `items:2` `t=464ms`；display list 首次包含 `BURST12345` `t=466ms`。
+- `items:1` 从未被采样到（用户 item 与 assistant placeholder 背靠背插入，符合现有架构）。
+- `cap_005`（结束 `t=441ms`）仍是 composer 基线；`cap_006`（`447–516ms`）已经显示 **用户气泡 + assistant `...` placeholder + 输入框清空**。
+- 回复正文在约 `cap_012`（`895–963ms`）才出现，远晚于用户气泡。
+
+结论：注入 submit 路径下，用户气泡在 submit 后 **≤66ms** 内已上屏，且比回复正文早数百毫秒。
+
+### 真实 Return 实验（`/tmp/wei-realenter-burst-20261205-083547`）
+- 文本仍由 bridge 预填，Return 由 System Events 发出，隔离验证真实 key → NSTextField action → submit 路径。
+- osascript 返回 `t=554ms`；state 首次 `items:2` `t=571ms`；display list 首次含文本 `t=584ms`。
+- `cap_007`（结束 `t=573ms`）仍是基线；`cap_008`（`579–643ms`）已经显示用户气泡 + placeholder。
+- 该轮直到 `t=1464ms` 仍是 `sending:true`，所以气泡显然不是“回复到达才出现”。
+
+结论：真实 Return submit 路径同样即时；最迟在 state 后约 72ms 内上屏，且远早于回复完成。
+
+### 当前判断
+1. “用户气泡等到回复才出现”在当前真实构建中 **不能复现**；最可能解释是此前运行的确实是旧二进制——构建脚本曾静默吞掉 `hasMarkedText` 编译错误，导致“二进制确认含修复”的判断失真。
+2. 仍可改进但非本次根因：submit 语义上依赖异步任务启动后才 append user item，`items:1` 外部不可观测；如要极致及时/语义清晰，可考虑 submit 同步乐观插入用户 item。
+3. 输入/IME 吞字仍是独立问题。已做合理加固：`applyFrame` 只在 rect 变化时重设 `input.frame`，避免每帧扰动 field editor。System Events 快速键入在中文输入源下结果受 IME 组合态影响，不能据此单独定性；下一步需要专门做 IME 组合态事件级实验。
+4. 测试基线：`moon test --target native` 53/53 绿；macOS shell build 现在编译失败会真实失败，不再假阳性。
