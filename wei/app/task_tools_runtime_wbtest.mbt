@@ -10,17 +10,22 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
     defer server.close()
     for round = 1; round <= 3; round = round + 1 {
       let (conn, _addr) = server.accept()
-      ignore(conn.drop(100000))
-      if round <= 2 {
+      ignore(conn.read_request())
+      let body = conn.read_all().text()
+      if round == 1 {
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "text/event-stream",
         })
-        let payload = if round == 1 {
-          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n"
-        } else {
-          "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n"
-        }
-        conn.write(payload)
+        conn.write(
+          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+        )
+      } else if body.contains("帮我后台整理周报") {
+        conn.send_response(200, "OK", extra_headers={
+          "Content-Type": "text/event-stream",
+        })
+        conn.write(
+          "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+        )
       } else {
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "application/json",
