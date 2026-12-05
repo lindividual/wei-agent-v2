@@ -5,10 +5,12 @@ import {
   "daqing/sqlite",
   "moonbitlang/x/uuid",
   "moonbitlang/x/encoding",
+  "moonbitlang/x/encoding/percent",
   "moonbitlang/x/fs",
   "moonbitlang/x/sys",
   "wei/agent/sys" @sysposix,
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 options(

@@ -36,6 +36,14 @@ pub fn encode_request(ProviderConfig, Array[ChatMessage], stream~ : Bool) -> @js
 
 pub fn encode_tool_request(ProviderConfig, Array[@json.Json], Array[@json.Json]) -> @json.Json
 
+pub async fn fetch_url_text(String, allow_private? : Bool) -> (Int32, String) raise ProviderError
+
+pub async fn fetch_url_tool_result(String, allow_private? : Bool) -> String noraise
+
+pub fn fetch_url_validation_error(String, allow_private? : Bool) -> String
+
+pub fn html_to_text(String) -> String
+
 pub fn is_done_sentinel(String) -> Bool
 
 pub fn join_endpoint(String) -> String
@@ -75,6 +83,8 @@ pub async fn stream_chat(ProviderConfig, Array[ChatMessage], StreamSink, jitter_
 pub async fn stream_chat_json(ProviderConfig, Array[@json.Json], StreamSink, tools? : Array[@json.Json], jitter_ms? : Int32) -> Unit raise ProviderError
 
 pub fn task_tool_schemas() -> Array[@json.Json]
+
+pub async fn web_search_tool_result(String) -> String noraise
 
 pub let wei_a2ui_catalog_id : String
 
@@ -458,6 +468,7 @@ pub(all) struct TaskToolset {
 }
 pub fn TaskToolset::context(Self) -> String
 pub fn TaskToolset::execute(Self, ToolCall) -> String
+pub async fn TaskToolset::execute_async(Self, ToolCall) -> String noraise
 pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?, search? : SearchService?) -> Self
 
 #derive(Eq, Show, @debug.Debug)

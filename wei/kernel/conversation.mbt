@@ -315,7 +315,7 @@ pub async fn Conversation::say(
         Some(task_tools) => {
           messages.push(assistant_tool_calls_message(round_text, round_calls))
           for call in round_calls {
-            let result = task_tools.execute(call)
+            let result = task_tools.execute_async(call)
             messages.push(tool_result_message(call, result))
           }
         }

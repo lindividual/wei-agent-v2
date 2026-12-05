@@ -155,6 +155,34 @@ pub fn task_tool_schemas() -> Array[Json] {
     Json::object({
       "type": "function",
       "function": Json::object({
+        "name": "web_search",
+        "description": "Search the public web for one current fact. Use sparingly; for broad research or batch crawling, dispatch a task instead.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "query": string_schema("Web search query"),
+          }),
+          "required": Json::array(["query"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "fetch_url",
+        "description": "Fetch one public HTTP or HTTPS URL and extract capped plain text for verification. Do not use for batch crawling.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "url": string_schema("Public HTTP or HTTPS URL"),
+          }),
+          "required": Json::array(["url"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
         "name": "search",
         "description": "Search durable messages, topics, tasks, outputs, and task workspace files. Use this to recall exact ids or prior facts before answering.",
         "parameters": Json::object({
