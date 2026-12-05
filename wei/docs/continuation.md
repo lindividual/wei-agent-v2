@@ -284,3 +284,16 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 - Root-caused the intermittent native memory corruption: `daqing/sqlite` declared raw `sqlite3`/`sqlite3_stmt` pointers as abstract MoonBit types instead of `#external` foreign handles. MoonBit therefore treated C allocations as MoonBit-managed objects; slow/large live responses merely made the corrupted heap visible.
 - Vendored `daqing/sqlite` 0.4.0 into `vendor/daqing-sqlite`, added `#external`, and removed the statement/database retention workaround. Three consecutive full kernel runs with a real DeepSeek brief-agent smoke passed 66/66.
 - The live smoke is opt-in through `WEI_LIVE_API_KEY` and never stores or prints the key.
+
+### 2026-12-05 v2 projection completion pass
+
+- Search hits now navigate into owning projections; message hits focus keyed chat bubbles, and workspace hits open a capped UTF-8 file detail while keeping task context.
+- Task detail exposes goal/status/outputs/steps plus cancel/steer controls. Topic detail exposes annotated stream items and now has an explicit archive action.
+- Topic merge is transactional in SQLite: ranges, tasks, outputs, and search rows move together; range position decoding was fixed. Composer metadata now records view plus exact topic/task/output ids and the composer shows a context chip.
+- Task agents can explicitly `workspace_promote` auxiliary deliverables, so one task may have multiple durable outputs; `RESULT.md` remains runtime-promoted. Output/workspace detail renders a conservative Markdown subset (headings, bullets, fenced code, paragraphs).
+- Foreground web verification tools exist: `web_search` (DuckDuckGo instant-answer JSON) and `fetch_url` (public HTTP(S), no credentials/local names/IP literals, streaming cap). They are single-fact tools, not batch crawling; DNS-layer SSRF resistance is not claimed.
+- Brief cards now expose validated A2UI open actions for task/topic/output navigation, and the Brief view has manual refresh through the same deterministic surface → validated store → optional agent patch pipeline.
+
+Validation at this point: kernel 76/76, app 27/27, `wei/shellmain` native check, `moon info && moon fmt`, `git diff --check`.
+
+Remaining major gaps: topic-scoped compression/refinement, richer topic rename/merge UI, real IBus/Fcitx validation and preedit, immediate in-flight HTTP cancellation, deeper A2UI templates/conditions, web-search quality evaluation, and Wayland product hardening after X11 contracts stabilize.
