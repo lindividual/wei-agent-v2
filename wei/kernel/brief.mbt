@@ -195,3 +195,31 @@ pub fn BriefProjector::refresh(
   })
   (surface, true)
 }
+
+///|
+/// Persist a validated final A2UI surface snapshot. Returns true when a new
+/// revision was inserted; identical snapshots are cache hits, not history.
+pub fn BriefProjector::persist_a2ui_surface(
+  self : BriefProjector,
+  surface : A2uiSurface,
+  semantic~ : BriefSurface,
+) -> Bool raise StorageError {
+  let surface_text = a2ui_surface_create_json(surface).stringify()
+  let fingerprint = fingerprint_text(brief_surface_json(semantic).stringify())
+  let unchanged = match self.storage.latest_brief_revision() {
+    Some(revision) =>
+      revision.fingerprint == fingerprint &&
+      revision.surface_json == surface_text
+    None => false
+  }
+  if unchanged {
+    return false
+  }
+  self.storage.insert_brief_revision({
+    id: self.storage.gen_id(),
+    surface_json: surface_text,
+    fingerprint,
+    created_at_ms: (self.clock)(),
+  })
+  true
+}

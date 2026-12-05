@@ -67,12 +67,128 @@ fn refresh_task_snapshot(app : WeiApp, runner : @kernel.TaskRunner) -> Unit {
 }
 
 ///|
+fn brief_error_detail(text : String) -> String {
+  if text.length() > 120 {
+    text.substring(start=0, end=120) + "…"
+  } else {
+    text
+  }
+}
+
+///|
+/// Ask the brief composer for a validated patch batch. The deterministic
+/// surface is already on screen; this effect can only improve it or be
+/// ignored. A generation counter drops stale completions after a newer
+/// semantic brief has replaced the base surface.
+fn spawn_brief_agent_patch(
+  app : WeiApp,
+  semantic : @kernel.BriefSurface,
+) -> Unit {
+  match app.brief_agent {
+    Some(agent) => {
+      let validation = @kernel.parse_a2ui_message(
+        @kernel.brief_a2ui_create_surface_json(semantic),
+      )
+      match validation.message {
+        Some(@kernel.A2uiMessage::CreateSurface(base)) =>
+          match root_group.val {
+            Some(group) => {
+              if app.brief_agent_running.val {
+                app.brief_agent_pending.val = true
+                return
+              }
+              app.brief_agent_running.val = true
+              let generation = app.brief_generation.val
+              group.spawn_bg(no_wait=true, () => {
+                let patch = agent.generate(semantic, base)
+                app.brief_agent_running.val = false
+                if patch.errors.length() > 0 {
+                  app.canvas.dispatch(
+                    Msg::NoticeMsg(
+                      "简报版面生成失败：" +
+                      brief_error_detail(patch.errors[0]),
+                    ),
+                  )
+                }
+                if patch.errors.length() == 0 &&
+                  generation == app.brief_generation.val {
+                  for envelope in patch.envelopes {
+                    app.canvas.dispatch(Msg::A2uiEnvelope(envelope.stringify()))
+                  }
+                  match patch.surface {
+                    Some(surface) =>
+                      match app.briefs {
+                        Some(projector) => {
+                          let persisted = try {
+                            ignore(
+                              projector.persist_a2ui_surface(surface, semantic~),
+                            )
+                            true
+                          } catch {
+                            _ => false
+                          }
+                          if !persisted {
+                            app.canvas.dispatch(
+                              Msg::NoticeMsg("简报版面保存失败。"),
+                            )
+                          }
+                        }
+                        None => ()
+                      }
+                    None => ()
+                  }
+                }
+                if app.brief_agent_pending.val {
+                  app.brief_agent_pending.val = false
+                  match app.brief_latest_semantic.val {
+                    Some(latest) => spawn_brief_agent_patch(app, latest)
+                    None => ()
+                  }
+                }
+              })
+            }
+            None => ()
+          }
+        _ => ()
+      }
+    }
+    None => ()
+  }
+}
+
+///|
+fn dispatch_latest_brief_revision(
+  app : WeiApp,
+  projector : @kernel.BriefProjector,
+) -> Unit {
+  match (Some(projector.storage.latest_brief_revision()) catch { _ => None }) {
+    Some(Some(revision)) =>
+      app.canvas.dispatch(Msg::A2uiEnvelope(revision.surface_json))
+    _ => ()
+  }
+}
+
+///|
 fn refresh_brief_snapshot(app : WeiApp) -> Unit {
   match app.briefs {
     Some(projector) =>
       match (Some(projector.refresh()) catch { _ => None }) {
-        Some((surface, _changed)) =>
-          app.canvas.dispatch(Msg::BriefLoaded(surface))
+        Some((surface, changed)) => {
+          let already_loaded = app.canvas.get_model().brief is Some(_)
+          if changed || !already_loaded {
+            app.brief_latest_semantic.val = Some(surface)
+            app.brief_generation.val = app.brief_generation.val + 1
+            app.canvas.dispatch(Msg::BriefLoaded(surface))
+          }
+          if changed {
+            spawn_brief_agent_patch(app, surface)
+          } else {
+            // Semantic state is unchanged: the newest durable revision may
+            // already be an agent-composed surface. Restore it instead of
+            // paying for another generation or regressing to the fallback.
+            dispatch_latest_brief_revision(app, projector)
+          }
+        }
         None => app.canvas.dispatch(Msg::NoticeMsg("简报刷新失败。"))
       }
     None => ()
@@ -186,11 +302,13 @@ pub fn compose(root : String) -> WeiApp raise {
       let board = @kernel.TaskBoard::new(conv.storage, clock~)
       let runner = @kernel.TaskRunner::new(board, config, root~, clock~)
       let briefs = @kernel.BriefProjector::new(conv.storage, clock~)
+      let brief_agent = @kernel.BriefAgent::new(config)
       let search = @kernel.SearchService::new(conv.storage)
       let app = WeiApp::new(
         Some(conv),
         tasks=Some(runner),
         briefs=Some(briefs),
+        brief_agent=Some(brief_agent),
         search=Some(search),
       )
       refresh_task_snapshot(app, runner)

@@ -11,6 +11,11 @@ pub(all) struct WeiApp {
   conv : @kernel.Conversation?
   tasks : @kernel.TaskRunner?
   briefs : @kernel.BriefProjector?
+  brief_agent : @kernel.BriefAgent?
+  brief_agent_running : Ref[Bool]
+  brief_agent_pending : Ref[Bool]
+  brief_generation : Ref[Int32]
+  brief_latest_semantic : Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
 }
 
@@ -19,6 +24,7 @@ pub fn WeiApp::new(
   conv : @kernel.Conversation?,
   tasks~ : @kernel.TaskRunner? = None,
   briefs~ : @kernel.BriefProjector? = None,
+  brief_agent~ : @kernel.BriefAgent? = None,
   search~ : @kernel.SearchService? = None,
 ) -> WeiApp {
   {
@@ -26,6 +32,11 @@ pub fn WeiApp::new(
     conv,
     tasks,
     briefs,
+    brief_agent,
+    brief_agent_running: { val: false, },
+    brief_agent_pending: { val: false, },
+    brief_generation: { val: 0, },
+    brief_latest_semantic: { val: None, },
     search,
   }
 }

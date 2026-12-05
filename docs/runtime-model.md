@@ -305,4 +305,4 @@ actor ContextStore                         // 工作集的读写、地板、预�
 - 安全边界：拒绝外部 URL/data/javascript、危险 key、超深 JSON、循环/缺失组件和不支持的 action；
 - deterministic brief 先生成 `createSurface` envelope，再经同一校验器验证后渲染；校验失败不渲染半成品。
 
-尚未实现：条件表达、完整模板语法、action envelope 回传协议和 agent-authored brief。create/update/delete envelope 已完成解析、校验与应用；app 现在持有 validated surface store，`updateDataModel` 以不可变 JSON tree 方式增量更新，`updateComponents` 第一轮按完整 component list 原子替换。
+已实现 brief agent 第一轮：semantic brief 仍是 deterministic fallback；agent 只能返回 0–4 个 `updateDataModel/updateComponents` patch，kernel 逐条校验并不可变预览应用，全部合法才 dispatch 到 UI；最终 surface 以完整 createSurface snapshot 存入 `brief_revisions`。provider/transport/validation 失败时保留 deterministic surface，并给出简短 notice；未变化时启动/刷新会恢复最新 durable surface，而不是重新生成。尚未实现：条件表达、完整模板语法、action envelope 回传协议、多 surface store、成本/频率控制。`updateComponents` 第一轮按完整 component list 原子替换。

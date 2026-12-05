@@ -80,9 +80,9 @@ fn compose_and_register() -> Unit {
 
 ///|
 async fn app_main() -> Unit {
-  compose_and_register()
   @async.with_task_group(group => {
     @app.install_root_group(group)
+    compose_and_register()
     // agent-native introspection: only when explicitly enabled.
     // The debug bridge can drive every interaction an agent can —
     // see deng/shell/debug.mbt for the protocol and its threat model.

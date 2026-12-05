@@ -3,6 +3,8 @@ import {
   "wei/agent/kernel",
   "wei/agent/sys" @sysposix,
   "moonbitlang/async",
+  "moonbitlang/async/http",
+  "moonbitlang/async/socket",
   "wei/deng/shell",
 }
 

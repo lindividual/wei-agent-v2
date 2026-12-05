@@ -744,7 +744,7 @@ pub fn Storage::latest_brief_revision(
   self : Storage,
 ) -> BriefRevision? raise StorageError {
   guard self.db.prepare(
-      "SELECT id,surface_json,fingerprint,created_at_ms FROM brief_revisions ORDER BY created_at_ms DESC LIMIT 1",
+      "SELECT id,surface_json,fingerprint,created_at_ms FROM brief_revisions ORDER BY created_at_ms DESC, rowid DESC LIMIT 1",
     )
     is Some(stmt) else {
     raise ExecFailed("prepare latest brief")

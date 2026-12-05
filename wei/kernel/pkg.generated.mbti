@@ -8,15 +8,23 @@ import {
 }
 
 // Values
+pub fn a2ui_component_json(A2uiComponent) -> @json.Json
+
 pub fn a2ui_path_binding(@json.Json) -> String?
 
 pub fn a2ui_path_value(@json.Json, String) -> @json.Json?
+
+pub fn a2ui_surface_create_json(A2uiSurface) -> @json.Json
+
+pub fn apply_a2ui_batch(A2uiSurface, A2uiBatch) -> (A2uiSurface?, Array[String])
 
 pub fn apply_a2ui_message(A2uiSurface, A2uiMessage) -> (A2uiSurface?, Array[String])
 
 pub fn brief_a2ui_create_surface_json(BriefSurface) -> @json.Json
 
 pub fn brief_a2ui_surface_text(BriefSurface) -> String
+
+pub fn brief_agent_request_messages(BriefSurface, A2uiSurface) -> Array[ChatMessage]
 
 pub fn brief_surface_json(BriefSurface) -> @json.Json
 
@@ -32,9 +40,15 @@ pub fn join_endpoint(String) -> String
 
 pub fn load_settings(String) -> Settings raise SettingsError
 
+pub fn parse_a2ui_batch(@json.Json, catalog_id? : String) -> A2uiBatch
+
+pub fn parse_a2ui_batch_text(String, catalog_id? : String) -> A2uiBatch
+
 pub fn parse_a2ui_message(@json.Json, catalog_id? : String) -> A2uiValidation
 
 pub fn parse_a2ui_message_text(String, catalog_id? : String) -> A2uiValidation
+
+pub fn parse_brief_agent_response(String, A2uiSurface) -> BriefAgentPatch
 
 pub fn parse_chunk(String) -> StreamDelta?
 
@@ -80,6 +94,12 @@ pub(all) suberror StorageError {
 }
 
 // Types and methods
+pub(all) struct A2uiBatch {
+  messages : Array[A2uiMessage]
+  envelopes : Array[@json.Json]
+  errors : Array[String]
+}
+
 #derive(Show, @debug.Debug)
 pub(all) struct A2uiComponent {
   id : String
@@ -112,6 +132,19 @@ pub(all) struct A2uiValidation {
 
 type AgentOutcome
 
+pub(all) struct BriefAgent {
+  config : ProviderConfig
+}
+pub async fn BriefAgent::generate(Self, BriefSurface, A2uiSurface) -> BriefAgentPatch noraise
+pub fn BriefAgent::new(ProviderConfig) -> Self
+
+pub(all) struct BriefAgentPatch {
+  envelopes : Array[@json.Json]
+  messages : Array[A2uiMessage]
+  surface : A2uiSurface?
+  errors : Array[String]
+}
+
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct BriefEntry {
   id : String
@@ -128,6 +161,7 @@ pub(all) struct BriefProjector {
 }
 pub fn BriefProjector::build(Self) -> BriefSurface raise StorageError
 pub fn BriefProjector::new(Storage, clock~ : () -> Int64) -> Self
+pub fn BriefProjector::persist_a2ui_surface(Self, A2uiSurface, semantic~ : BriefSurface) -> Bool raise StorageError
 pub fn BriefProjector::refresh(Self) -> (BriefSurface, Bool) raise StorageError
 
 #derive(Eq, Show, @debug.Debug)

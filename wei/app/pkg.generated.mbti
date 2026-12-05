@@ -4,6 +4,7 @@ package "wei/agent/app"
 import {
   "moonbitlang/async",
   "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
   "wei/agent/kernel",
   "wei/deng/core",
   "wei/deng/shell",
@@ -97,11 +98,16 @@ pub(all) struct WeiApp {
   conv : @kernel.Conversation?
   tasks : @kernel.TaskRunner?
   briefs : @kernel.BriefProjector?
+  brief_agent : @kernel.BriefAgent?
+  brief_agent_running : @ref.Ref[Bool]
+  brief_agent_pending : @ref.Ref[Bool]
+  brief_generation : @ref.Ref[Int32]
+  brief_latest_semantic : @ref.Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
 }
 pub fn WeiApp::dispatch(Self, Msg) -> Unit
 pub fn WeiApp::get_model(Self) -> AppModel
-pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, briefs? : @kernel.BriefProjector?, search? : @kernel.SearchService?) -> Self
+pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?) -> Self
 pub fn WeiApp::on_conv_event(Self, @kernel.ConvEvent) -> Unit
 
 pub(all) struct WeiShellApp {
