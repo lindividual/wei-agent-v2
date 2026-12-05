@@ -246,8 +246,8 @@ public enum Markdown {
     if !current.isEmpty { items.append(current) }
     guard !items.isEmpty else { return nil }
 
-    let blocks = items.map { blocks($0) }
-    return (ordered ? .numbers(start: first.number, items: blocks) : .bullets(blocks), next)
+    let itemBlocks = items.map { blocks($0) }
+    return (ordered ? .numbers(start: first.number, items: itemBlocks) : .bullets(itemBlocks), next)
   }
 
   private static func marker(_ line: String) -> (indent: Int, ordered: Bool, number: Int, text: String)? {

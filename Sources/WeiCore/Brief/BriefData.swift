@@ -306,7 +306,8 @@ final class BriefDataSource: @unchecked Sendable {
     }
 
     if let list = object as? [[Any]] {
-      let columns = (0..<(list.map(\.count).max() ?? 0)).map { "第 " + String($0 + 1) + " 列" }
+      let columnCount = list.map(\.count).max() ?? 0
+      let columns = (0..<columnCount).map { index in "第 \(index + 1) 列" }
       return BriefTableData(columns: columns,
                             rows: list.map { $0.map { stringValue($0) } }, error: nil)
     }
