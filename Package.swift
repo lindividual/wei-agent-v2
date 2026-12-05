@@ -5,7 +5,7 @@ import PackageDescription
 // SQLite 用 macOS SDK 自带的 libsqlite3 —— 两者都不引入第三方 Swift 包。
 let package = Package(
   name: "WeiAgent",
-  platforms: [.macOS(.v26)],
+  platforms: [.macOS(.v26), .iOS(.v26)],
   products: [
     .library(name: "AgentCore", targets: ["AgentCore"]),
     // 唯一的产品 App。打包成 Wei.app，见 scripts/build-app.sh。

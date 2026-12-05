@@ -18,7 +18,9 @@ struct MainView: View {
         .navigationSubtitle(model.statusLine)
     } detail: {
       DetailView(model: model, section: $section, chatOpen: $chatOpen)
+        #if os(macOS)
         .frame(minWidth: 520, minHeight: 320)
+        #endif
         // 写库失败/数据库打不开不能只写日志：用户得知道这次的数据可能丢。
         .overlay(alignment: .top) {
           if let warning = model.storageWarning {
@@ -50,13 +52,17 @@ struct MainView: View {
             .help("搜索（⌘K）")
             .accessibilityLabel("搜索")
           }
+          #if os(macOS)
           ToolbarItem(placement: .primaryAction) {
             Button("在 Finder 中打开工作台") { model.openDesk() }
           }
+          #endif
         }
     }
-    .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+    .platformHiddenWindowToolbarBackground()
+    #if os(macOS)
     .frame(minWidth: 900, minHeight: 560)
+    #endif
     .sheet(isPresented: $showSearch) {
       SearchPalette(model: model) { hit in
         showSearch = false
@@ -93,6 +99,7 @@ struct Sidebar: View {
           row(.tasks, badge: model.runningCount > 0 ? String(model.runningCount) : nil)
           row(.outputs, badge: outputCount > 0 ? String(outputCount) : nil)
         }
+        #if os(macOS)
         Section("工作台") {
           Button {
             model.openDesk()
@@ -101,6 +108,7 @@ struct Sidebar: View {
           }
           .buttonStyle(.plain)
         }
+        #endif
       }
       .listStyle(.sidebar)
       footer
@@ -266,11 +274,11 @@ struct ChatPanel: View {
       Divider()
       ConversationPage(model: model)
     }
-    .background(Color(nsColor: .windowBackgroundColor))
+    .background(Color(platformColor: .weiWindowBackgroundColor))
     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 16, style: .continuous)
-        .stroke(Color(nsColor: .separatorColor))
+        .stroke(Color(platformColor: .weiSeparatorColor))
     )
     .shadow(color: .black.opacity(0.16), radius: 24, y: 8)
   }
@@ -412,7 +420,7 @@ struct TimeSeparator: View {
   var body: some View {
     HStack(spacing: 10) {
       Text(label).font(.caption).foregroundStyle(.secondary)
-      Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
+      Rectangle().fill(Color(platformColor: .weiSeparatorColor)).frame(height: 1)
     }
     .padding(.vertical, 6)
   }
@@ -443,7 +451,7 @@ struct Composer: View {
     .padding(.top, 12)
     .padding(.bottom, 8)
     .background(
-      LinearGradient(colors: [.clear, Color(nsColor: .windowBackgroundColor)],
+      LinearGradient(colors: [.clear, Color(platformColor: .weiWindowBackgroundColor)],
                      startPoint: .top, endPoint: .bottom)
     )
     .onAppear { focused = true }
@@ -459,7 +467,7 @@ struct Composer: View {
           Spacer()
           if let onExpand {
             Button("展开对话") { onExpand() }
-              .buttonStyle(.link)
+              .platformLinkButtonStyle()
               .font(.caption2)
           }
         }

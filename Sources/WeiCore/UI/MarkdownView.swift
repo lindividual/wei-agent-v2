@@ -69,7 +69,7 @@ private struct BlockView: View {
     case .quote(let inner):
       HStack(alignment: .top, spacing: 10) {
         RoundedRectangle(cornerRadius: 1.5)
-          .fill(Color(nsColor: .separatorColor))
+          .fill(Color(platformColor: .weiSeparatorColor))
           .frame(width: 3)
         MarkdownBlocks(blocks: inner)
       }
@@ -109,11 +109,11 @@ private struct BlockView: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(nsColor: .textBackgroundColor))
+    .background(Color(platformColor: .weiTextBackgroundColor))
     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .stroke(Color(nsColor: .separatorColor))
+        .stroke(Color(platformColor: .weiSeparatorColor))
     )
   }
 
