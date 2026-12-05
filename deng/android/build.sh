@@ -60,6 +60,17 @@ echo "built: $APK"
 case "$MODE" in
   build) ;;
   install|launch)
+    "$ANDROID_HOME/platform-tools/adb" wait-for-device
+    for _ in $(seq 1 60); do
+      if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+        break
+      fi
+      sleep 2
+    done
+    if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; then
+      echo "error: Android emulator did not finish booting" >&2
+      exit 1
+    fi
     "$ANDROID_HOME/platform-tools/adb" install -r "$APK"
     ;;
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;
