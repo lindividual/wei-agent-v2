@@ -46,6 +46,7 @@ typedef struct {
   Buffer buffers[BUFFER_COUNT];
   int width, height;
   int open;
+  int redraw_needed;
   Cmd cmds[MAX_COMMANDS];
   int ncmds;
   int64_t frame_seq;
@@ -135,9 +136,9 @@ static Buffer *pick_buffer(void) {
   return NULL;
 }
 
-static void draw_frame(int ack) {
+static int draw_frame(int ack) {
   Buffer *b = pick_buffer();
-  if (!b || !sh.surface) return;
+  if (!b || !sh.surface) return 0;
   cairo_t *cr = cairo_create(b->cairo_surface);
   cairo_set_source_rgb(cr, 1, 1, 1);
   cairo_paint(cr);
@@ -178,6 +179,7 @@ static void draw_frame(int ack) {
   wl_display_flush(sh.display);
   b->busy = 1;
   if (ack && sh.frame_seq > 0) deng_draw_ack(sh.frame_seq);
+  return 1;
 }
 
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
@@ -466,9 +468,10 @@ int32_t wei_shell_poll(int32_t timeout_ms) {
     }
   }
   wl_display_dispatch_pending(sh.display);
+  if (sh.redraw_needed && draw_frame(1)) sh.redraw_needed = 0;
   if (deng_dirty()) {
     pull_frame();
-    draw_frame(1);
+    if (!draw_frame(1)) sh.redraw_needed = 1;
   }
   return 0;
 }
