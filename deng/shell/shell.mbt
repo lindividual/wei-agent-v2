@@ -21,7 +21,7 @@ pub(open) trait ShellApp {
   fn wheel(Self, Double, Double, Double) -> Unit
   fn input(Self, String) -> Unit
   fn submit(Self) -> Unit
-  /// Semantic key events: "enter", "shift+enter", "cmd+enter", "escape".
+  /// Semantic key events: "enter", "shift+enter", "cmd+enter", "cmd+k", "escape".
   /// The shell decides what is intercepted; the app decides what it means.
   fn key(Self, String) -> Unit
   /// The native input overlay became first responder. Apps use this

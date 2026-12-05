@@ -179,7 +179,9 @@ static void process_event(XEvent *ev) {
       } else {
         n = XLookupString(&ev->xkey, buf, sizeof(buf), &ks, NULL);
       }
-      if ((ev->xkey.state & ControlMask) && (ks == XK_v || ks == XK_V)) {
+      if ((ev->xkey.state & ControlMask) && (ks == XK_k || ks == XK_K)) {
+        send_mb_key("cmd+k");
+      } else if ((ev->xkey.state & ControlMask) && (ks == XK_v || ks == XK_V)) {
         request_paste();
       } else if ((ev->xkey.state & ShiftMask) && ks == XK_Insert) {
         request_paste();

@@ -265,3 +265,8 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 
 - Workspace `workspace_write` now indexes UTF-8 task files as `workspace` search documents scoped by task/topic; rewrites replace the prior index row.
 - Promoted `RESULT.md` output indexing now uses the result body rather than only its path, and search groups display task files as `任务文件`.
+
+### 2026-12-05 global search shortcut
+
+- X11 Ctrl+K now reaches the app as the semantic `cmd+k` key and opens the global search surface; debug state exposes `search_active` for regression evidence.
+- Verified on Xvfb with xdotool: Ctrl+K leaves the composer dock closed and sets `search_active=true`.

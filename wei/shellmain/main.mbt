@@ -74,7 +74,7 @@ fn compose_and_register() -> Unit {
     let m = app.get_model()
     let items = m.items.length()
     let draft_len = m.draft.length()
-    "{\"dock_active\":\{m.dock_active},\"sending\":\{m.sending},\"draft_len\":\{draft_len},\"items\":\{items}}"
+    "{\"dock_active\":\{m.dock_active},\"search_active\":\{m.search_active},\"sending\":\{m.sending},\"draft_len\":\{draft_len},\"items\":\{items}}"
   })
 }
 

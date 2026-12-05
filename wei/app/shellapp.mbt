@@ -48,6 +48,10 @@ pub impl @shell.ShellApp for WeiShellApp with fn key(self, name) {
       self.app.dispatch(Msg::SubmitComposer)
       @shell.invalidate()
     }
+    "cmd+k" => {
+      self.app.dispatch(Msg::ActivateSearch)
+      @shell.invalidate()
+    }
     _ => ()
   }
 }
