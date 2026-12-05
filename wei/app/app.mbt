@@ -81,10 +81,27 @@ pub fn WeiApp::on_conv_event(self : WeiApp, ev : @kernel.ConvEvent) -> Unit {
 /// bridge and tests need: intentions go in, effects come out correctly.
 pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
   // the send effect is observed BEFORE the dispatch consumes the draft
+  let steer_text = match msg {
+    SubmitComposer => {
+      let model = self.canvas.get_model()
+      match model.steer_target {
+        Some(id) =>
+          if model.draft.trim(chars=" \t\r\n") != "" {
+            Some((id, model.draft))
+          } else {
+            None
+          }
+        None => None
+      }
+    }
+    _ => None
+  }
   let send_text = match msg {
     SubmitComposer => {
       let model = self.canvas.get_model()
-      if model.draft.trim(chars=" \t\r\n") != "" && !model.sending {
+      if model.steer_target is None &&
+        model.draft.trim(chars=" \t\r\n") != "" &&
+        !model.sending {
         Some(model.draft)
       } else {
         None
@@ -117,6 +134,19 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
                 ),
               )
           }
+        _ => ()
+      }
+    SubmitComposer =>
+      match (steer_text, self.tasks) {
+        (Some((id, text)), Some(runner)) => {
+          try {
+            runner.board.steer(id, text.trim(chars=" \t\r\n").to_string())
+            self.canvas.dispatch(Msg::NoticeMsg("插话已记录。"))
+          } catch {
+            _ => self.canvas.dispatch(Msg::NoticeMsg("插话写入失败。"))
+          }
+          refresh_task_snapshot(self, runner)
+        }
         _ => ()
       }
     CancelTask(id) =>

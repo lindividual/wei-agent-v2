@@ -177,3 +177,15 @@ test "task submission consumes draft and task snapshots populate model" {
   assert_eq(app.get_model().outputs.length(), 1)
   assert_eq(app.get_model().outputs[0].path, "desk/tasks/t1/RESULT.md")
 }
+
+///|
+test "steering consumes composer without starting chat send" {
+  let app = make_app()
+  app.dispatch(@app.Msg::BeginSteer("task-1"))
+  app.dispatch(@app.Msg::EditDraft("请额外检查数据"))
+  app.dispatch(@app.Msg::SubmitComposer)
+  let model = app.get_model()
+  assert_eq(model.draft, "")
+  assert_eq(model.steer_target, None)
+  assert_false(model.sending)
+}

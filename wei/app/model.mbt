@@ -34,6 +34,7 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
+  steer_target : String?
   draft : String
   active_view : AppView
   dock_active : Bool
@@ -49,6 +50,7 @@ pub fn AppModel::new() -> AppModel {
     items: [],
     tasks: [],
     outputs: [],
+    steer_target: None,
     draft: "",
     active_view: Brief,
     dock_active: false,
@@ -72,6 +74,7 @@ pub(all) enum Msg {
   TasksLoaded(Array[@kernel.Task])
   OutputsLoaded(Array[@kernel.Output])
   CancelTask(String)
+  BeginSteer(String)
   ActivateDock
   /// escape key, the ✕ button and mask taps all mean the same thing —
   /// one message, because the state machine must not care which
@@ -109,8 +112,16 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
       // simply does not transition for attempts that cannot send
       if model.draft.trim(chars=" \t\r\n") == "" || model.sending {
         model
+      } else if model.steer_target is Some(_) {
+        { ..model, draft: "", steer_target: None, }
       } else {
-        { ..model, draft: "", sending: true, dock_active: true, }
+        {
+          ..model,
+          draft: "",
+          sending: true,
+          dock_active: true,
+          steer_target: None,
+        }
       }
     SubmitTask =>
       if model.draft.trim(chars=" \t\r\n") == "" {
@@ -121,6 +132,7 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
     TasksLoaded(tasks) => { ..model, tasks, }
     OutputsLoaded(outputs) => { ..model, outputs, }
     CancelTask(_) => model
+    BeginSteer(id) => { ..model, steer_target: Some(id), dock_active: true, }
     ItemAppended(id~, is_user~, text~) => {
       let items = model.items.copy()
       items.push({

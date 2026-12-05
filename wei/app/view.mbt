@@ -193,6 +193,7 @@ fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
   let controls : Array[@core.Node[Msg]] = []
   if task.status is @kernel.TaskStatus::Queued ||
     task.status is @kernel.TaskStatus::Running {
+    controls.push(@core.button("插话", Msg::BeginSteer(task.id)))
     controls.push(@core.button("取消", Msg::CancelTask(task.id)))
   }
   @core.column(
@@ -320,7 +321,13 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
         key="composer",
         props=[
           @core.Prop::Width(@core.Size::Fill),
-          @core.Prop::Placeholder("说一句…"),
+          @core.Prop::Placeholder(
+            if model.steer_target is Some(_) {
+              "插话给这个任务…"
+            } else {
+              "说一句…"
+            },
+          ),
           @core.Prop::Focused(model.dock_active),
         ],
       ),

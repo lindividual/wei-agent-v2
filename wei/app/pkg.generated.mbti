@@ -32,6 +32,7 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
+  steer_target : String?
   draft : String
   active_view : AppView
   dock_active : Bool
@@ -67,6 +68,7 @@ pub(all) enum Msg {
   TasksLoaded(Array[@kernel.Task])
   OutputsLoaded(Array[@kernel.Output])
   CancelTask(String)
+  BeginSteer(String)
   ActivateDock
   CloseDock
   ItemAppended(id~ : String, is_user~ : Bool, text~ : String)
