@@ -137,45 +137,80 @@ fn with_mask_tap(node : @core.Node[Msg]) -> @core.Node[Msg] {
 }
 
 ///|
-fn page_layer(model : AppModel) -> @core.Node[Msg] {
-  if model.items.length() == 0 {
-    @core.column(
-      [
-        @core.text("Wei", props=[
-          @core.Prop::FontSize(28.0),
-          @core.Prop::Bold(true),
-          @core.Prop::Color(ink),
-          @core.Prop::Padding(8.0),
-        ]),
-        @core.text("说一句什么，开始第一段对话。", props=[
-          @core.Prop::FontSize(15.0),
-          @core.Prop::Color(ink_dim),
-          @core.Prop::Padding(8.0),
-        ]),
-      ],
-      props=[
-        @core.Prop::Width(@core.Size::Fill),
-        @core.Prop::Height(@core.Size::Fill),
-      ],
-    )
+fn nav_button(
+  label : String,
+  view : AppView,
+  active : AppView,
+) -> @core.Node[Msg] {
+  let bg = if view == active {
+    @core.rgb(225, 240, 255)
   } else {
-    // the page behind the dock: for the chat slice the page IS the
-    // conversation's home — topics/tasks/briefs land here in later slices
-    @core.column(
-      [
-        @core.text("对话", props=[
-          @core.Prop::FontSize(20.0),
-          @core.Prop::Bold(true),
-          @core.Prop::Color(ink),
-          @core.Prop::Padding(8.0),
-        ]),
-      ],
-      props=[
-        @core.Prop::Width(@core.Size::Fill),
-        @core.Prop::Height(@core.Size::Fill),
-      ],
-    )
+    @core.argb(0, 0, 0, 0)
   }
+  @core.button(label, Msg::SelectView(view), props=[
+    @core.Prop::Background(bg),
+    @core.Prop::CornerRadius(8.0),
+  ])
+}
+
+///|
+fn view_title(view : AppView) -> String {
+  match view {
+    Brief => "简报"
+    Topics => "话题"
+    Tasks => "任务"
+    Outputs => "产出"
+  }
+}
+
+///|
+fn empty_copy(view : AppView) -> String {
+  match view {
+    Brief =>
+      "还没有简报。开始一段对话后，Wei 会整理需要你决定和正在推进的事。"
+    Topics =>
+      "还没有话题。Wei 会在对话中整理话题，你也可以之后手动调整。"
+    Tasks => "还没有任务。派给 Wei 的长期工作会出现在这里。"
+    Outputs =>
+      "还没有产出。任务交付的文档、表格和草稿会收在这里。"
+  }
+}
+
+///|
+fn page_layer(model : AppModel) -> @core.Node[Msg] {
+  let active = model.active_view
+  @core.column(
+    [
+      @core.row(
+        [
+          nav_button("简报", Brief, active),
+          nav_button("话题", Topics, active),
+          nav_button("任务", Tasks, active),
+          nav_button("产出", Outputs, active),
+        ],
+        props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::Gap(6.0),
+          @core.Prop::Padding(8.0),
+        ],
+      ),
+      @core.text(view_title(active), props=[
+        @core.Prop::FontSize(24.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink),
+        @core.Prop::Padding(8.0),
+      ]),
+      @core.text(empty_copy(active), props=[
+        @core.Prop::FontSize(14.0),
+        @core.Prop::Color(ink_dim),
+        @core.Prop::Padding(8.0),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Height(@core.Size::Fill),
+    ],
+  )
 }
 
 ///|

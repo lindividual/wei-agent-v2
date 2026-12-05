@@ -126,3 +126,15 @@ test "canvas pipeline: mask tap closes the dock, bubbles stay clickable" {
   ignore(canvas.tap(200.0, 30.0))
   assert_false(canvas.get_model().dock_active)
 }
+
+///|
+test "four product views share one composer and selecting closes the dock" {
+  let app = make_app()
+  assert_eq(app.get_model().active_view, @app.AppView::Brief)
+  app.dispatch(@app.Msg::ActivateDock)
+  app.dispatch(@app.Msg::SelectView(@app.AppView::Tasks))
+  assert_eq(app.get_model().active_view, @app.AppView::Tasks)
+  assert_false(app.get_model().dock_active)
+  app.dispatch(@app.Msg::SelectView(@app.AppView::Outputs))
+  assert_eq(app.get_model().active_view, @app.AppView::Outputs)
+}

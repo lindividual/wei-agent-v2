@@ -20,10 +20,20 @@ pub(all) struct ItemView {
 }
 
 ///|
+#derive(Eq, Show, Debug)
+pub(all) enum AppView {
+  Brief
+  Topics
+  Tasks
+  Outputs
+}
+
+///|
 #derive(Show, Debug)
 pub(all) struct AppModel {
   items : Array[ItemView]
   draft : String
+  active_view : AppView
   dock_active : Bool
   /// a turn is in flight — the composer refuses concurrent sends
   sending : Bool
@@ -33,7 +43,14 @@ pub(all) struct AppModel {
 
 ///|
 pub fn AppModel::new() -> AppModel {
-  { items: [], draft: "", dock_active: false, sending: false, notice: "", }
+  {
+    items: [],
+    draft: "",
+    active_view: Brief,
+    dock_active: false,
+    sending: false,
+    notice: "",
+  }
 }
 
 ///|
@@ -42,6 +59,8 @@ pub fn AppModel::new() -> AppModel {
 /// machine they are the same kind of thing: events that happened.
 #derive(Show, Debug)
 pub(all) enum Msg {
+  // view intentions
+  SelectView(AppView)
   // composer intentions
   EditDraft(String)
   SubmitComposer
@@ -72,6 +91,7 @@ fn find_item(items : Array[ItemView], id : String) -> Int32? {
 ///|
 pub fn update(msg : Msg, model : AppModel) -> AppModel {
   match msg {
+    SelectView(view) => { ..model, active_view: view, dock_active: false, }
     EditDraft(text) => { ..model, draft: text, }
     ActivateDock => { ..model, dock_active: true, }
     CloseDock => { ..model, dock_active: false, }

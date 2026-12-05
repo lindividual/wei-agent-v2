@@ -27,11 +27,20 @@ pub fn view(AppModel) -> Array[@core.Node[Msg]]
 pub(all) struct AppModel {
   items : Array[ItemView]
   draft : String
+  active_view : AppView
   dock_active : Bool
   sending : Bool
   notice : String
 }
 pub fn AppModel::new() -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) enum AppView {
+  Brief
+  Topics
+  Tasks
+  Outputs
+}
 
 #derive(Show, @debug.Debug)
 pub(all) struct ItemView {
@@ -45,6 +54,7 @@ pub(all) struct ItemView {
 
 #derive(Show, @debug.Debug)
 pub(all) enum Msg {
+  SelectView(AppView)
   EditDraft(String)
   SubmitComposer
   ActivateDock
