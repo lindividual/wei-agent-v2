@@ -6,21 +6,36 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 MODE="${1:-build}"
-ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
+if [ -z "${ANDROID_HOME:-}" ]; then
+  for candidate in \
+    "$HOME/Android/Sdk" \
+    "$HOME/Android/sdk" \
+    /opt/homebrew/share/android-commandlinetools; do
+    if [ -d "$candidate/platform-tools" ] || [ -d "$candidate/platforms" ]; then
+      ANDROID_HOME="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
+  echo "error: Android SDK with platforms/android-36 not found; set ANDROID_HOME" >&2
+  exit 1
+fi
 PLATFORM="$ANDROID_HOME/platforms/android-36/android.jar"
 BT="$ANDROID_HOME/build-tools/36.0.0"
 OUT=_build/android-dengprobe
 PKG=dev.wei.dengprobe
 APK="$OUT/deng-probe.apk"
+KEYSTORE=_build/android-dengprobe-debug.keystore
 
-PATH="$HOME/.moon/bin:$PATH" moon build --target js deng/web >/dev/null
+PATH="$HOME/.moon/bin:$HOME/.local/bin:$PATH" moon build --target js --release deng/web >/dev/null
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/assets/www"
 python3 - <<'PYEOF'
 import re
 from pathlib import Path
 out = Path("_build/android-dengprobe/assets/www")
-web = Path("_build/js/debug/build/wei/deng/web/web.js").read_text()
+web = Path("_build/js/release/build/wei/deng/web/web.js").read_text()
 app = Path("deng/web/app.js").read_text()
 index = Path("deng/web/index.html").read_text()
 web = re.sub(
@@ -48,12 +63,12 @@ javac -source 17 -target 17 \
 find "$OUT/classes" -name '*.class' -print0 | xargs -0 "$BT/d8" \
   --lib "$PLATFORM" --output "$OUT/dex"
 (cd "$OUT/dex" && zip -q -r "$ROOT/$APK" classes.dex)
-if [ ! -f "$OUT/debug.keystore" ]; then
-  keytool -genkeypair -keystore "$OUT/debug.keystore" -storepass android \
+if [ ! -f "$KEYSTORE" ]; then
+  keytool -genkeypair -keystore "$KEYSTORE" -storepass android \
     -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
     -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1
 fi
-"$BT/apksigner" sign --ks "$OUT/debug.keystore" --ks-pass pass:android \
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
   --key-pass pass:android "$APK"
 echo "built: $APK"
 
