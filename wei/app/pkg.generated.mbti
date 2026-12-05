@@ -32,6 +32,10 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
+  brief : @kernel.BriefSurface?
+  search_active : Bool
+  search_query : String
+  search_results : @kernel.SearchResults?
   steer_target : String?
   draft : String
   active_view : AppView
@@ -69,6 +73,11 @@ pub(all) enum Msg {
   OutputsLoaded(Array[@kernel.Output])
   CancelTask(String)
   BeginSteer(String)
+  BriefLoaded(@kernel.BriefSurface)
+  ActivateSearch
+  EditSearch(String)
+  SearchLoaded(@kernel.SearchResults)
+  CloseSearch
   ActivateDock
   CloseDock
   ItemAppended(id~ : String, is_user~ : Bool, text~ : String)
@@ -83,10 +92,12 @@ pub(all) struct WeiApp {
   canvas : @core.CanvasApp[AppModel, Msg]
   conv : @kernel.Conversation?
   tasks : @kernel.TaskRunner?
+  briefs : @kernel.BriefProjector?
+  search : @kernel.SearchService?
 }
 pub fn WeiApp::dispatch(Self, Msg) -> Unit
 pub fn WeiApp::get_model(Self) -> AppModel
-pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?) -> Self
+pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, briefs? : @kernel.BriefProjector?, search? : @kernel.SearchService?) -> Self
 pub fn WeiApp::on_conv_event(Self, @kernel.ConvEvent) -> Unit
 
 pub(all) struct WeiShellApp {

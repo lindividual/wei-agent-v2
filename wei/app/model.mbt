@@ -34,6 +34,10 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
+  brief : @kernel.BriefSurface?
+  search_active : Bool
+  search_query : String
+  search_results : @kernel.SearchResults?
   steer_target : String?
   draft : String
   active_view : AppView
@@ -50,6 +54,10 @@ pub fn AppModel::new() -> AppModel {
     items: [],
     tasks: [],
     outputs: [],
+    brief: None,
+    search_active: false,
+    search_query: "",
+    search_results: None,
     steer_target: None,
     draft: "",
     active_view: Brief,
@@ -75,6 +83,11 @@ pub(all) enum Msg {
   OutputsLoaded(Array[@kernel.Output])
   CancelTask(String)
   BeginSteer(String)
+  BriefLoaded(@kernel.BriefSurface)
+  ActivateSearch
+  EditSearch(String)
+  SearchLoaded(@kernel.SearchResults)
+  CloseSearch
   ActivateDock
   /// escape key, the ✕ button and mask taps all mean the same thing —
   /// one message, because the state machine must not care which
@@ -133,6 +146,12 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
     OutputsLoaded(outputs) => { ..model, outputs, }
     CancelTask(_) => model
     BeginSteer(id) => { ..model, steer_target: Some(id), dock_active: true, }
+    BriefLoaded(brief) => { ..model, brief: Some(brief), }
+    ActivateSearch => { ..model, search_active: true, dock_active: false, }
+    EditSearch(text) => { ..model, search_query: text, search_active: true, }
+    SearchLoaded(results) => { ..model, search_results: Some(results), }
+    CloseSearch =>
+      { ..model, search_active: false, search_query: "", search_results: None, }
     ItemAppended(id~, is_user~, text~) => {
       let items = model.items.copy()
       items.push({

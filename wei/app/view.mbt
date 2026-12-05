@@ -256,16 +256,156 @@ fn output_row(output : @kernel.Output) -> @core.Node[Msg] {
 }
 
 ///|
+fn brief_entry_row(entry : @kernel.BriefEntry) -> @core.Node[Msg] {
+  @core.column(
+    [
+      @core.text(entry.title, props=[
+        @core.Prop::FontSize(14.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink),
+      ]),
+      @core.text(entry.status + " · " + entry.body, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed(entry.id)
+}
+
+///|
+fn brief_section_node(section : @kernel.BriefSection) -> @core.Node[Msg] {
+  let rows : Array[@core.Node[Msg]] = [
+    @core.text(section.title, props=[
+      @core.Prop::FontSize(16.0),
+      @core.Prop::Bold(true),
+      @core.Prop::Color(ink),
+    ]),
+  ]
+  for entry in section.entries {
+    rows.push(brief_entry_row(entry))
+  }
+  @core.column(rows, props=[
+    @core.Prop::Width(@core.Size::Fill),
+    @core.Prop::Gap(6.0),
+  ])
+}
+
+///|
+fn search_hit_row(hit : @kernel.SearchHit) -> @core.Node[Msg] {
+  @core.column(
+    [
+      @core.text(hit.title, props=[
+        @core.Prop::FontSize(14.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink),
+      ]),
+      @core.text(hit.body, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed(hit.type_ + ":" + hit.ref_id)
+}
+
+///|
 fn page_layer(model : AppModel) -> @core.Node[Msg] {
   let active = model.active_view
   let content : Array[@core.Node[Msg]] = []
-  if active == Tasks && model.tasks.length() > 0 {
+  if model.search_active {
+    content.push(
+      @core.row(
+        [
+          @core.text_input(
+            model.search_query,
+            fn(text) { Msg::EditSearch(text) },
+            key="global-search",
+            props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::Placeholder(
+                "搜索消息、话题、任务、产出…",
+              ),
+              @core.Prop::Focused(true),
+            ],
+          ),
+          @core.button("关闭", Msg::CloseSearch),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+      ),
+    )
+    match model.search_results {
+      Some(results) => {
+        if results.groups.length() == 0 && results.query != "" {
+          content.push(
+            @core.text("没有找到「" + results.query + "」。", props=[
+              @core.Prop::FontSize(14.0),
+              @core.Prop::Color(ink_dim),
+            ]),
+          )
+        }
+        for group in results.groups {
+          content.push(
+            @core.text(group.title, props=[
+              @core.Prop::FontSize(16.0),
+              @core.Prop::Bold(true),
+              @core.Prop::Color(ink),
+            ]),
+          )
+          for hit in group.hits {
+            content.push(search_hit_row(hit))
+          }
+        }
+      }
+      None =>
+        if model.search_query != "" {
+          content.push(
+            @core.text("搜索中…", props=[
+              @core.Prop::FontSize(14.0),
+              @core.Prop::Color(ink_dim),
+            ]),
+          )
+        }
+    }
+  } else if active == Tasks && model.tasks.length() > 0 {
     for task in model.tasks {
       content.push(task_row(task))
     }
   } else if active == Outputs && model.outputs.length() > 0 {
     for output in model.outputs {
       content.push(output_row(output))
+    }
+  } else if active == Brief && model.brief is Some(_) {
+    let brief = model.brief.unwrap()
+    let mut any_entries = false
+    for section in brief.sections {
+      if section.entries.length() > 0 {
+        any_entries = true
+        content.push(brief_section_node(section))
+      }
+    }
+    if !any_entries {
+      content.push(
+        @core.text(empty_copy(active), props=[
+          @core.Prop::FontSize(14.0),
+          @core.Prop::Color(ink_dim),
+          @core.Prop::Padding(8.0),
+        ]),
+      )
     }
   } else {
     content.push(
@@ -284,6 +424,9 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
           nav_button("话题", Topics, active),
           nav_button("任务", Tasks, active),
           nav_button("产出", Outputs, active),
+          @core.button("搜索", Msg::ActivateSearch, props=[
+            @core.Prop::Background(@core.argb(0, 0, 0, 0)),
+          ]),
         ],
         props=[
           @core.Prop::Width(@core.Size::Fill),
@@ -291,12 +434,19 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
           @core.Prop::Padding(8.0),
         ],
       ),
-      @core.text(view_title(active), props=[
-        @core.Prop::FontSize(24.0),
-        @core.Prop::Bold(true),
-        @core.Prop::Color(ink),
-        @core.Prop::Padding(8.0),
-      ]),
+      @core.text(
+        if model.search_active {
+          "搜索"
+        } else {
+          view_title(active)
+        },
+        props=[
+          @core.Prop::FontSize(24.0),
+          @core.Prop::Bold(true),
+          @core.Prop::Color(ink),
+          @core.Prop::Padding(8.0),
+        ],
+      ),
       @core.column(content, props=[
         @core.Prop::Width(@core.Size::Fill),
         @core.Prop::Gap(8.0),

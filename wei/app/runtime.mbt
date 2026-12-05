@@ -63,6 +63,32 @@ fn refresh_task_snapshot(app : WeiApp, runner : @kernel.TaskRunner) -> Unit {
     Some(outputs) => app.canvas.dispatch(Msg::OutputsLoaded(outputs))
     None => app.canvas.dispatch(Msg::NoticeMsg("产出列表读取失败。"))
   }
+  refresh_brief_snapshot(app)
+}
+
+///|
+fn refresh_brief_snapshot(app : WeiApp) -> Unit {
+  match app.briefs {
+    Some(projector) =>
+      match (Some(projector.refresh()) catch { _ => None }) {
+        Some((surface, _changed)) =>
+          app.canvas.dispatch(Msg::BriefLoaded(surface))
+        None => app.canvas.dispatch(Msg::NoticeMsg("简报刷新失败。"))
+      }
+    None => ()
+  }
+}
+
+///|
+fn run_search_effect(app : WeiApp, query : String) -> Unit {
+  match app.search {
+    Some(service) =>
+      match (Some(service.query(query)) catch { _ => None }) {
+        Some(results) => app.canvas.dispatch(Msg::SearchLoaded(results))
+        None => app.canvas.dispatch(Msg::NoticeMsg("搜索失败。"))
+      }
+    None => ()
+  }
 }
 
 ///|
@@ -159,7 +185,14 @@ pub fn compose(root : String) -> WeiApp raise {
       let conv = @kernel.Conversation::open(root + "/stream.db", config, clock~)
       let board = @kernel.TaskBoard::new(conv.storage, clock~)
       let runner = @kernel.TaskRunner::new(board, config, root~, clock~)
-      let app = WeiApp::new(Some(conv), tasks=Some(runner))
+      let briefs = @kernel.BriefProjector::new(conv.storage, clock~)
+      let search = @kernel.SearchService::new(conv.storage)
+      let app = WeiApp::new(
+        Some(conv),
+        tasks=Some(runner),
+        briefs=Some(briefs),
+        search=Some(search),
+      )
       refresh_task_snapshot(app, runner)
       app
     }

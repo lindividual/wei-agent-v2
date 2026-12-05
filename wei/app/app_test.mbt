@@ -189,3 +189,39 @@ test "steering consumes composer without starting chat send" {
   assert_eq(model.steer_target, None)
   assert_false(model.sending)
 }
+
+///|
+test "brief and search state transitions are explicit" {
+  let app = make_app()
+  let surface : @kernel.BriefSurface = { sections: [], }
+  app.dispatch(@app.Msg::BriefLoaded(surface))
+  assert_true(app.get_model().brief is Some(_))
+  app.dispatch(@app.Msg::ActivateSearch)
+  assert_true(app.get_model().search_active)
+  app.dispatch(@app.Msg::EditSearch("续签"))
+  assert_eq(app.get_model().search_query, "续签")
+  app.dispatch(@app.Msg::CloseSearch)
+  assert_false(app.get_model().search_active)
+  assert_eq(app.get_model().search_query, "")
+}
+
+///|
+test "search effect queries configured service and loads grouped results" {
+  let storage = @kernel.Storage::open(":memory:")
+  storage.index_search_document({
+    type_: "message",
+    ref_id: "m1",
+    title: "用户消息",
+    body: "记得续签域名",
+    topic_id: None,
+    task_id: None,
+    created_at_ms: 1L,
+  })
+  let service = @kernel.SearchService::new(storage)
+  let app = @app.WeiApp::new(None, search=Some(service))
+  app.dispatch(@app.Msg::EditSearch("续签"))
+  let results = app.get_model().search_results
+  assert_true(results is Some(_))
+  assert_eq(results.unwrap().total, 1)
+  assert_eq(results.unwrap().groups[0].hits[0].ref_id, "m1")
+}

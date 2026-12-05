@@ -10,14 +10,24 @@ pub(all) struct WeiApp {
   canvas : @core.CanvasApp[AppModel, Msg]
   conv : @kernel.Conversation?
   tasks : @kernel.TaskRunner?
+  briefs : @kernel.BriefProjector?
+  search : @kernel.SearchService?
 }
 
 ///|
 pub fn WeiApp::new(
   conv : @kernel.Conversation?,
   tasks~ : @kernel.TaskRunner? = None,
+  briefs~ : @kernel.BriefProjector? = None,
+  search~ : @kernel.SearchService? = None,
 ) -> WeiApp {
-  { canvas: @core.CanvasApp::new(AppModel::new(), update, view), conv, tasks, }
+  {
+    canvas: @core.CanvasApp::new(AppModel::new(), update, view),
+    conv,
+    tasks,
+    briefs,
+    search,
+  }
 }
 
 ///|
@@ -80,7 +90,7 @@ pub fn WeiApp::on_conv_event(self : WeiApp, ev : @kernel.ConvEvent) -> Unit {
 /// Dispatch with effect execution. This is the ONLY entry the shell
 /// bridge and tests need: intentions go in, effects come out correctly.
 pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
-  // the send effect is observed BEFORE the dispatch consumes the draft
+  // Effects observe intent before the pure update consumes the draft.
   let steer_text = match msg {
     SubmitComposer => {
       let model = self.canvas.get_model()
@@ -120,14 +130,33 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
   self.canvas.dispatch(msg)
   mark_model_transition(msg)
   match msg {
-    SubmitComposer =>
+    SubmitComposer => {
+      match (steer_text, self.tasks) {
+        (Some((id, text)), Some(runner)) => {
+          let ok = try {
+            runner.board.steer(id, text.trim(chars=" \t\r\n").to_string())
+            true
+          } catch {
+            _ => false
+          }
+          self.canvas.dispatch(
+            Msg::NoticeMsg(
+              if ok {
+                "插话已记录。"
+              } else {
+                "插话写入失败。"
+              },
+            ),
+          )
+          refresh_task_snapshot(self, runner)
+        }
+        _ => ()
+      }
       match (send_text, self.conv) {
         (Some(text), Some(conv)) =>
-          // spawning requires the ambient task group — wired at startup
           match spawn_turn(conv, text, self) {
             true => ()
             false =>
-              // no async context: surface it rather than dropping silently
               self.canvas.dispatch(
                 Msg::NoticeMsg(
                   "内部错误：运行时未就绪，消息未发送。",
@@ -136,29 +165,7 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           }
         _ => ()
       }
-    SubmitComposer =>
-      match (steer_text, self.tasks) {
-        (Some((id, text)), Some(runner)) => {
-          try {
-            runner.board.steer(id, text.trim(chars=" \t\r\n").to_string())
-            self.canvas.dispatch(Msg::NoticeMsg("插话已记录。"))
-          } catch {
-            _ => self.canvas.dispatch(Msg::NoticeMsg("插话写入失败。"))
-          }
-          refresh_task_snapshot(self, runner)
-        }
-        _ => ()
-      }
-    CancelTask(id) =>
-      match self.tasks {
-        Some(runner) => {
-          runner.board.cancel(id) catch {
-            _ => self.canvas.dispatch(Msg::NoticeMsg("任务取消失败。"))
-          }
-          refresh_task_snapshot(self, runner)
-        }
-        None => ()
-      }
+    }
     SubmitTask =>
       match (send_text, self.tasks) {
         (Some(text), Some(runner)) =>
@@ -176,6 +183,21 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
             Msg::NoticeMsg("任务运行时未配置，任务未创建。"),
           )
         _ => ()
+      }
+    CancelTask(id) =>
+      match self.tasks {
+        Some(runner) => {
+          runner.board.cancel(id) catch {
+            _ => self.canvas.dispatch(Msg::NoticeMsg("任务取消失败。"))
+          }
+          refresh_task_snapshot(self, runner)
+        }
+        None => ()
+      }
+    EditSearch(query) => run_search_effect(self, query)
+    ActivateSearch =>
+      if self.canvas.get_model().search_query != "" {
+        run_search_effect(self, self.canvas.get_model().search_query)
       }
     _ => ()
   }
