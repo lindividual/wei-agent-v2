@@ -4,7 +4,7 @@ async fn serve_runner_tools(group : @async.TaskGroup[Unit]) -> Int32 {
   let port = server.addr().port()
   group.spawn_bg(no_wait=true, () => {
     defer server.close()
-    for round = 1; round <= 2; round = round + 1 {
+    for round = 1; round <= 3; round = round + 1 {
       let (conn, _addr) = server.accept()
       ignore(conn.drop(100000))
       conn.send_response(200, "OK", extra_headers={
@@ -12,6 +12,8 @@ async fn serve_runner_tools(group : @async.TaskGroup[Unit]) -> Int32 {
       })
       let payload = if round == 1 {
         "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"workspace_write\",\"arguments\":\"{\\\"path\\\":\\\"notes.md\\\",\\\"content\\\":\\\"独特工件内容\\\"}\"}}]}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}"
+      } else if round == 2 {
+        "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_promote\",\"type\":\"function\",\"function\":{\"name\":\"workspace_promote\",\"arguments\":\"{\\\"path\\\":\\\"notes.md\\\",\\\"title\\\":\\\"笔记\\\",\\\"kind\\\":\\\"markdown\\\"}\"}}]}}]}"
       } else {
         "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_2\",\"type\":\"function\",\"function\":{\"name\":\"finish\",\"arguments\":\"{\\\"result\\\":\\\"完成\\\"}\"}}]}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}"
       }
@@ -51,8 +53,9 @@ async test "task runner executes one turn, writes workspace result, promotes out
   let tasks = board.list()
   assert_eq(tasks[0].status, @kernel.TaskStatus::Completed)
   let outputs = storage.list_outputs()
-  assert_eq(outputs.length(), 1)
-  assert_true(outputs[0].path.has_suffix("RESULT.md"))
+  assert_eq(outputs.length(), 2)
+  assert_true(outputs.iter().any(fn(o) { o.path.has_suffix("RESULT.md") }))
+  assert_true(outputs.iter().any(fn(o) { o.path.has_suffix("notes.md") }))
   let result = @fs.read_file_to_string(
     root + "/" + task.workspace_path + "/RESULT.md",
     encoding="utf8",
@@ -62,7 +65,7 @@ async test "task runner executes one turn, writes workspace result, promotes out
   assert_eq(result, "完成")
   let hits = storage.search("独特工件", 10)
   assert_true(hits.length() > 0)
-  assert_eq(hits[0].type_, "workspace")
+  assert_true(hits.iter().any(fn(h) { h.type_ == "workspace" }))
 }
 
 ///|

@@ -145,6 +145,22 @@ fn tool_schema() -> Array[Json] {
     Json::object({
       "type": "function",
       "function": Json::object({
+        "name": "workspace_promote",
+        "description": "Promote an existing workspace text file into the durable outputs projection. Do not use for RESULT.md; the runtime promotes the final result itself.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "path": string_schema,
+            "title": string_schema,
+            "kind": string_schema,
+          }),
+          "required": Json::array(["path", "title"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
         "name": "finish",
         "description": "Finish the task and provide the final result markdown.",
         "parameters": Json::object({
@@ -155,6 +171,22 @@ fn tool_schema() -> Array[Json] {
       }),
     }),
   ]
+}
+
+///|
+fn output_kind_for_path(path : String, explicit : String) -> String {
+  if explicit.trim(chars=" \t\r\n") != "" {
+    return explicit.trim(chars=" \t\r\n").to_string()
+  }
+  if path.has_suffix(".md") {
+    "markdown"
+  } else if path.has_suffix(".csv") {
+    "csv"
+  } else if path.has_suffix(".json") {
+    "json"
+  } else {
+    "text"
+  }
 }
 
 ///|
@@ -216,6 +248,42 @@ fn execute_workspace_tool(
         out = out + entry + "\n"
       }
       (out, false, "")
+    }
+    "workspace_promote" => {
+      let rel = json_field(args, "path")
+      let title = json_field(args, "title").trim(chars=" \t\r\n").to_string()
+      if !safe_workspace_path(rel) || title == "" {
+        return ("error: path and title are required", false, "")
+      }
+      if rel == "RESULT.md" {
+        return ("error: RESULT.md is promoted by the runtime", false, "")
+      }
+      let body = @fs.read_file_to_string(workspace + "/" + rel, encoding="utf8") catch {
+        _ => return ("error: file not found or not UTF-8", false, "")
+      }
+      let output_id = storage.gen_id() catch {
+        _ => return ("error: output id generation failed", false, "")
+      }
+      let output = {
+        id: output_id,
+        task_id: task.id,
+        topic_id: task.topic_id,
+        title,
+        path: task.workspace_path + "/" + rel,
+        kind: output_kind_for_path(rel, json_field(args, "kind")),
+        created_at_ms: clock(),
+      }
+      let ok = try {
+        storage.create_output(output)
+        true
+      } catch {
+        _ => false
+      }
+      if !ok {
+        return ("error: output promotion failed", false, "")
+      }
+      index_output(storage, output, body)
+      ("ok output_id=" + output.id, false, "")
     }
     "finish" => {
       let result = json_field(args, "result")
@@ -312,7 +380,7 @@ async fn run_workspace_agent(
   let messages : Array[Json] = [
     Json::object({
       "role": "system",
-      "content": "你是一个任务执行代理。只能使用提供的 workspace 工具读写任务目录。先检查 BRIEF.md；需要中间文件时写入 workspace；完成后必须调用 finish，result 是最终 Markdown。不要声称已写入未实际写入的文件。用户可能在执行中插话；新的用户插话必须纳入后续工作。",
+      "content": "你是一个任务执行代理。只能使用提供的 workspace 工具读写任务目录。先检查 BRIEF.md；需要中间文件时写入 workspace；交付给用户的重要附属文件必须用 workspace_promote 显式提升；完成后必须调用 finish，result 是最终 Markdown。不要声称已写入未实际写入的文件。用户可能在执行中插话；新的用户插话必须纳入后续工作。",
     }),
     Json::object({ "role": "user", "content": task.goal }),
   ]
