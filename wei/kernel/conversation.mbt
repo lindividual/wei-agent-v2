@@ -107,11 +107,37 @@ pub fn Conversation::gen_id(self : Conversation) -> String raise {
 }
 
 ///|
-/// Project the stream into provider messages. Deliberately simple:
-/// everything in order, no silent truncation. Context-window policy
-/// (summarization, task-scoped filtering) is a product decision that
-/// belongs to the task/topic slices — faking it early would hide
-/// exactly the information those decisions need.
+fn item_topic_scope(item : Item) -> String {
+  if item.metadata == "" {
+    return ""
+  }
+  let json = @json.parse(item.metadata) catch { _ => return "" }
+  if json is Object(obj) {
+    match obj.get("topic_id") {
+      Some(String(id)) => id
+      _ => ""
+    }
+  } else {
+    ""
+  }
+}
+
+///|
+fn latest_topic_scope(items : Array[Item]) -> String {
+  for index = items.length() - 1; index >= 0; index = index - 1 {
+    let id = item_topic_scope(items[index])
+    if id != "" {
+      return id
+    }
+  }
+  ""
+}
+
+///|
+/// Project the stream into provider messages. This is deliberately a
+/// projection, not a rewrite: the append-only stream stays complete, while
+/// topic-scoped turns keep current-topic detail, compressed summaries, and
+/// only a small recent suffix of untopiced global context.
 fn assemble_messages(
   items : Array[Item],
   system_prompt : String,
@@ -121,15 +147,50 @@ fn assemble_messages(
   if system_prompt != "" {
     msgs.push(Json::object({ "role": "system", "content": system_prompt }))
   }
-  let compression = match task_tools {
+  let mut compression = { item_ids: [], lines: [], }
+  let mut scope : TopicScopeProjection? = None
+  let scope_topic_id = latest_topic_scope(items)
+  match task_tools {
     Some(tools) => {
-      msgs.push(Json::object({ "role": "system", "content": tools.context() }))
       match tools.topics {
-        Some(board) => board.compression_projection(items)
-        None => { item_ids: [], lines: [], }
+        Some(board) => {
+          compression = board.compression_projection(items)
+          if scope_topic_id != "" {
+            scope = board.scope_projection(scope_topic_id, items)
+          }
+        }
+        None => ()
       }
+      let excluded = match scope {
+        Some(projection) => projection.other_item_ids
+        None => []
+      }
+      msgs.push(
+        Json::object({
+          "role": "system",
+          "content": tools.context(exclude_item_ids=excluded),
+        }),
+      )
     }
-    None => { item_ids: [], lines: [], }
+    None => ()
+  }
+  match scope {
+    Some(projection) => {
+      let summary = projection.current_summary.trim(chars=" \t\r\n").to_string()
+      let summary_text = if summary == "" { "无" } else { summary }
+      msgs.push(
+        Json::object({
+          "role": "system",
+          "content": "当前话题：" +
+          projection.current_title +
+          "\n当前话题摘要：" +
+          summary_text +
+          "\n其他话题只保留索引；需要细节时调用 search。\n" +
+          projection.other_lines.join("\n"),
+        }),
+      )
+    }
+    None => ()
   }
   if compression.lines.length() > 0 {
     msgs.push(
@@ -140,7 +201,7 @@ fn assemble_messages(
       }),
     )
   }
-  for item in items {
+  for index, item in items {
     let role = match item.kind {
       User => "user"
       Assistant => "assistant"
@@ -151,6 +212,28 @@ fn assemble_messages(
     }
     if compression.item_ids.iter().any(fn(id) { id == item.id }) {
       continue
+    }
+    match scope {
+      Some(projection) => {
+        let in_current = projection.current_item_ids
+          .iter()
+          .any(fn(id) { id == item.id }) ||
+          item_topic_scope(item) == scope_topic_id
+        let in_other = projection.other_item_ids
+          .iter()
+          .any(fn(id) { id == item.id })
+        if !in_current {
+          if in_other {
+            continue
+          }
+          // Untopiced traffic is only recent global context, not permanent
+          // foreground memory. The exact stream remains searchable.
+          if index < items.length() - 6 {
+            continue
+          }
+        }
+      }
+      None => ()
     }
     msgs.push(
       Json::object({

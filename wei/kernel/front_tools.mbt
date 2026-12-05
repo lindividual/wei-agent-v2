@@ -600,7 +600,10 @@ pub fn TaskToolset::execute(
 ///|
 /// Compact task-board context injected into the foreground model. Exact ids
 /// are intentional: cancel/steer tools must not depend on fuzzy references.
-pub fn TaskToolset::context(self : TaskToolset) -> String noraise {
+pub fn TaskToolset::context(
+  self : TaskToolset,
+  exclude_item_ids~ : Array[String] = [],
+) -> String noraise {
   let sections : Array[String] = []
   let tasks = self.board.list() catch { _ => [] }
   let task_rows : Array[String] = []
@@ -648,7 +651,7 @@ pub fn TaskToolset::context(self : TaskToolset) -> String noraise {
   let item_rows : Array[String] = []
   let start = if items.length() > 8 { items.length() - 8 } else { 0 }
   for idx, item in items {
-    if idx >= start {
+    if idx >= start && !exclude_item_ids.iter().any(fn(id) { id == item.id }) {
       let role = if item.kind is User { "user" } else { "assistant" }
       let clean = item.text.replace(old="\n", new=" ")
       let preview = if clean.length() > 48 {

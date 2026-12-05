@@ -469,7 +469,7 @@ pub(all) struct TaskToolset {
   search : SearchService?
   config : ProviderConfig?
 }
-pub fn TaskToolset::context(Self) -> String
+pub fn TaskToolset::context(Self, exclude_item_ids? : Array[String]) -> String
 pub fn TaskToolset::execute(Self, ToolCall) -> String
 pub async fn TaskToolset::execute_async(Self, ToolCall) -> String noraise
 pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?, search? : SearchService?, config? : ProviderConfig?) -> Self
@@ -506,6 +506,7 @@ pub fn TopicBoard::merge(Self, String, String) -> Topic raise
 pub fn TopicBoard::new(Storage, clock~ : () -> Int64) -> Self
 pub fn TopicBoard::refine(Self, String, title~ : String, summary~ : String) -> Topic raise
 pub fn TopicBoard::rename(Self, String, String) -> Topic raise
+pub fn TopicBoard::scope_projection(Self, String, Array[Item]) -> TopicScopeProjection?
 pub fn TopicBoard::set_status(Self, String, TopicStatus) -> Topic raise
 
 #derive(Show, @debug.Debug)
@@ -521,6 +522,15 @@ pub(all) struct TopicRange {
   start_item_id : String
   end_item_id : String
   position : Int32
+}
+
+#derive(Show, @debug.Debug)
+pub(all) struct TopicScopeProjection {
+  current_item_ids : Array[String]
+  other_item_ids : Array[String]
+  current_title : String
+  current_summary : String
+  other_lines : Array[String]
 }
 
 #derive(Eq, Show, @debug.Debug)

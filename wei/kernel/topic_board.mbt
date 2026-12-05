@@ -287,6 +287,80 @@ pub(all) struct TopicCompression {
 }
 
 ///|
+#derive(Show, Debug)
+pub(all) struct TopicScopeProjection {
+  current_item_ids : Array[String]
+  other_item_ids : Array[String]
+  current_title : String
+  current_summary : String
+  other_lines : Array[String]
+}
+
+///|
+/// Project topic membership for foreground context assembly. Ranges remain
+/// references into the append-only stream; this method only maps item ids to
+/// the one main topic allowed by range-overlap validation.
+pub fn TopicBoard::scope_projection(
+  self : TopicBoard,
+  topic_id : String,
+  items : Array[Item],
+) -> TopicScopeProjection? noraise {
+  let topics = self.list() catch { _ => return None }
+  let mut found = false
+  let current_ids : Array[String] = []
+  let other_ids : Array[String] = []
+  let other_lines : Array[String] = []
+  let mut current_title = ""
+  let mut current_summary = ""
+  for topic in topics {
+    let ranges = self.storage.topic_ranges(topic.id) catch { _ => [] }
+    let ids : Array[String] = []
+    for range in ranges {
+      match
+        (
+          item_position(items, range.start_item_id),
+          item_position(items, range.end_item_id),
+        ) {
+        (Some(start), Some(end_)) =>
+          if start <= end_ {
+            for index, item in items {
+              if index >= start && index <= end_ {
+                ids.push(item.id)
+              }
+            }
+          }
+        _ => ()
+      }
+    }
+    if topic.id == topic_id {
+      found = true
+      current_title = topic.title
+      current_summary = topic.summary
+      for id in ids {
+        current_ids.push(id)
+      }
+    } else {
+      for id in ids {
+        other_ids.push(id)
+      }
+      let summary = topic.summary.trim(chars=" \t\r\n").to_string()
+      let summary_text = if summary == "" { "无摘要" } else { summary }
+      other_lines.push("- " + topic.title + "：" + summary_text)
+    }
+  }
+  if !found {
+    return None
+  }
+  Some({
+    current_item_ids: current_ids,
+    other_item_ids: other_ids,
+    current_title,
+    current_summary,
+    other_lines,
+  })
+}
+
+///|
 /// Select older stream items whose exact text may be replaced by durable
 /// topic summaries. The stream itself is never rewritten; this is only a
 /// prompt projection. Compression activates only under character pressure,
