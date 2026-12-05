@@ -34,6 +34,63 @@ let migrations : Array[String] = [
     #|);
     #|CREATE INDEX idx_items_created ON items(created_at_ms);
   ),
+  (
+    #|CREATE TABLE topics (
+    #|  id TEXT PRIMARY KEY,
+    #|  title TEXT NOT NULL,
+    #|  summary TEXT NOT NULL,
+    #|  status TEXT NOT NULL,
+    #|  created_at_ms INTEGER NOT NULL,
+    #|  updated_at_ms INTEGER NOT NULL
+    #|);
+    #|CREATE TABLE topic_ranges (
+    #|  id TEXT PRIMARY KEY,
+    #|  topic_id TEXT NOT NULL REFERENCES topics(id),
+    #|  start_item_id TEXT NOT NULL,
+    #|  end_item_id TEXT NOT NULL,
+    #|  position INTEGER NOT NULL
+    #|);
+    #|CREATE INDEX idx_topic_ranges_topic ON topic_ranges(topic_id, position);
+    #|CREATE TABLE tasks (
+    #|  id TEXT PRIMARY KEY,
+    #|  topic_id TEXT,
+    #|  parent_task_id TEXT,
+    #|  title TEXT NOT NULL,
+    #|  goal TEXT NOT NULL,
+    #|  status TEXT NOT NULL,
+    #|  workspace_path TEXT NOT NULL,
+    #|  created_at_ms INTEGER NOT NULL,
+    #|  started_at_ms INTEGER,
+    #|  finished_at_ms INTEGER
+    #|);
+    #|CREATE INDEX idx_tasks_status ON tasks(status, created_at_ms);
+    #|CREATE TABLE outputs (
+    #|  id TEXT PRIMARY KEY,
+    #|  task_id TEXT NOT NULL REFERENCES tasks(id),
+    #|  topic_id TEXT,
+    #|  title TEXT NOT NULL,
+    #|  path TEXT NOT NULL,
+    #|  kind TEXT NOT NULL,
+    #|  created_at_ms INTEGER NOT NULL
+    #|);
+    #|CREATE INDEX idx_outputs_task ON outputs(task_id, created_at_ms);
+    #|CREATE TABLE brief_revisions (
+    #|  id TEXT PRIMARY KEY,
+    #|  surface_json TEXT NOT NULL,
+    #|  fingerprint TEXT NOT NULL,
+    #|  created_at_ms INTEGER NOT NULL
+    #|);
+    #|CREATE VIRTUAL TABLE search_document USING fts5(
+    #|  type UNINDEXED,
+    #|  ref_id UNINDEXED,
+    #|  title,
+    #|  body,
+    #|  topic_id UNINDEXED,
+    #|  task_id UNINDEXED,
+    #|  created_at_ms UNINDEXED,
+    #|  tokenize='trigram'
+    #|);
+  ),
 ]
 
 ///|
@@ -272,4 +329,447 @@ pub fn Storage::set_metadata(
   if !ok {
     raise ExecFailed("set_metadata " + id)
   }
+}
+
+///|
+fn bind_nullable_text(
+  stmt : @sqlite.Statement,
+  idx : Int32,
+  value : String?,
+) -> Unit {
+  match value {
+    Some(v) => ignore(stmt.bind(idx, @sqlite.SqlValue::Text(utf8(v))))
+    None => ignore(stmt.bind(idx, @sqlite.SqlValue::Null))
+  }
+}
+
+///|
+fn bind_nullable_int64(
+  stmt : @sqlite.Statement,
+  idx : Int32,
+  value : Int64?,
+) -> Unit {
+  match value {
+    Some(v) => ignore(stmt.bind(idx, @sqlite.SqlValue::Int64(v)))
+    None => ignore(stmt.bind(idx, @sqlite.SqlValue::Null))
+  }
+}
+
+///|
+fn col_nullable_text(stmt : @sqlite.Statement, col : Int32) -> String? {
+  match stmt.column(col) {
+    @sqlite.SqlValue::Text(b) => Some(unutf8(b))
+    _ => None
+  }
+}
+
+///|
+fn col_nullable_int64(stmt : @sqlite.Statement, col : Int32) -> Int64? {
+  match stmt.column(col) {
+    @sqlite.SqlValue::Int64(n) => Some(n)
+    @sqlite.SqlValue::Int(n) => Some(n.to_int64())
+    _ => None
+  }
+}
+
+///|
+pub fn Storage::create_topic(
+  self : Storage,
+  topic : Topic,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "INSERT INTO topics (id,title,summary,status,created_at_ms,updated_at_ms) VALUES (?,?,?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert topic")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(topic.id))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(topic.title))))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Text(utf8(topic.summary))))
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(topic.status.to_text()))))
+  ignore(stmt.bind(5, @sqlite.SqlValue::Int64(topic.created_at_ms)))
+  ignore(stmt.bind(6, @sqlite.SqlValue::Int64(topic.updated_at_ms)))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert topic " + topic.id)
+  }
+}
+
+///|
+fn row_to_topic(stmt : @sqlite.Statement) -> Topic raise StorageError {
+  guard TopicStatus::from_text(col_text(stmt, 3)) is Some(status) else {
+    raise CorruptRow("unknown topic status")
+  }
+  {
+    id: col_text(stmt, 0),
+    title: col_text(stmt, 1),
+    summary: col_text(stmt, 2),
+    status,
+    created_at_ms: col_int64(stmt, 4),
+    updated_at_ms: col_int64(stmt, 5),
+  }
+}
+
+///|
+pub fn Storage::list_topics(self : Storage) -> Array[Topic] raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,title,summary,status,created_at_ms,updated_at_ms FROM topics ORDER BY updated_at_ms DESC",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare list topics")
+  }
+  let out : Array[Topic] = []
+  while stmt.step() {
+    out.push(row_to_topic(stmt))
+  }
+  finalize_stmt(stmt)
+  out
+}
+
+///|
+pub fn Storage::update_topic_status(
+  self : Storage,
+  id : String,
+  status : TopicStatus,
+  updated_at_ms : Int64,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "UPDATE topics SET status=?, updated_at_ms=? WHERE id=?",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare update topic")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(status.to_text()))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Int64(updated_at_ms)))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Text(utf8(id))))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("update topic " + id)
+  }
+}
+
+///|
+pub fn Storage::add_topic_range(
+  self : Storage,
+  range : TopicRange,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "INSERT INTO topic_ranges (id,topic_id,start_item_id,end_item_id,position) VALUES (?,?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert topic range")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(range.id))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(range.topic_id))))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Text(utf8(range.start_item_id))))
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(range.end_item_id))))
+  ignore(stmt.bind(5, @sqlite.SqlValue::Int(range.position)))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert topic range " + range.id)
+  }
+}
+
+///|
+pub fn Storage::topic_ranges(
+  self : Storage,
+  topic_id : String,
+) -> Array[TopicRange] raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,topic_id,start_item_id,end_item_id,position FROM topic_ranges WHERE topic_id=? ORDER BY position",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare topic ranges")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(topic_id))))
+  let out : Array[TopicRange] = []
+  while stmt.step() {
+    out.push({
+      id: col_text(stmt, 0),
+      topic_id: col_text(stmt, 1),
+      start_item_id: col_text(stmt, 2),
+      end_item_id: col_text(stmt, 3),
+      position: match stmt.column(4) {
+        @sqlite.SqlValue::Int(n) => n
+        _ => 0
+      },
+    })
+  }
+  finalize_stmt(stmt)
+  out
+}
+
+///|
+pub fn Storage::create_task(
+  self : Storage,
+  task : Task,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "INSERT INTO tasks (id,topic_id,parent_task_id,title,goal,status,workspace_path,created_at_ms,started_at_ms,finished_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert task")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(task.id))))
+  bind_nullable_text(stmt, 2, task.topic_id)
+  bind_nullable_text(stmt, 3, task.parent_task_id)
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(task.title))))
+  ignore(stmt.bind(5, @sqlite.SqlValue::Text(utf8(task.goal))))
+  ignore(stmt.bind(6, @sqlite.SqlValue::Text(utf8(task.status.to_text()))))
+  ignore(stmt.bind(7, @sqlite.SqlValue::Text(utf8(task.workspace_path))))
+  ignore(stmt.bind(8, @sqlite.SqlValue::Int64(task.created_at_ms)))
+  bind_nullable_int64(stmt, 9, task.started_at_ms)
+  bind_nullable_int64(stmt, 10, task.finished_at_ms)
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert task " + task.id)
+  }
+}
+
+///|
+fn row_to_task(stmt : @sqlite.Statement) -> Task raise StorageError {
+  guard TaskStatus::from_text(col_text(stmt, 5)) is Some(status) else {
+    raise CorruptRow("unknown task status")
+  }
+  {
+    id: col_text(stmt, 0),
+    topic_id: col_nullable_text(stmt, 1),
+    parent_task_id: col_nullable_text(stmt, 2),
+    title: col_text(stmt, 3),
+    goal: col_text(stmt, 4),
+    status,
+    workspace_path: col_text(stmt, 6),
+    created_at_ms: col_int64(stmt, 7),
+    started_at_ms: col_nullable_int64(stmt, 8),
+    finished_at_ms: col_nullable_int64(stmt, 9),
+  }
+}
+
+///|
+pub fn Storage::list_tasks(self : Storage) -> Array[Task] raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,topic_id,parent_task_id,title,goal,status,workspace_path,created_at_ms,started_at_ms,finished_at_ms FROM tasks ORDER BY created_at_ms DESC",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare list tasks")
+  }
+  let out : Array[Task] = []
+  while stmt.step() {
+    out.push(row_to_task(stmt))
+  }
+  finalize_stmt(stmt)
+  out
+}
+
+///|
+pub fn Storage::update_task_status(
+  self : Storage,
+  id : String,
+  status : TaskStatus,
+  started_at_ms : Int64?,
+  finished_at_ms : Int64?,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "UPDATE tasks SET status=?, started_at_ms=COALESCE(?,started_at_ms), finished_at_ms=? WHERE id=?",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare update task")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(status.to_text()))))
+  bind_nullable_int64(stmt, 2, started_at_ms)
+  bind_nullable_int64(stmt, 3, finished_at_ms)
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(id))))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("update task " + id)
+  }
+}
+
+///|
+pub fn Storage::create_output(
+  self : Storage,
+  output : Output,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "INSERT INTO outputs (id,task_id,topic_id,title,path,kind,created_at_ms) VALUES (?,?,?,?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert output")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(output.id))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(output.task_id))))
+  bind_nullable_text(stmt, 3, output.topic_id)
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(output.title))))
+  ignore(stmt.bind(5, @sqlite.SqlValue::Text(utf8(output.path))))
+  ignore(stmt.bind(6, @sqlite.SqlValue::Text(utf8(output.kind))))
+  ignore(stmt.bind(7, @sqlite.SqlValue::Int64(output.created_at_ms)))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert output " + output.id)
+  }
+}
+
+///|
+pub fn Storage::list_outputs(
+  self : Storage,
+) -> Array[Output] raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,task_id,topic_id,title,path,kind,created_at_ms FROM outputs ORDER BY created_at_ms DESC",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare list outputs")
+  }
+  let out : Array[Output] = []
+  while stmt.step() {
+    out.push({
+      id: col_text(stmt, 0),
+      task_id: col_text(stmt, 1),
+      topic_id: col_nullable_text(stmt, 2),
+      title: col_text(stmt, 3),
+      path: col_text(stmt, 4),
+      kind: col_text(stmt, 5),
+      created_at_ms: col_int64(stmt, 6),
+    })
+  }
+  finalize_stmt(stmt)
+  out
+}
+
+///|
+pub fn Storage::insert_brief_revision(
+  self : Storage,
+  brief : BriefRevision,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "INSERT INTO brief_revisions (id,surface_json,fingerprint,created_at_ms) VALUES (?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert brief")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(brief.id))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(brief.surface_json))))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Text(utf8(brief.fingerprint))))
+  ignore(stmt.bind(4, @sqlite.SqlValue::Int64(brief.created_at_ms)))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert brief " + brief.id)
+  }
+}
+
+///|
+pub fn Storage::latest_brief_revision(
+  self : Storage,
+) -> BriefRevision? raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,surface_json,fingerprint,created_at_ms FROM brief_revisions ORDER BY created_at_ms DESC LIMIT 1",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare latest brief")
+  }
+  let mut out : BriefRevision? = None
+  if stmt.step() {
+    out = Some({
+      id: col_text(stmt, 0),
+      surface_json: col_text(stmt, 1),
+      fingerprint: col_text(stmt, 2),
+      created_at_ms: col_int64(stmt, 3),
+    })
+  }
+  finalize_stmt(stmt)
+  out
+}
+
+///|
+pub fn Storage::index_search_document(
+  self : Storage,
+  hit : SearchHit,
+) -> Unit raise StorageError {
+  guard self.db.prepare("DELETE FROM search_document WHERE type=? AND ref_id=?")
+    is Some(delstmt) else {
+    raise ExecFailed("prepare delete search document")
+  }
+  ignore(delstmt.bind(1, @sqlite.SqlValue::Text(utf8(hit.type_))))
+  ignore(delstmt.bind(2, @sqlite.SqlValue::Text(utf8(hit.ref_id))))
+  ignore(delstmt.execute())
+  finalize_stmt(delstmt)
+  guard self.db.prepare(
+      "INSERT INTO search_document (type,ref_id,title,body,topic_id,task_id,created_at_ms) VALUES (?,?,?,?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert search document")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(hit.type_))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(hit.ref_id))))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Text(utf8(hit.title))))
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(hit.body))))
+  bind_nullable_text(stmt, 5, hit.topic_id)
+  bind_nullable_text(stmt, 6, hit.task_id)
+  ignore(stmt.bind(7, @sqlite.SqlValue::Int64(hit.created_at_ms)))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert search document " + hit.ref_id)
+  }
+}
+
+///|
+fn fts_phrase(query : String) -> String {
+  let sb = StringBuilder()
+  sb.write_char('"')
+  for c in query {
+    if c == '"' {
+      sb.write_char('"')
+    }
+    sb.write_char(c)
+  }
+  sb.write_char('"')
+  sb.to_string()
+}
+
+///|
+pub fn Storage::search(
+  self : Storage,
+  query : String,
+  limit : Int32,
+) -> Array[SearchHit] raise StorageError {
+  let trimmed = query.trim(chars=" \t\r\n").to_string()
+  let use_like = trimmed.length() < 3
+  let sql = if use_like {
+    "SELECT type,ref_id,title,body,topic_id,task_id,created_at_ms FROM search_document WHERE title LIKE ? OR body LIKE ? LIMIT ?"
+  } else {
+    "SELECT type,ref_id,title,body,topic_id,task_id,created_at_ms FROM search_document WHERE search_document MATCH ? ORDER BY rank LIMIT ?"
+  }
+  guard self.db.prepare(sql) is Some(stmt) else {
+    raise ExecFailed("prepare search")
+  }
+  if use_like {
+    let pattern = "%" + trimmed + "%"
+    ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(pattern))))
+    ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(pattern))))
+    ignore(stmt.bind(3, @sqlite.SqlValue::Int(limit)))
+  } else {
+    ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(fts_phrase(trimmed)))))
+    ignore(stmt.bind(2, @sqlite.SqlValue::Int(limit)))
+  }
+  let out : Array[SearchHit] = []
+  while stmt.step() {
+    out.push({
+      type_: col_text(stmt, 0),
+      ref_id: col_text(stmt, 1),
+      title: col_text(stmt, 2),
+      body: col_text(stmt, 3),
+      topic_id: col_nullable_text(stmt, 4),
+      task_id: col_nullable_text(stmt, 5),
+      created_at_ms: col_int64(stmt, 6),
+    })
+  }
+  finalize_stmt(stmt)
+  out
 }

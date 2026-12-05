@@ -75,6 +75,28 @@ pub fn Conversation::close(self : Conversation) -> Unit {
 }
 
 ///|
+fn index_item_text(storage : Storage, item : Item, text : String) -> Unit {
+  if text.trim(chars=" \t\r\n") == "" {
+    return
+  }
+  storage.index_search_document({
+    type_: "message",
+    ref_id: item.id,
+    title: if item.kind is User {
+      "用户消息"
+    } else {
+      "助手回复"
+    },
+    body: text,
+    topic_id: None,
+    task_id: None,
+    created_at_ms: item.created_at_ms,
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
 /// A fresh id. sqlite's randomblob is a CSPRNG and sqlite is already
 /// our hardest dependency — pulling no new crypto FFI for this.
 pub fn Conversation::gen_id(self : Conversation) -> String raise {
@@ -136,6 +158,7 @@ pub async fn Conversation::say(
     created_at_ms=now,
   )
   self.storage.insert(user_item)
+  index_item_text(self.storage, user_item, user_item.text)
   emit(ItemAppended(user_item))
   let reply_id = self.gen_id()
   let reply_item = Item::new(
@@ -166,9 +189,11 @@ pub async fn Conversation::say(
       self.storage.set_metadata(reply_id, error_metadata(message)) catch {
         _ => ()
       }
+      index_item_text(self.storage, reply_item, accumulated)
       emit(TurnFailed(id=reply_id, message~))
       return
     }
   }
+  index_item_text(self.storage, reply_item, accumulated)
   emit(TurnEnded(id=reply_id))
 }

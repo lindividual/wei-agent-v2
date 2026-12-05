@@ -55,6 +55,14 @@ pub(all) suberror StorageError {
 
 // Types and methods
 #derive(Eq, Show, @debug.Debug)
+pub(all) struct BriefRevision {
+  id : String
+  surface_json : String
+  fingerprint : String
+  created_at_ms : Int64
+}
+
+#derive(Eq, Show, @debug.Debug)
 pub(all) struct ChatMessage {
   role : String
   content : String
@@ -102,6 +110,17 @@ pub(all) enum ItemKind {
 pub fn ItemKind::from_text(String) -> Self?
 pub fn ItemKind::to_text(Self) -> String
 
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct Output {
+  id : String
+  task_id : String
+  topic_id : String?
+  title : String
+  path : String
+  kind : String
+  created_at_ms : Int64
+}
+
 pub(all) struct ProviderConfig {
   endpoint : String
   api_key : String
@@ -109,6 +128,17 @@ pub(all) struct ProviderConfig {
   temperature : Double
 }
 pub fn ProviderConfig::new(endpoint~ : String, api_key~ : String, model~ : String, temperature? : Double) -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct SearchHit {
+  type_ : String
+  ref_id : String
+  title : String
+  body : String
+  topic_id : String?
+  task_id : String?
+  created_at_ms : Int64
+}
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct Settings {
@@ -139,13 +169,27 @@ pub fn SseParser::new() -> Self
 pub struct Storage {
   db : @sqlite.Database
 }
+pub fn Storage::add_topic_range(Self, TopicRange) -> Unit raise StorageError
 pub fn Storage::all_items(Self) -> Array[Item] raise StorageError
 pub fn Storage::close(Self) -> Unit
+pub fn Storage::create_output(Self, Output) -> Unit raise StorageError
+pub fn Storage::create_task(Self, Task) -> Unit raise StorageError
+pub fn Storage::create_topic(Self, Topic) -> Unit raise StorageError
 pub fn Storage::gen_id(Self) -> String raise StorageError
+pub fn Storage::index_search_document(Self, SearchHit) -> Unit raise StorageError
 pub fn Storage::insert(Self, Item) -> Unit raise StorageError
+pub fn Storage::insert_brief_revision(Self, BriefRevision) -> Unit raise StorageError
+pub fn Storage::latest_brief_revision(Self) -> BriefRevision? raise StorageError
+pub fn Storage::list_outputs(Self) -> Array[Output] raise StorageError
+pub fn Storage::list_tasks(Self) -> Array[Task] raise StorageError
+pub fn Storage::list_topics(Self) -> Array[Topic] raise StorageError
 pub fn Storage::open(String) -> Self raise StorageError
+pub fn Storage::search(Self, String, Int32) -> Array[SearchHit] raise StorageError
 pub fn Storage::set_metadata(Self, String, String) -> Unit raise StorageError
+pub fn Storage::topic_ranges(Self, String) -> Array[TopicRange] raise StorageError
+pub fn Storage::update_task_status(Self, String, TaskStatus, Int64?, Int64?) -> Unit raise StorageError
 pub fn Storage::update_text(Self, String, String) -> Unit raise StorageError
+pub fn Storage::update_topic_status(Self, String, TopicStatus, Int64) -> Unit raise StorageError
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct StreamDelta {
@@ -163,6 +207,60 @@ pub(all) struct StreamSink {
   on_notice : (String) -> Unit
 }
 pub fn StreamSink::new(on_text~ : (String) -> Unit, on_reasoning? : (String) -> Unit, on_usage? : (Int32, Int32) -> Unit, on_notice? : (String) -> Unit) -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct Task {
+  id : String
+  topic_id : String?
+  parent_task_id : String?
+  title : String
+  goal : String
+  status : TaskStatus
+  workspace_path : String
+  created_at_ms : Int64
+  started_at_ms : Int64?
+  finished_at_ms : Int64?
+}
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) enum TaskStatus {
+  Queued
+  Running
+  WaitingUser
+  Completed
+  Failed
+  Cancelled
+}
+pub fn TaskStatus::from_text(String) -> Self?
+pub fn TaskStatus::to_text(Self) -> String
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct Topic {
+  id : String
+  title : String
+  summary : String
+  status : TopicStatus
+  created_at_ms : Int64
+  updated_at_ms : Int64
+}
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct TopicRange {
+  id : String
+  topic_id : String
+  start_item_id : String
+  end_item_id : String
+  position : Int32
+}
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) enum TopicStatus {
+  Active
+  Waiting
+  Archived
+}
+pub fn TopicStatus::from_text(String) -> Self?
+pub fn TopicStatus::to_text(Self) -> String
 
 // Type aliases
 
