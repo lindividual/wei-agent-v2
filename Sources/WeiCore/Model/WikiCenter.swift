@@ -170,7 +170,7 @@ final class WikiCenter {
 
     Task.detached(priority: .utility) {
       do {
-        let reply = try provider.complete(
+        let reply = try await provider.complete(
           messages: [.system(WikiMemory.systemPrompt), .user(text: prompt, images: [])],
           onTextDelta: { _ in }, onReasoningDelta: nil, onNotice: nil
         )

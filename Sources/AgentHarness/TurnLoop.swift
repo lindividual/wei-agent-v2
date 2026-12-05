@@ -114,9 +114,9 @@ public final class TurnLoop {
     let reply: ModelReply
     do {
       // 摘要调用不要思考：它的产出是摘要正文，思考既不给读者看也不进任何地方
-      reply = try provider.complete(messages: plan.messages
-                                      + [.user(text: Compaction.instruction, images: [])],
-                                    onTextDelta: nil, onReasoningDelta: nil, onNotice: nil)
+      reply = try provider.completeBlocking(messages: plan.messages
+                                              + [.user(text: Compaction.instruction, images: [])],
+                                            onTextDelta: nil, onReasoningDelta: nil, onNotice: nil)
     } catch {
       try record(.error(kind: "compaction", message: "压缩失败，继续使用完整上下文：\(error)"))
       observer.onNotice("压缩失败，继续使用完整上下文")
@@ -270,10 +270,10 @@ public final class TurnLoop {
       }
       let reply: ModelReply
       do {
-        reply = try provider.complete(messages: messages,
-                                      onTextDelta: observer.onTextDelta,
-                                      onReasoningDelta: observer.onReasoningDelta,
-                                      onNotice: observer.onNotice)
+        reply = try provider.completeBlocking(messages: messages,
+                                              onTextDelta: observer.onTextDelta,
+                                              onReasoningDelta: observer.onReasoningDelta,
+                                              onNotice: observer.onNotice)
       } catch {
         try record(.error(kind: "provider", message: "\(error)"))
         let report = Report(turns: turn, finished: false, cancelled: isCancelled,

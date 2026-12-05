@@ -1,5 +1,6 @@
 @testable import AgentCore
 @testable import AgentHarness
+import Foundation
 import XCTest
 
 final class ProviderTests: XCTestCase {
@@ -9,6 +10,8 @@ final class ProviderTests: XCTestCase {
     XCTAssertTrue(RetryPolicy.isRetryable(ProviderError.badStatus(code: 408, body: "")))
     XCTAssertTrue(RetryPolicy.isRetryable(NSError(domain: NSURLErrorDomain,
                                                   code: NSURLErrorSecureConnectionFailed)))
+    XCTAssertFalse(RetryPolicy.isRetryable(CancellationError()))
+    XCTAssertFalse(RetryPolicy.isRetryable(URLError(.cancelled)))
     // 鉴权/路由错误重试再多次也没用，只会浪费用户的钱和时间
     XCTAssertFalse(RetryPolicy.isRetryable(ProviderError.badStatus(code: 401, body: "")))
     XCTAssertFalse(RetryPolicy.isRetryable(ProviderError.badStatus(code: 404, body: "")))

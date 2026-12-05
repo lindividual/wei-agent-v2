@@ -240,7 +240,7 @@ final class EvalTests: XCTestCase {
 
   /// 契约：system prompt 必须逐字节稳定（前缀缓存），feed 动态段
   /// （对话摘要 + 记忆锚点 + 相关记忆页 + 已发布产出）走尾部 [状态] 快照。
-  func testScenarioTaskContextPrompt() throws {
+  func testScenarioTaskContextPrompt() async throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
     let desk = try Desk(root: dir.appendingPathComponent("Wei"))
@@ -257,7 +257,7 @@ final class EvalTests: XCTestCase {
                             desk: desk, store: store, provider: provider,
                             feed: TaskContextFeed(feedText))
     let recorder = Recorder()
-    runner.run { recorder.append($0) }
+    await runner.run { recorder.append($0) }
 
     guard case .done = lastOutcome(recorder) else {
       return XCTFail("自然结束应判 done，实际：\(String(describing: lastOutcome(recorder)))")
@@ -293,7 +293,7 @@ final class EvalTests: XCTestCase {
 
   /// 契约：自然结束=done；finish_task partial=partial（带 note）；
   /// 步数用完没声明=partial（不是 done）。
-  func testScenarioCompletionProtocol() throws {
+  func testScenarioCompletionProtocol() async throws {
     func makeRunner(_ provider: Provider, maxSteps: Int = 5) throws
       -> (TaskRunner, Desk, SQLiteStore, URL) {
       let dir = try makeTempDir()
@@ -317,7 +317,7 @@ final class EvalTests: XCTestCase {
       ]))
       tempDirs.append(dir)
       let recorder = Recorder()
-      runner.run { recorder.append($0) }
+      await runner.run { recorder.append($0) }
       guard case .done = lastOutcome(recorder) else {
         return XCTFail("自然结束应判 done")
       }
@@ -337,7 +337,7 @@ final class EvalTests: XCTestCase {
       ]))
       tempDirs.append(dir)
       let recorder = Recorder()
-      runner.run { recorder.append($0) }
+      await runner.run { recorder.append($0) }
       guard case let .partial(note) = lastOutcome(recorder) else {
         return XCTFail("finish_task partial 应映射 partial")
       }
@@ -351,7 +351,7 @@ final class EvalTests: XCTestCase {
       let (runner, _, _, dir) = try makeRunner(provider, maxSteps: 3)
       tempDirs.append(dir)
       let recorder = Recorder()
-      runner.run { recorder.append($0) }
+      await runner.run { recorder.append($0) }
       guard case .partial = lastOutcome(recorder) else {
         return XCTFail("步数用完应判 partial，实际：\(String(describing: lastOutcome(recorder)))")
       }

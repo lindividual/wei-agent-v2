@@ -56,45 +56,45 @@ final class LiveEvalTests: XCTestCase {
     func complete(messages: [ChatMessage],
                   onTextDelta: (@Sendable (String) -> Void)?,
                   onReasoningDelta: (@Sendable (String) -> Void)?,
-                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
-      let reply = try inner.complete(messages: messages, onTextDelta: onTextDelta,
-                                     onReasoningDelta: onReasoningDelta, onNotice: onNotice)
-      lock.lock()
-      calls += 1
-      transcripts.append(messages.map { message in
-        switch message {
-        case let .system(text): return ["role": "system", "content": text]
-        case let .user(text, _): return ["role": "user", "content": text]
-        case let .assistant(text, calls):
-          let names = calls.map(\.name).joined(separator: ",")
-          return ["role": "assistant", "content": text,
-                  "toolCalls": names]
-        case let .tool(_, content): return ["role": "tool", "content": content]
-        }
-      })
-      if let usage = reply.usage,
-         let dir = ProcessInfo.processInfo.environment["WEI_LIVE_EVAL_DIR"], !dir.isEmpty {
-        let line: [String: Any] = ["prompt": usage.promptTokens,
-                                   "completion": usage.completionTokens,
-                                   "cached": usage.cachedTokens]
-        if let data = try? JSONSerialization.data(withJSONObject: line),
-           let text = String(data: data, encoding: .utf8) {
-          let url = URL(fileURLWithPath: dir).appendingPathComponent("_usage.jsonl")
-          try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                   withIntermediateDirectories: true)
-          if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile(); handle.write((text + "\n").data(using: .utf8)!)
-            try? handle.close()
-          } else {
-            try? (text + "\n").write(to: url, atomically: true, encoding: .utf8)
+                  onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+      let reply = try await inner.complete(messages: messages, onTextDelta: onTextDelta,
+                                           onReasoningDelta: onReasoningDelta, onNotice: onNotice)
+      lock.withLock {
+        calls += 1
+        transcripts.append(messages.map { message in
+          switch message {
+          case let .system(text): return ["role": "system", "content": text]
+          case let .user(text, _): return ["role": "user", "content": text]
+          case let .assistant(text, calls):
+            let names = calls.map(\.name).joined(separator: ",")
+            return ["role": "assistant", "content": text,
+                    "toolCalls": names]
+          case let .tool(_, content): return ["role": "tool", "content": content]
+          }
+        })
+        if let usage = reply.usage,
+           let dir = ProcessInfo.processInfo.environment["WEI_LIVE_EVAL_DIR"], !dir.isEmpty {
+          let line: [String: Any] = ["prompt": usage.promptTokens,
+                                     "completion": usage.completionTokens,
+                                     "cached": usage.cachedTokens]
+          if let data = try? JSONSerialization.data(withJSONObject: line),
+             let text = String(data: data, encoding: .utf8) {
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("_usage.jsonl")
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            if let handle = try? FileHandle(forWritingTo: url) {
+              handle.seekToEndOfFile(); handle.write((text + "\n").data(using: .utf8)!)
+              try? handle.close()
+            } else {
+              try? (text + "\n").write(to: url, atomically: true, encoding: .utf8)
+            }
           }
         }
+        toolCallsSeen.append(contentsOf: reply.requests.map(\.name))
+        toolCallDetails.append(contentsOf: reply.requests.map {
+          ["name": $0.name, "arguments": $0.arguments]
+        })
       }
-      toolCallsSeen.append(contentsOf: reply.requests.map(\.name))
-      toolCallDetails.append(contentsOf: reply.requests.map {
-        ["name": $0.name, "arguments": $0.arguments]
-      })
-      lock.unlock()
       return reply
     }
   }
@@ -209,7 +209,7 @@ final class LiveEvalTests: XCTestCase {
     for (index, beat) in beats.enumerated() {
       let utterance: String
       do {
-        utterance = try sim.next(beat: beat, agentSaid: agentAnswer)
+        utterance = try await sim.next(beat: beat, agentSaid: agentAnswer)
       } catch {
         XCTFail("模拟用户生成失败：\(error)"); return
       }
@@ -492,13 +492,7 @@ final class LiveEvalTests: XCTestCase {
     }
     let box = Box()
 
-    // runner.run 是同步阻塞的：放后台跑，主测试轮询等结果。
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-      Task.detached {
-        runner.run { box.append($0) }
-        continuation.resume()
-      }
-    }
+    await runner.run { box.append($0) }
 
     guard let finished = box.finished() else {
       return XCTFail("任务没有结束事件")
@@ -661,13 +655,8 @@ final class LiveEvalTests: XCTestCase {
       func read() -> (String, TaskOutcome?) { lock.lock(); defer { lock.unlock() }; return (text, outcome) }
     }
     let box = Box()
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-      Task.detached {
-        runner.run { update in
-          if case let .finished(text, outcome) = update { box.finish(text, outcome) }
-        }
-        continuation.resume()
-      }
+    await runner.run { update in
+      if case let .finished(text, outcome) = update { box.finish(text, outcome) }
     }
     let (_, taskOutcome) = box.read()
     let resultURL = desk.taskFolder("t_hard_eval").appendingPathComponent("RESULT.md")
@@ -729,7 +718,7 @@ private final class SimulatedUser {
   init(provider: Provider) { self.provider = provider }
 
   /// 生成下一句用户台词。agentSaid 是 agent 上一轮的回答（首轮为空）。
-  func next(beat: String, agentSaid: String) throws -> String {
+  func next(beat: String, agentSaid: String) async throws -> String {
     var lines = [
       "之前的对话：",
     ]
@@ -746,7 +735,7 @@ private final class SimulatedUser {
     现在轮到你了。这一幕的要求：\(beat)
     只输出你说的话本身，不要加引号、不要解释、不要扮演对方。
     """
-    let reply = try provider.complete(messages: [
+    let reply = try await provider.complete(messages: [
       .system("""
       你在扮演一个真人和 AI 助理发消息。要求：
       - 简短口语，像真人打字：一两句话，可以有语气词，不要书面腔

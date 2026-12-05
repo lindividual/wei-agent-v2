@@ -22,8 +22,11 @@ final class TaskRunnerTests: XCTestCase {
     func complete(messages: [ChatMessage],
                   onTextDelta: (@Sendable (String) -> Void)?,
                   onReasoningDelta: (@Sendable (String) -> Void)?,
-                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
-      lock.lock(); calls += 1; let n = calls; lock.unlock()
+                  onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+      let n = lock.withLock {
+        calls += 1
+        return calls
+      }
       if n == 1 {
         onTextDelta?("第一步结论。")
         return ModelReply(
@@ -40,7 +43,7 @@ final class TaskRunnerTests: XCTestCase {
     func complete(messages: [ChatMessage],
                   onTextDelta: (@Sendable (String) -> Void)?,
                   onReasoningDelta: (@Sendable (String) -> Void)?,
-                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+                  onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
       ModelReply(text: String(repeating: "x", count: 600 * 1024), requests: [])
     }
   }
@@ -50,7 +53,7 @@ final class TaskRunnerTests: XCTestCase {
     func complete(messages: [ChatMessage],
                   onTextDelta: (@Sendable (String) -> Void)?,
                   onReasoningDelta: (@Sendable (String) -> Void)?,
-                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+                  onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
       ModelReply(text: "再查一步。", requests: [
         PrimitiveRequest(id: "c" + UUID().uuidString.prefix(4), primitive: .unrecognized,
                          arguments: "{\"query\":\"x\"}", name: "search_history")
@@ -65,8 +68,8 @@ final class TaskRunnerTests: XCTestCase {
     func complete(messages: [ChatMessage],
                   onTextDelta: (@Sendable (String) -> Void)?,
                   onReasoningDelta: (@Sendable (String) -> Void)?,
-                  onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
-      lock.lock(); calls += 1; let n = calls; lock.unlock()
+                  onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+      let n = lock.withLock { calls += 1; return calls }
       if n == 1 {
         return ModelReply(text: "", requests: [
           PrimitiveRequest(id: "c1", primitive: .unrecognized,
@@ -81,8 +84,18 @@ final class TaskRunnerTests: XCTestCase {
     }
   }
 
-  private func makeFixture(provider: Provider, maxSteps: Int = 3) throws
-    -> (TaskRunner, Desk, SQLiteStore, URL) {
+  private final class InFlightProvider: Provider, @unchecked Sendable {
+    func complete(messages: [ChatMessage],
+                  onTextDelta: (@Sendable (String) -> Void)?,
+                  onReasoningDelta: (@Sendable (String) -> Void)?,
+                  onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+      onTextDelta?("部分正文")
+      try await Task.sleep(for: .seconds(30))
+      return ModelReply(text: "部分正文", requests: [])
+    }
+  }
+
+  private func makeFixture(provider: Provider, maxSteps: Int = 3) throws -> (TaskRunner, Desk, SQLiteStore, URL) {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("wei-runner-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -102,11 +115,11 @@ final class TaskRunnerTests: XCTestCase {
     return nil
   }
 
-  func testFailureKeepsAlreadyStreamedText() throws {
+  func testFailureKeepsAlreadyStreamedText() async throws {
     let (runner, _, _, dir) = try makeFixture(provider: FailAfterFirstProvider())
     defer { try? FileManager.default.removeItem(at: dir) }
     let recorder = Recorder()
-    runner.run { recorder.append($0) }
+    await runner.run { recorder.append($0) }
 
     guard let result = lastFinished(recorder) else {
       return XCTFail("没有收到结束事件")
@@ -117,11 +130,11 @@ final class TaskRunnerTests: XCTestCase {
     XCTAssertTrue(result.text.contains("第一步结论"), "失败时也要保留已经流出的正文，实际：\(result.text)")
   }
 
-  func testOversizedResultFailsInsteadOfSilentlyLosingOutput() throws {
+  func testOversizedResultFailsInsteadOfSilentlyLosingOutput() async throws {
     let (runner, _, _, dir) = try makeFixture(provider: HugeResultProvider())
     defer { try? FileManager.default.removeItem(at: dir) }
     let recorder = Recorder()
-    runner.run { recorder.append($0) }
+    await runner.run { recorder.append($0) }
 
     guard let result = lastFinished(recorder) else {
       return XCTFail("没有收到结束事件")
@@ -135,11 +148,11 @@ final class TaskRunnerTests: XCTestCase {
 
   /// 步数用完但模型一直没收尾：必须是 partial，不是 done ——
   /// 「跑满步数」和「交付结果」是两件事。
-  func testStepLimitIsPartialNotDone() throws {
+  func testStepLimitIsPartialNotDone() async throws {
     let (runner, _, _, dir) = try makeFixture(provider: EndlessToolProvider(), maxSteps: 3)
     defer { try? FileManager.default.removeItem(at: dir) }
     let recorder = Recorder()
-    runner.run { recorder.append($0) }
+    await runner.run { recorder.append($0) }
 
     guard let result = lastFinished(recorder) else {
       return XCTFail("没有收到结束事件")
@@ -150,11 +163,11 @@ final class TaskRunnerTests: XCTestCase {
   }
 
   /// finish_task status=partial → TaskOutcome.partial，正文保留。
-  func testFinishTaskPartialMapsToPartial() throws {
+  func testFinishTaskPartialMapsToPartial() async throws {
     let (runner, _, _, dir) = try makeFixture(provider: PartialFinishProvider())
     defer { try? FileManager.default.removeItem(at: dir) }
     let recorder = Recorder()
-    runner.run { recorder.append($0) }
+    await runner.run { recorder.append($0) }
 
     guard let result = lastFinished(recorder) else {
       return XCTFail("没有收到结束事件")
@@ -168,15 +181,15 @@ final class TaskRunnerTests: XCTestCase {
 
   /// 模型 write_file 写好 RESULT.md 后又用 finish_task 收尾：
   /// 收尾的流式旁白不能覆盖成品 —— live eval 抓到的真实覆盖 bug。
-  func testWriteFileResultSurvivesFinishFallback() throws {
+  func testWriteFileResultSurvivesFinishFallback() async throws {
     final class WriteThenFinishProvider: Provider, @unchecked Sendable {
       private let lock = NSLock()
       private var calls = 0
       func complete(messages: [ChatMessage],
                     onTextDelta: (@Sendable (String) -> Void)?,
                     onReasoningDelta: (@Sendable (String) -> Void)?,
-                    onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
-        lock.lock(); calls += 1; let n = calls; lock.unlock()
+                    onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+        let n = lock.withLock { calls += 1; return calls }
         if n == 1 {
           let args = "{\"path\":\"RESULT.md\",\"content\":\"# 成品报告\\n\\n这是认真写的内容\"}"
           return ModelReply(text: "我先写报告。", requests: [
@@ -193,7 +206,7 @@ final class TaskRunnerTests: XCTestCase {
     let (runner, desk, _, dir) = try makeFixture(provider: WriteThenFinishProvider())
     defer { try? FileManager.default.removeItem(at: dir) }
     let recorder = Recorder()
-    runner.run { recorder.append($0) }
+    await runner.run { recorder.append($0) }
 
     guard let finished = lastFinished(recorder), case .done = finished.outcome else {
       return XCTFail("应判 done")
@@ -231,5 +244,47 @@ final class TaskRunnerTests: XCTestCase {
     // 未超阈值不折叠
     var small: [ChatMessage] = [.system("s"), .tool(id: "x", content: "短")]
     XCTAssertFalse(TaskRunner.foldHistory(&small, keepTail: 3, maxChars: 1000))
+  }
+
+  func testCancelInterruptsInFlightRequest() async throws {
+    let (runner, _, _, dir) = try makeFixture(provider: InFlightProvider())
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let recorder = Recorder()
+    let handle = runner.launch { recorder.append($0) }
+
+    var receivedDelta = false
+    for _ in 0..<100 {
+      if recorder.all.contains(where: {
+        if case .delta = $0 { return true }
+        return false
+      }) {
+        receivedDelta = true
+        break
+      }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    let cancelledAt = Date()
+    runner.cancel()
+    await handle.value
+    let elapsed = Date().timeIntervalSince(cancelledAt)
+    let updates = recorder.all
+    let terminal = updates.last(where: {
+      switch $0 {
+      case .finished, .cancelled: return true
+      case .delta, .step: return false
+      }
+    })
+
+    XCTAssertTrue(receivedDelta, "应在取消前收到正文增量")
+    XCTAssertLessThan(elapsed, 5, "取消应中断正在等待的 provider 请求")
+    guard case let .cancelled(text)? = terminal else {
+      return XCTFail("最后一条终止更新应为 cancelled，实际：\(String(describing: terminal))")
+    }
+    XCTAssertTrue(text.contains("部分正文"), "取消后应保留已经流出的正文：\(text)")
+    XCTAssertFalse(updates.contains {
+      if case .finished = $0 { return true }
+      return false
+    }, "取消不能发出 finished")
   }
 }

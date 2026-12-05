@@ -189,9 +189,7 @@ final class TaskBoard {
         self?.apply(update, taskID: id)
       }
     }
-    Task.detached(priority: .userInitiated) {
-      runner.run(onUpdate: onUpdate)
-    }
+    runner.launch(onUpdate: onUpdate)
 
   }
 

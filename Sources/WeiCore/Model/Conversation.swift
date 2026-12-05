@@ -194,7 +194,7 @@ final class Conversation {
         await MainActor.run { self.resetChatStream(job.itemID) }
       }
       do {
-        let reply = try provider.complete(
+        let reply = try await provider.complete(
           messages: messages,
           onTextDelta: { piece in
             Task { @MainActor in self.appendChatDelta(job.itemID, piece) }

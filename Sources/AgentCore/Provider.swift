@@ -25,17 +25,17 @@ public protocol Provider: Sendable {
   func complete(messages: [ChatMessage],
                 onTextDelta: (@Sendable (String) -> Void)?,
                 onReasoningDelta: (@Sendable (String) -> Void)?,
-                onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply
+                onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply
 }
 
 public extension Provider {
-  func complete(messages: [ChatMessage]) throws -> ModelReply {
-    try complete(messages: messages, onTextDelta: nil, onReasoningDelta: nil, onNotice: nil)
+  func complete(messages: [ChatMessage]) async throws -> ModelReply {
+    try await complete(messages: messages, onTextDelta: nil, onReasoningDelta: nil, onNotice: nil)
   }
 
   func complete(messages: [ChatMessage],
-                onTextDelta: (@Sendable (String) -> Void)?) throws -> ModelReply {
-    try complete(messages: messages, onTextDelta: onTextDelta, onReasoningDelta: nil, onNotice: nil)
+                onTextDelta: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+    try await complete(messages: messages, onTextDelta: onTextDelta, onReasoningDelta: nil, onNotice: nil)
   }
 }
 
@@ -47,9 +47,11 @@ enum RetryPolicy {
   static let maxAttempts = 3
 
   static func isRetryable(_ error: Error) -> Bool {
+    if error is CancellationError { return false }
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return false }
     guard case let ProviderError.badStatus(code, _) = error else {
       // 网络层错误（连接被重置、超时）同样值得重试
-      let nsError = error as NSError
       return nsError.domain == NSURLErrorDomain
     }
     return [408, 409, 425, 429, 500, 502, 503, 504].contains(code)
@@ -80,8 +82,8 @@ final class EmittedFlag: @unchecked Sendable {
   private let lock = NSLock()
   private var emitted = false
   var value: Bool {
-    get { lock.lock(); defer { lock.unlock() }; return emitted }
-    set { lock.lock(); emitted = newValue; lock.unlock() }
+    get { lock.withLock { emitted } }
+    set { lock.withLock { emitted = newValue } }
   }
 }
 
@@ -98,23 +100,23 @@ public final class ScriptedProvider: Provider, @unchecked Sendable {
   public func complete(messages: [ChatMessage],
                        onTextDelta: (@Sendable (String) -> Void)?,
                        onReasoningDelta: (@Sendable (String) -> Void)?,
-                       onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
-    lock.lock()
-    promptsSeen.append(messages)
-    let reply = replies.isEmpty ? ModelReply(text: "done", requests: []) : replies.removeFirst()
-    lock.unlock()
+                       onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+    let reply = lock.withLock {
+      promptsSeen.append(messages)
+      return replies.isEmpty ? ModelReply(text: "done", requests: []) : replies.removeFirst()
+    }
 
     if simulateStreaming {
       if let onReasoningDelta, !reply.reasoning.isEmpty {
         for chunk in reply.reasoning.split(separator: " ") {
           onReasoningDelta(chunk + " ")
-          Thread.sleep(forTimeInterval: 0.03)
+          try await Task.sleep(for: .milliseconds(30))
         }
       }
       if let onTextDelta {
         for chunk in reply.text.split(separator: " ") {
           onTextDelta(chunk + " ")
-          Thread.sleep(forTimeInterval: 0.03)
+          try await Task.sleep(for: .milliseconds(30))
         }
       }
     } else {
@@ -183,9 +185,10 @@ public struct OpenAICompatProvider: Provider {
   public func complete(messages: [ChatMessage],
                        onTextDelta: (@Sendable (String) -> Void)?,
                        onReasoningDelta: (@Sendable (String) -> Void)?,
-                       onNotice: (@Sendable (String) -> Void)?) throws -> ModelReply {
+                       onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
     var lastError: Error?
     for attempt in 1...RetryPolicy.maxAttempts {
+      try Task.checkCancellation()
       let emitted = EmittedFlag()
       // 思考与正文共用同一个「已经吐过东西」的标记：思考推出去之后重发，
       // 屏幕上会出现两遍思考，那和正文重复是同一种坏。
@@ -202,8 +205,8 @@ public struct OpenAICompatProvider: Provider {
       let wrapped = watch(onTextDelta)
       let wrappedReasoning = watch(onReasoningDelta)
       do {
-        return try perform(messages: messages, onTextDelta: wrapped,
-                           onReasoningDelta: wrappedReasoning)
+        return try await perform(messages: messages, onTextDelta: wrapped,
+                                  onReasoningDelta: wrappedReasoning)
       } catch {
         lastError = error
         guard attempt < RetryPolicy.maxAttempts,
@@ -212,7 +215,7 @@ public struct OpenAICompatProvider: Provider {
         else { throw error }
         let wait = RetryPolicy.delay(attempt: attempt)
         onNotice?("请求失败（\(RetryPolicy.describe(error))），\(String(format: "%.1f", wait))s 后进行第 \(attempt + 1) 次尝试")
-        Thread.sleep(forTimeInterval: wait)
+        try await Task.sleep(for: .seconds(wait))
       }
     }
     throw lastError ?? ProviderError.malformed("no attempt was made")
@@ -220,7 +223,7 @@ public struct OpenAICompatProvider: Provider {
 
   private func perform(messages: [ChatMessage],
                        onTextDelta: (@Sendable (String) -> Void)?,
-                       onReasoningDelta: (@Sendable (String) -> Void)?) throws -> ModelReply {
+                       onReasoningDelta: (@Sendable (String) -> Void)?) async throws -> ModelReply {
     var body: [String: Any] = [
       "model": config.model,
       "temperature": config.temperature,
@@ -242,10 +245,10 @@ public struct OpenAICompatProvider: Provider {
       // 于是花费上限与上下文锚全部静默退化成估算 —— 用户在设置里看到的上限其实不起作用。
       body["stream_options"] = ["include_usage": true]
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
-      return try Self.stream(request, onTextDelta: onTextDelta, onReasoningDelta: onReasoningDelta)
+      return try await Self.stream(request, onTextDelta: onTextDelta, onReasoningDelta: onReasoningDelta)
     }
     request.httpBody = try JSONSerialization.data(withJSONObject: body)
-    let (data, response) = try Self.send(request)
+    let (data, response) = try await Self.send(request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
     guard (200..<300).contains(status) else {
       throw ProviderError.badStatus(code: status, body: String((String(data: data, encoding: .utf8) ?? "").prefix(500)))
@@ -254,96 +257,81 @@ public struct OpenAICompatProvider: Provider {
   }
 
   /// SSE 流式：文本增量直接抛给 UI，工具调用参数分片累积后重组。
-  ///
-  /// 这里用 Task + 信号量把异步的 URLSession.bytes 桥回同步函数 —— 调用方是 agent 线程而不是主线程，
-  /// 所以阻塞它是安全的（主线程绝不能进来）。
   static func stream(_ request: URLRequest,
                      onTextDelta: @escaping @Sendable (String) -> Void,
-                     onReasoningDelta: (@Sendable (String) -> Void)? = nil) throws -> ModelReply {
-    let semaphore = DispatchSemaphore(value: 0)
-    nonisolated(unsafe) var text = ""
-    nonisolated(unsafe) var reasoning = ""
-    nonisolated(unsafe) var calls: [Int: (id: String, name: String, arguments: String)] = [:]
-    nonisolated(unsafe) var failure: Error?
-    nonisolated(unsafe) var latestUsage: Usage?
+                     onReasoningDelta: (@Sendable (String) -> Void)? = nil) async throws -> ModelReply {
+    var text = ""
+    var reasoning = ""
+    var calls: [Int: (id: String, name: String, arguments: String)] = [:]
+    var latestUsage: Usage?
     /// 200 却不是 SSE 时的原文。网关、内容过滤、限流都会用 200 回一个错误体；
     /// 不留下来，报错只能是一句「流结束了」，唯一能定位问题的信息就丢了。
-    nonisolated(unsafe) var nonSSE = ""
-
-    Task {
-      do {
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-        guard (200..<300).contains(status) else {
-          // 失败时把响应体读出来：只报 "stream rejected" 等于把唯一的诊断信息丢掉
-          var body = ""
-          for try await line in bytes.lines {
-            body += line + "\n"
-            if body.count > 600 { break }
-          }
-          throw ProviderError.badStatus(code: status, body: body.isEmpty ? "(empty body)" : body)
-        }
-        for try await line in bytes.lines {
-          guard line.hasPrefix("data:") else {
-            // 200 的响应体根本不是 SSE（网关把错误塞进了 200）。原文就是诊断信息。
-            if nonSSE.count < 600 { nonSSE += line + "\n" }
-            continue
-          }
-          let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-          if payload == "[DONE]" { break }
-          guard let data = payload.data(using: .utf8),
-                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-          else { continue }
-          // 服务端把错误当成一条事件发出来（内容过滤、限流、网关）。当空成功吞掉的话，
-          // TurnLoop 看到 requests 为空就判定「完成」，状态栏写「完成」而用户什么都没看到。
-          // `"error": null` 是部分网关每帧都带的字段，它不是错误。
-          if let error = root["error"], !(error is NSNull) {
-            let message = (error as? [String: Any])?["message"] as? String ?? "\(error)"
-            throw ProviderError.malformed("stream reported an error: \(message)")
-          }
-          // usage 常常单独一条、没有 choices —— 先读它，否则会被下面那个 guard 跳过
-          if let usage = root["usage"] as? [String: Any] { latestUsage = Self.usage(from: usage) }
-          guard let delta = (root["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]
-          else { continue }
-
-          // DeepSeek 叫 reasoning_content，别家叫 reasoning。先读它 ——
-          // 思考不进上下文，但没有它，模型想事情的那几分钟里屏幕是空的。
-          if let piece = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String),
-             !piece.isEmpty {
-            reasoning += piece
-            onReasoningDelta?(piece)
-          }
-          if let piece = delta["content"] as? String, !piece.isEmpty {
-            text += piece
-            onTextDelta(piece)
-          }
-          for call in (delta["tool_calls"] as? [[String: Any]]) ?? [] {
-            let index = call["index"] as? Int ?? 0
-            var current = calls[index] ?? (id: "", name: "", arguments: "")
-            if let id = call["id"] as? String { current.id = id }
-            if let function = call["function"] as? [String: Any] {
-              if let name = function["name"] as? String { current.name += name }
-              if let arguments = function["arguments"] as? String { current.arguments += arguments }
-            }
-            calls[index] = current
-          }
-        }
-        // 一条正文/思考/工具调用都没有，却返回了 200：这不是「模型选择了沉默」，是错误没被识别。
-        // 只带 usage 的尾帧（+ [DONE]）也算「什么都没发生」，同样必须响亮失败。
-        if text.isEmpty, reasoning.isEmpty, calls.isEmpty {
-          let body = nonSSE.trimmingCharacters(in: .whitespacesAndNewlines)
-          throw ProviderError.malformed(body.isEmpty
-            ? "stream ended without any content or tool calls"
-            : "stream ended without any content or tool calls; body: \(body.prefix(300))")
-        }
-      } catch {
-        failure = error
+    var nonSSE = ""
+    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+    let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+    guard (200..<300).contains(status) else {
+      // 失败时把响应体读出来：只报 "stream rejected" 等于把唯一的诊断信息丢掉
+      var body = ""
+      for try await line in bytes.lines {
+        body += line + "\n"
+        if body.count > 600 { break }
       }
-      semaphore.signal()
+      throw ProviderError.badStatus(code: status, body: body.isEmpty ? "(empty body)" : body)
     }
-    semaphore.wait()
+    for try await line in bytes.lines {
+      guard line.hasPrefix("data:") else {
+        // 200 的响应体根本不是 SSE（网关把错误塞进了 200）。原文就是诊断信息。
+        if nonSSE.count < 600 { nonSSE += line + "\n" }
+        continue
+      }
+      let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+      if payload == "[DONE]" { break }
+      guard let data = payload.data(using: .utf8),
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else { continue }
+      // 服务端把错误当成一条事件发出来（内容过滤、限流、网关）。当空成功吞掉的话，
+      // TurnLoop 看到 requests 为空就判定「完成」，状态栏写「完成」而用户什么都没看到。
+      // `"error": null` 是部分网关每帧都带的字段，它不是错误。
+      if let error = root["error"], !(error is NSNull) {
+        let message = (error as? [String: Any])?["message"] as? String ?? "\(error)"
+        throw ProviderError.malformed("stream reported an error: \(message)")
+      }
+      // usage 常常单独一条、没有 choices —— 先读它，否则会被下面那个 guard 跳过
+      if let usage = root["usage"] as? [String: Any] { latestUsage = Self.usage(from: usage) }
+      guard let delta = (root["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]
+      else { continue }
 
-    if let failure { throw failure }
+      // DeepSeek 叫 reasoning_content，别家叫 reasoning。先读它 ——
+      // 思考不进上下文，但没有它，模型想事情的那几分钟里屏幕是空的。
+      if let piece = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String),
+         !piece.isEmpty {
+        reasoning += piece
+        onReasoningDelta?(piece)
+      }
+      if let piece = delta["content"] as? String, !piece.isEmpty {
+        text += piece
+        onTextDelta(piece)
+      }
+      for call in (delta["tool_calls"] as? [[String: Any]]) ?? [] {
+        let index = call["index"] as? Int ?? 0
+        var current = calls[index] ?? (id: "", name: "", arguments: "")
+        if let id = call["id"] as? String { current.id = id }
+        if let function = call["function"] as? [String: Any] {
+          if let name = function["name"] as? String { current.name += name }
+          if let arguments = function["arguments"] as? String { current.arguments += arguments }
+        }
+        calls[index] = current
+      }
+    }
+    // 一条正文/思考/工具调用都没有，却返回了 200：这不是「模型选择了沉默」，是错误没被识别。
+    // 只带 usage 的尾帧（+ [DONE]）也算「什么都没发生」，同样必须响亮失败。
+    if text.isEmpty, reasoning.isEmpty, calls.isEmpty {
+      let body = nonSSE.trimmingCharacters(in: .whitespacesAndNewlines)
+      throw ProviderError.malformed(body.isEmpty
+        ? "stream ended without any content or tool calls"
+        : "stream ended without any content or tool calls; body: \(body.prefix(300))")
+    }
+
     let requests = calls.sorted { $0.key < $1.key }.map { _, call -> PrimitiveRequest in
       PrimitiveRequest.decode(id: call.id.isEmpty ? "call-\(UUID().uuidString.prefix(6))" : call.id,
                               name: call.name,
@@ -435,23 +423,8 @@ public struct OpenAICompatProvider: Provider {
                  cachedTokens: cached)
   }
 
-  /// URLSession 的同步桥：turn 循环自身是同步的，唯一长时间阻塞的点在这里。
-  /// 将来换流式只改这一个函数。
-  private static func send(_ request: URLRequest) throws -> (Data, URLResponse) {
-    let semaphore = DispatchSemaphore(value: 0)
-    nonisolated(unsafe) var result: Result<(Data, URLResponse), Error>?
-    URLSession.shared.dataTask(with: request) { data, response, error in
-      if let error { result = .failure(error) }
-      else if let data, let response { result = .success((data, response)) }
-      else { result = .failure(ProviderError.malformed("empty response")) }
-      semaphore.signal()
-    }.resume()
-    semaphore.wait()
-    switch result {
-    case let .success(pair): return pair
-    case let .failure(error): throw error
-    case nil: throw ProviderError.malformed("no result")
-    }
+  private static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    try await URLSession.shared.data(for: request)
   }
 }
 
