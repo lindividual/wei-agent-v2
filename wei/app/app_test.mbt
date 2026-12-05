@@ -299,3 +299,19 @@ test "output detail opens, loads, and closes as model state" {
   app.dispatch(@app.Msg::CloseOutput)
   assert_eq(app.get_model().selected_output, None)
 }
+
+///|
+test "topics load as projection state" {
+  let app = make_app()
+  let topic : @kernel.Topic = {
+    id: "topic-1",
+    title: "合同审查",
+    summary: "合同相关对话",
+    status: @kernel.TopicStatus::Active,
+    created_at_ms: 1L,
+    updated_at_ms: 2L,
+  }
+  app.dispatch(@app.Msg::TopicsLoaded([topic]))
+  assert_eq(app.get_model().topics.length(), 1)
+  assert_eq(app.get_model().topics[0].title, "合同审查")
+}

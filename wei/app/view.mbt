@@ -231,6 +231,44 @@ fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
 }
 
 ///|
+fn topic_status_text(status : @kernel.TopicStatus) -> String {
+  match status {
+    Active => "进行中"
+    Waiting => "等待"
+    Archived => "已归档"
+  }
+}
+
+///|
+fn topic_row(topic : @kernel.Topic) -> @core.Node[Msg] {
+  @core.column(
+    [
+      @core.text(topic.title, props=[
+        @core.Prop::FontSize(15.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink),
+      ]),
+      @core.text(topic.summary, props=[
+        @core.Prop::FontSize(13.0),
+        @core.Prop::Color(ink),
+      ]),
+      @core.text(topic_status_text(topic.status), props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed(topic.id)
+}
+
+///|
 fn output_row(output : @kernel.Output) -> @core.Node[Msg] {
   @core.row(
     [
@@ -405,6 +443,10 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
             ]),
           )
         }
+    }
+  } else if active == Topics && model.topics.length() > 0 {
+    for topic in model.topics {
+      content.push(topic_row(topic))
     }
   } else if active == Tasks && model.tasks.length() > 0 {
     for task in model.tasks {

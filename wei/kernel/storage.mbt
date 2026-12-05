@@ -461,6 +461,30 @@ pub fn Storage::update_topic_status(
 }
 
 ///|
+
+///|
+pub fn Storage::update_topic_text(
+  self : Storage,
+  topic : Topic,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "UPDATE topics SET title=?, summary=?, updated_at_ms=? WHERE id=?",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare update topic text")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(topic.title))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(topic.summary))))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Int64(topic.updated_at_ms)))
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(topic.id))))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("update topic " + topic.id)
+  }
+}
+
+///|
 pub fn Storage::add_topic_range(
   self : Storage,
   range : TopicRange,

@@ -7,13 +7,15 @@ fn toolset_with_task() -> (@kernel.TaskToolset, @kernel.Task) raise {
 }
 
 ///|
-test "task tool schemas expose the three foreground actions" {
+test "foreground schemas expose task and topic actions" {
   let schemas = @kernel.task_tool_schemas()
-  assert_eq(schemas.length(), 3)
+  assert_eq(schemas.length(), 7)
   let text = Json::array(schemas).stringify()
   assert_true(text.contains("dispatch_task"))
   assert_true(text.contains("cancel_task"))
   assert_true(text.contains("steer_task"))
+  assert_true(text.contains("create_topic"))
+  assert_true(text.contains("add_messages_to_topic"))
 }
 
 ///|
@@ -57,4 +59,40 @@ test "task tool context exposes exact active ids" {
   let context = tools.context()
   assert_true(context.contains(task.id))
   assert_true(context.contains("整理周报"))
+}
+
+///|
+test "topic tools create and annotate explicit stream ranges" {
+  let storage = @kernel.Storage::open(":memory:")
+  storage.insert(
+    @kernel.Item::new(
+      id="m1",
+      kind=@kernel.ItemKind::User,
+      text="整理合同",
+      created_at_ms=1L,
+    ),
+  )
+  storage.insert(
+    @kernel.Item::new(
+      id="m2",
+      kind=@kernel.ItemKind::Assistant,
+      text="可以",
+      created_at_ms=2L,
+    ),
+  )
+  let tasks = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let topics = @kernel.TopicBoard::new(storage, clock=fn() { 1000L })
+  let tools = @kernel.TaskToolset::new(tasks, topics=Some(topics))
+  let created = tools.execute({
+    id: "call1",
+    name: "create_topic",
+    arguments: "{\"title\":\"合同审查\",\"summary\":\"合同\",\"start_item_id\":\"m1\",\"end_item_id\":\"m2\"}",
+  })
+  assert_true(created.contains("\"ok\":true"))
+  let all = topics.list()
+  assert_eq(all.length(), 1)
+  assert_eq(storage.topic_ranges(all[0].id).length(), 1)
+  let context = tools.context()
+  assert_true(context.contains(all[0].id))
+  assert_true(context.contains("m1"))
 }

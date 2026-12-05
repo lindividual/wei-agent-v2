@@ -33,6 +33,7 @@ pub(all) enum AppView {
 pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
+  topics : Array[@kernel.Topic]
   outputs : Array[@kernel.Output]
   selected_output : String?
   output_detail : String
@@ -57,6 +58,7 @@ pub fn AppModel::new() -> AppModel {
   {
     items: [],
     tasks: [],
+    topics: [],
     outputs: [],
     selected_output: None,
     output_detail: "",
@@ -88,6 +90,7 @@ pub(all) enum Msg {
   SubmitComposer
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
+  TopicsLoaded(Array[@kernel.Topic])
   OutputsLoaded(Array[@kernel.Output])
   OpenOutput(String)
   OutputLoaded(id~ : String, text~ : String)
@@ -155,6 +158,7 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
         { ..model, draft: "", }
       }
     TasksLoaded(tasks) => { ..model, tasks, }
+    TopicsLoaded(topics) => { ..model, topics, }
     OutputsLoaded(outputs) => { ..model, outputs, }
     OpenOutput(id) =>
       {

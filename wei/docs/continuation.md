@@ -254,3 +254,9 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 
 - `wei-x11` now opens an XIM input-method context when an input method server is available and uses `Xutf8LookupString`, falling back to direct `XLookupString`/Unicode keysyms otherwise. Direct synthetic Unicode input and clipboard paste still pass on Xvfb.
 - This is foundational XIM support only. It has not yet been validated against a real IBus/Fcitx session, and there is no in-app preedit window; preedit/status rendering and real IME end-to-end validation remain open.
+
+### 2026-12-05 topic organization first slice
+
+- Added `TopicBoard`: validated contiguous stream ranges, one-main-topic overlap rejection, explicit and recent-suffix annotation, rename/status transitions, and search indexing.
+- Foreground tools now include `create_topic`, `rename_topic`, `archive_topic`, and `add_messages_to_topic`; tool context exposes exact topic ids and recent stream item ids so the model does not have to invent references.
+- The Topics view now renders the durable topic projection and is refreshed with task/output snapshots. Merge, topic detail browsing, and richer topic-scoped context compression remain open.

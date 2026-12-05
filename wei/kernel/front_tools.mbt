@@ -4,11 +4,15 @@
 /// writes stay in the authoritative board.
 pub(all) struct TaskToolset {
   board : TaskBoard
+  topics : TopicBoard?
 }
 
 ///|
-pub fn TaskToolset::new(board : TaskBoard) -> TaskToolset {
-  { board, }
+pub fn TaskToolset::new(
+  board : TaskBoard,
+  topics~ : TopicBoard? = None,
+) -> TaskToolset {
+  { board, topics, }
 }
 
 ///|
@@ -64,6 +68,70 @@ pub fn task_tool_schemas() -> Array[Json] {
         }),
       }),
     }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "create_topic",
+        "description": "Create a semantic topic. Optionally annotate one contiguous range using exact stream item ids from the context.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "title": string_schema("Topic title"),
+            "summary": string_schema("Short topic summary"),
+            "start_item_id": string_schema(
+              "Optional exact first stream item id",
+            ),
+            "end_item_id": string_schema("Optional exact last stream item id"),
+          }),
+          "required": Json::array(["title"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "rename_topic",
+        "description": "Rename an existing topic by exact topic id.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "topic_id": string_schema("Exact topic id"),
+            "title": string_schema("New topic title"),
+          }),
+          "required": Json::array(["topic_id", "title"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "archive_topic",
+        "description": "Archive an existing topic by exact topic id without deleting messages or tasks.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "topic_id": string_schema("Exact topic id"),
+          }),
+          "required": Json::array(["topic_id"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "add_messages_to_topic",
+        "description": "Annotate one contiguous stream range with an existing topic. Overlapping ranges are rejected.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "topic_id": string_schema("Exact topic id"),
+            "start_item_id": string_schema("Exact first stream item id"),
+            "end_item_id": string_schema("Exact last stream item id"),
+          }),
+          "required": Json::array(["topic_id", "start_item_id", "end_item_id"]),
+        }),
+      }),
+    }),
   ]
 }
 
@@ -91,6 +159,7 @@ fn tool_result(
   ok~ : Bool,
   action~ : String,
   task_id~ : String = "",
+  topic_id~ : String = "",
   status~ : String = "",
   message~ : String,
 ) -> String {
@@ -98,9 +167,104 @@ fn tool_result(
     "ok": Json::boolean(ok),
     "action": action,
     "task_id": task_id,
+    "topic_id": topic_id,
     "status": status,
     "message": message,
   }).stringify()
+}
+
+///|
+fn topic_missing(action : String) -> String {
+  tool_result(ok=false, action~, message="topic tools are not configured")
+}
+
+///|
+fn execute_topic_tool(
+  topics : TopicBoard?,
+  name : String,
+  args : Json,
+) -> String? {
+  let is_topic_tool = name == "create_topic" ||
+    name == "rename_topic" ||
+    name == "archive_topic" ||
+    name == "add_messages_to_topic"
+  if !is_topic_tool {
+    return None
+  }
+  guard topics is Some(board) else {
+    return Some(
+      tool_result(
+        ok=false,
+        action=name,
+        message="topic tools are not configured",
+      ),
+    )
+  }
+  let result = try {
+    match name {
+      "create_topic" => {
+        let title = tool_json_string(args, "title")
+        let summary = tool_json_string(args, "summary")
+        let start_id = tool_json_string(args, "start_item_id")
+        let end_id = tool_json_string(args, "end_item_id")
+        let topic = board.create(
+          title~,
+          summary~,
+          start_item_id=start_id,
+          end_item_id=end_id,
+        )
+        tool_result(
+          ok=true,
+          action=name,
+          topic_id=topic.id,
+          status="active",
+          message="topic created",
+        )
+      }
+      "rename_topic" => {
+        let id = tool_json_string(args, "topic_id")
+        let topic = board.rename(id, tool_json_string(args, "title"))
+        tool_result(
+          ok=true,
+          action=name,
+          topic_id=topic.id,
+          status=topic.status.to_text(),
+          message="topic renamed",
+        )
+      }
+      "archive_topic" => {
+        let id = tool_json_string(args, "topic_id")
+        let topic = board.set_status(id, TopicStatus::Archived)
+        tool_result(
+          ok=true,
+          action=name,
+          topic_id=topic.id,
+          status="archived",
+          message="topic archived",
+        )
+      }
+      "add_messages_to_topic" => {
+        let id = tool_json_string(args, "topic_id")
+        ignore(
+          board.add_range(
+            id,
+            start_item_id=tool_json_string(args, "start_item_id"),
+            end_item_id=tool_json_string(args, "end_item_id"),
+          ),
+        )
+        tool_result(
+          ok=true,
+          action=name,
+          topic_id=id,
+          message="messages added to topic",
+        )
+      }
+      _ => tool_result(ok=false, action=name, message="unknown topic tool")
+    }
+  } catch {
+    e => tool_result(ok=false, action=name, message=Show::to_string(e))
+  }
+  Some(result)
 }
 
 ///|
@@ -116,6 +280,10 @@ pub fn TaskToolset::execute(
   call : ToolCall,
 ) -> String noraise {
   let args = parse_args(call.arguments)
+  match execute_topic_tool(self.topics, call.name, args) {
+    Some(result) => return result
+    None => ()
+  }
   match call.name {
     "dispatch_task" => {
       let title = tool_json_string(args, "title")
@@ -250,20 +418,69 @@ pub fn TaskToolset::execute(
 /// Compact task-board context injected into the foreground model. Exact ids
 /// are intentional: cancel/steer tools must not depend on fuzzy references.
 pub fn TaskToolset::context(self : TaskToolset) -> String noraise {
-  let tasks = self.board.list() catch {
-    _ => return "任务板暂时不可读。"
-  }
-  let rows : Array[String] = []
+  let sections : Array[String] = []
+  let tasks = self.board.list() catch { _ => [] }
+  let task_rows : Array[String] = []
   for task in tasks {
-    if active_status(task.status) && rows.length() < 10 {
-      rows.push(
+    if active_status(task.status) && task_rows.length() < 10 {
+      task_rows.push(
         "- " + task.id + " | " + task.status.to_text() + " | " + task.title,
       )
     }
   }
-  if rows.length() == 0 {
-    "当前任务板为空。"
-  } else {
-    "当前任务板（id | status | title）：\n" + rows.join("\n")
+  sections.push(
+    if task_rows.length() == 0 {
+      "当前任务板为空。"
+    } else {
+      "当前任务板（id | status | title）：\n" + task_rows.join("\n")
+    },
+  )
+  match self.topics {
+    Some(board) => {
+      let topics = board.list() catch { _ => [] }
+      let topic_rows : Array[String] = []
+      for topic in topics {
+        if topic_rows.length() < 10 {
+          topic_rows.push(
+            "- " +
+            topic.id +
+            " | " +
+            topic.status.to_text() +
+            " | " +
+            topic.title,
+          )
+        }
+      }
+      sections.push(
+        if topic_rows.length() == 0 {
+          "当前没有话题。"
+        } else {
+          "当前话题（id | status | title）：\n" + topic_rows.join("\n")
+        },
+      )
+    }
+    None => ()
   }
+  let items = self.board.storage.all_items() catch { _ => [] }
+  let item_rows : Array[String] = []
+  let start = if items.length() > 8 { items.length() - 8 } else { 0 }
+  for idx, item in items {
+    if idx >= start {
+      let role = if item.kind is User { "user" } else { "assistant" }
+      let clean = item.text.replace(old="\n", new=" ")
+      let preview = if clean.length() > 48 {
+        clean.substring(start=0, end=48) + "…"
+      } else {
+        clean
+      }
+      item_rows.push("- " + item.id + " | " + role + " | " + preview)
+    }
+  }
+  if item_rows.length() > 0 {
+    sections.push(
+      "最近消息精确 id（id | role | preview）：\n" +
+      item_rows.join("\n"),
+    )
+  }
+  sections.join("\n\n")
 }

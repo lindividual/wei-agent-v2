@@ -1,0 +1,254 @@
+///|
+/// Semantic organization layer for the single append-only stream.
+///
+/// Topics do not own messages. They store validated contiguous ranges that
+/// point back into the stream, with one main-topic invariant enforced by
+/// rejecting overlapping ranges across all topics.
+pub(all) struct TopicBoard {
+  storage : Storage
+  clock : () -> Int64
+}
+
+///|
+#derive(Show, Debug)
+pub(all) suberror TopicError {
+  EmptyTitle
+  TopicNotFound(String)
+  InvalidRange(String)
+}
+
+///|
+pub fn TopicBoard::new(storage : Storage, clock~ : () -> Int64) -> TopicBoard {
+  { storage, clock, }
+}
+
+///|
+fn item_position(items : Array[Item], id : String) -> Int32? {
+  for i, item in items {
+    if item.id == id {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+fn range_positions(
+  storage : Storage,
+  start_item_id : String,
+  end_item_id : String,
+) -> (Int32, Int32) raise {
+  let items = storage.all_items()
+  match
+    (item_position(items, start_item_id), item_position(items, end_item_id)) {
+    (Some(start), Some(end_)) =>
+      if start <= end_ {
+        (start, end_)
+      } else {
+        raise TopicError::InvalidRange("start item is after end item")
+      }
+    _ => raise TopicError::InvalidRange("range item does not exist")
+  }
+}
+
+///|
+fn ensure_range_free(
+  storage : Storage,
+  start_item_id : String,
+  end_item_id : String,
+) -> Unit raise {
+  let (start, end_) = range_positions(storage, start_item_id, end_item_id)
+  for topic in storage.list_topics() {
+    for range in storage.topic_ranges(topic.id) {
+      let existing = Some(
+        range_positions(storage, range.start_item_id, range.end_item_id),
+      ) catch {
+        _ => None
+      }
+      match existing {
+        Some((old_start, old_end)) =>
+          if start <= old_end && old_start <= end_ {
+            raise TopicError::InvalidRange("range overlaps an existing topic")
+          }
+        None => ()
+      }
+    }
+  }
+}
+
+///|
+fn recent_range_bounds(
+  storage : Storage,
+  count : Int32,
+) -> (String, String) raise {
+  if count <= 0 {
+    raise TopicError::InvalidRange("count must be positive")
+  }
+  let items = storage.all_items()
+  if items.length() == 0 {
+    raise TopicError::InvalidRange("conversation is empty")
+  }
+  let n = if count > items.length() { items.length() } else { count }
+  let first = items.length() - n
+  (items[first].id, items[items.length() - 1].id)
+}
+
+///|
+fn index_topic(storage : Storage, topic : Topic) -> Unit {
+  storage.index_search_document({
+    type_: "topic",
+    ref_id: topic.id,
+    title: topic.title,
+    body: topic.summary,
+    topic_id: Some(topic.id),
+    task_id: None,
+    created_at_ms: topic.updated_at_ms,
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
+pub fn TopicBoard::get(self : TopicBoard, id : String) -> Topic? raise {
+  for topic in self.storage.list_topics() {
+    if topic.id == id {
+      return Some(topic)
+    }
+  }
+  None
+}
+
+///|
+pub fn TopicBoard::list(self : TopicBoard) -> Array[Topic] raise {
+  self.storage.list_topics()
+}
+
+///|
+/// Create a topic. When `last_n` is positive, the newest contiguous stream
+/// suffix is annotated atomically at the semantic level (validated before
+/// the topic row is written).
+pub fn TopicBoard::create(
+  self : TopicBoard,
+  title~ : String,
+  summary~ : String = "",
+  last_n~ : Int32 = 0,
+  start_item_id~ : String = "",
+  end_item_id~ : String = "",
+) -> Topic raise {
+  let clean = title.trim(chars=" \t\r\n").to_string()
+  if clean == "" {
+    raise TopicError::EmptyTitle
+  }
+  if (start_item_id == "") != (end_item_id == "") {
+    raise TopicError::InvalidRange(
+      "start_item_id and end_item_id must be provided together",
+    )
+  }
+  let bounds = if start_item_id != "" {
+    ensure_range_free(self.storage, start_item_id, end_item_id)
+    Some((start_item_id, end_item_id))
+  } else if last_n > 0 {
+    let pair = recent_range_bounds(self.storage, last_n)
+    ensure_range_free(self.storage, pair.0, pair.1)
+    Some(pair)
+  } else {
+    None
+  }
+  let now = (self.clock)()
+  let topic = {
+    id: self.storage.gen_id(),
+    title: clean,
+    summary: summary.trim(chars=" \t\r\n").to_string(),
+    status: Active,
+    created_at_ms: now,
+    updated_at_ms: now,
+  }
+  self.storage.create_topic(topic)
+  match bounds {
+    Some((start_item_id, end_item_id)) =>
+      self.storage.add_topic_range({
+        id: self.storage.gen_id(),
+        topic_id: topic.id,
+        start_item_id,
+        end_item_id,
+        position: 0,
+      })
+    None => ()
+  }
+  index_topic(self.storage, topic)
+  topic
+}
+
+///|
+/// Annotate an explicit contiguous stream range. Ids refer to existing stream
+/// items and must be in stream order; overlap with any existing range is
+/// rejected to preserve one-main-topic semantics.
+pub fn TopicBoard::add_range(
+  self : TopicBoard,
+  topic_id : String,
+  start_item_id~ : String,
+  end_item_id~ : String,
+) -> TopicRange raise {
+  guard self.get(topic_id) is Some(_) else {
+    raise TopicError::TopicNotFound(topic_id)
+  }
+  ensure_range_free(self.storage, start_item_id, end_item_id)
+  let range = {
+    id: self.storage.gen_id(),
+    topic_id,
+    start_item_id,
+    end_item_id,
+    position: self.storage.topic_ranges(topic_id).length(),
+  }
+  self.storage.add_topic_range(range)
+  range
+}
+
+///|
+/// Annotate the newest contiguous stream suffix with an existing topic.
+/// Overlaps are rejected because v2 gives each message one main topic.
+pub fn TopicBoard::add_recent_messages(
+  self : TopicBoard,
+  topic_id : String,
+  count : Int32,
+) -> TopicRange raise {
+  guard self.get(topic_id) is Some(_) else {
+    raise TopicError::TopicNotFound(topic_id)
+  }
+  let (start_item_id, end_item_id) = recent_range_bounds(self.storage, count)
+  self.add_range(topic_id, start_item_id~, end_item_id~)
+}
+
+///|
+pub fn TopicBoard::rename(
+  self : TopicBoard,
+  topic_id : String,
+  title : String,
+) -> Topic raise {
+  let clean = title.trim(chars=" \t\r\n").to_string()
+  if clean == "" {
+    raise TopicError::EmptyTitle
+  }
+  guard self.get(topic_id) is Some(old) else {
+    raise TopicError::TopicNotFound(topic_id)
+  }
+  let next = { ..old, title: clean, updated_at_ms: (self.clock)(), }
+  self.storage.update_topic_text(next)
+  index_topic(self.storage, next)
+  next
+}
+
+///|
+pub fn TopicBoard::set_status(
+  self : TopicBoard,
+  topic_id : String,
+  status : TopicStatus,
+) -> Topic raise {
+  guard self.get(topic_id) is Some(old) else {
+    raise TopicError::TopicNotFound(topic_id)
+  }
+  self.storage.update_topic_status(topic_id, status, (self.clock)())
+  let next = { ..old, status, updated_at_ms: (self.clock)(), }
+  index_topic(self.storage, next)
+  next
+}

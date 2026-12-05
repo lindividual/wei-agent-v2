@@ -99,6 +99,13 @@ pub(all) suberror StorageError {
   CorruptRow(String)
 }
 
+#derive(Show, @debug.Debug)
+pub(all) suberror TopicError {
+  EmptyTitle
+  TopicNotFound(String)
+  InvalidRange(String)
+}
+
 // Types and methods
 pub(all) struct A2uiBatch {
   messages : Array[A2uiMessage]
@@ -352,6 +359,7 @@ pub fn Storage::topic_ranges(Self, String) -> Array[TopicRange] raise StorageErr
 pub fn Storage::update_task_status(Self, String, TaskStatus, Int64?, Int64?) -> Unit raise StorageError
 pub fn Storage::update_text(Self, String, String) -> Unit raise StorageError
 pub fn Storage::update_topic_status(Self, String, TopicStatus, Int64) -> Unit raise StorageError
+pub fn Storage::update_topic_text(Self, Topic) -> Unit raise StorageError
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct StreamDelta {
@@ -441,10 +449,11 @@ pub(all) struct TaskStep {
 
 pub(all) struct TaskToolset {
   board : TaskBoard
+  topics : TopicBoard?
 }
 pub fn TaskToolset::context(Self) -> String
 pub fn TaskToolset::execute(Self, ToolCall) -> String
-pub fn TaskToolset::new(TaskBoard) -> Self
+pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?) -> Self
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct ToolCall {
@@ -462,6 +471,19 @@ pub(all) struct Topic {
   created_at_ms : Int64
   updated_at_ms : Int64
 }
+
+pub(all) struct TopicBoard {
+  storage : Storage
+  clock : () -> Int64
+}
+pub fn TopicBoard::add_range(Self, String, start_item_id~ : String, end_item_id~ : String) -> TopicRange raise
+pub fn TopicBoard::add_recent_messages(Self, String, Int32) -> TopicRange raise
+pub fn TopicBoard::create(Self, title~ : String, summary? : String, last_n? : Int32, start_item_id? : String, end_item_id? : String) -> Topic raise
+pub fn TopicBoard::get(Self, String) -> Topic? raise
+pub fn TopicBoard::list(Self) -> Array[Topic] raise
+pub fn TopicBoard::new(Storage, clock~ : () -> Int64) -> Self
+pub fn TopicBoard::rename(Self, String, String) -> Topic raise
+pub fn TopicBoard::set_status(Self, String, TopicStatus) -> Topic raise
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct TopicRange {
