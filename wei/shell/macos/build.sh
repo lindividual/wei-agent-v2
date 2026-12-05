@@ -10,16 +10,13 @@ cd "$ROOT"
 echo "== moon build =="
 moon build --target native wei/shellmain
 
-# collect objects: shellmain link unit + runtime archives
-LINK_DIR=$(find _build/native/debug/build/wei/agent/shellmain/__moonbit_link_core__ -type d 2>/dev/null | head -1)
-if [ -z "$LINK_DIR" ]; then
-  echo "shellmain link objects not found" >&2
+# moon now emits one whole static link unit; it already carries the
+# runtime and dependency objects. Link it whole, as the Linux shell does.
+SHELLMAIN_A=_build/native/debug/build/wei/agent/shellmain/shellmain.a
+if [ ! -f "$SHELLMAIN_A" ]; then
+  echo "shellmain static library not found" >&2
   exit 1
 fi
-OBJS=$(find "$LINK_DIR" -name '*.o')
-RT_A=_build/native/debug/build/libruntime.a
-# dependency static archives (sqlite stub, posix stub, async natives)
-DEP_AS=$(find _build/native/debug/build -name '*.a' ! -name 'libruntime.a' 2>/dev/null | tr '\n' ' ')
 
 OUT=wei/shell/macos/WeiShell/Wei.app
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
@@ -29,8 +26,8 @@ echo "== swiftc link =="
 swiftc -O \
   wei/shell/macos/main.swift wei/shell/macos/measure.swift \
   -import-objc-header wei/shell/macos/bridge.h \
-  $OBJS "$RT_A" $DEP_AS "$HOME/.moon/lib/libmoonbitrun.o" \
-  -lm -lsqlite3 "$HOME/.moon/lib/libbacktrace.a" \
+  "$SHELLMAIN_A" "$HOME/.moon/lib/libbacktrace.a" \
+  -lm -lsqlite3 \
   -o "$OUT/Contents/MacOS/Wei" 2>&1 | head -30
 
 echo "built: $OUT"

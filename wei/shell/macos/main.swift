@@ -332,11 +332,11 @@ public func wei_shell_init() -> Int32 {
   return 0
 }
 
-// Pump AppKit events until the deadline, then service the frame if
-// the model is dirty. The dirty check is the streaming refresh channel:
-// when a provider delta lands, the runtime wakes the loop, the emit
-// chain dirties the model, and the next poll return repaints — no
-// timers, no polling waste.
+// Pump AppKit events, then service the frame if the model is dirty.
+// The first wait may block until the deadline; once input has arrived,
+// drain only the events already queued and repaint immediately. Waiting
+// for the rest of the slice here batches 60 Hz input into roughly 45 fps
+// frames even when rasterization itself is sub-millisecond.
 @_cdecl("wei_shell_poll")
 public func wei_shell_poll(_ timeoutMs: Int32) -> Int32 {
   autoreleasepool {
@@ -347,16 +347,18 @@ public func wei_shell_poll(_ timeoutMs: Int32) -> Int32 {
     // keeps streamed deltas responsive. Revisit if idle power matters.
     let cappedMs = timeoutMs >= 0 ? min(timeoutMs, 20) : 20
     let deadline = Date().addingTimeInterval(Double(cappedMs) / 1000.0)
+    var eventWait = deadline
     while true {
-      let event = NSApp.nextEvent(matching: .any, until: deadline, inMode: .default, dequeue: true)
+      let event = NSApp.nextEvent(matching: .any, until: eventWait, inMode: .default, dequeue: true)
       guard let event else { break }
       NSApp.sendEvent(event)
+      eventWait = .distantPast
       if Date() >= deadline { break }
     }
-    NSApp.updateWindows()
     if deng_dirty() != 0 {
       shell.view?.pullFrame()
     }
+    NSApp.updateWindows()
   }
   return 0
 }
