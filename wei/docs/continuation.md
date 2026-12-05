@@ -206,3 +206,5 @@ X11 压力结果（debug bridge 注入，850×900）：
 - 像素暴露一个上层布局问题：长列表滚动位置下，固定标题「对话」会叠在顶部气泡文字上；这不是 backend 绘制失败，而是 MoonBit 布局/clip/scroll z-order 需要单独修。
 
 Wayland 压力结果：普通输入/提交已验证，但同样超长消息在非 ASAN binary 中触发 `malloc(): unsorted double linked list corrupted`；ASAN binary 能完成 `items:2`，说明存在内存破坏或生命周期 bug 且被 allocator/layout 掩盖。初步排除输入截断（已将 INPUT_CAP 升到 65536），也补了 resize 后 stale wl_buffer 尺寸不匹配防护，但根因尚未定位。不能把 Wayland spike 当稳定后端；下一步应用 ASAN/valgrind 对 huge-frame 路径做最小复现，重点查 shm buffer 生命周期、MoonBit string 转换、cJSON 拷贝和 Cairo/Pango 所有权。
+
+追加排障：Wayland huge-frame 崩溃不是 shell pixel buffer 导致的。valgrind 明确显示 `daqing/sqlite` native opaque pointer ownership bug：`sqlite3_finalize` 释放 statement 后，MoonBit drop wrapper 时把 sqlite allocation 当 MoonBit object 做 RC 读写。临时修复是在 `wei/kernel/storage.mbt` 中显式 finalize 后 retain wrapper，避免 drop；这不是上游依赖的正确终态，后续应 vendor/patch sqlite FFI 或改用整数 handle。修复后 Wayland 超长消息+16 轮长列表不再崩溃，34 items 完成；但暴露另一问题：双 buffer 忙时 frame 被跳过，65 pulls 只有 33 draw ack，且嵌套 Weston 截图可能变黑。滚动验证必须先修 Wayland frame callback/redraw 调度。

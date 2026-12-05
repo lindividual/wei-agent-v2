@@ -51,11 +51,24 @@ fn unutf8(b : Bytes) -> String {
 }
 
 ///|
+let retained_statements : Array[@sqlite.Statement] = []
+
+///|
+// Work around daqing/sqlite native opaque-pointer ownership: dropping the
+// Statement wrapper makes MoonBit treat the sqlite3_stmt allocation as a
+// MoonBit object. Retain wrappers after explicit finalization until the
+// dependency is fixed/vendored.
+fn finalize_stmt(stmt : @sqlite.Statement) -> Unit {
+  stmt.finalize()
+  retained_statements.push(stmt)
+}
+
+///|
 fn user_version(db : @sqlite.Database) -> Int32 {
   let stmt = db.prepare("PRAGMA user_version")
   guard stmt is Some(stmt) else { return 0 }
   let v = if stmt.step() { stmt.column_int(0) } else { 0 }
-  stmt.finalize()
+  finalize_stmt(stmt)
   v
 }
 
@@ -110,7 +123,7 @@ pub fn Storage::insert(self : Storage, item : Item) -> Unit raise StorageError {
   }
   bind_item(stmt, item)
   let ok = stmt.execute()
-  stmt.finalize()
+  finalize_stmt(stmt)
   if !ok {
     raise ExecFailed("insert item " + item.id)
   }
@@ -131,7 +144,7 @@ pub fn Storage::update_text(
   ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(text))))
   ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(id))))
   let ok = stmt.execute()
-  stmt.finalize()
+  finalize_stmt(stmt)
   if !ok {
     raise ExecFailed("update item " + id)
   }
@@ -183,7 +196,7 @@ pub fn Storage::all_items(self : Storage) -> Array[Item] raise StorageError {
   while stmt.step() {
     items.push(row_to_item(stmt))
   }
-  stmt.finalize()
+  finalize_stmt(stmt)
   items
 }
 
@@ -232,7 +245,7 @@ pub fn Storage::gen_id(self : Storage) -> String raise StorageError {
       _ => ()
     }
   }
-  stmt.finalize()
+  finalize_stmt(stmt)
   if out == "" {
     raise ExecFailed("randomblob returned no blob")
   }
@@ -255,7 +268,7 @@ pub fn Storage::set_metadata(
   ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(metadata))))
   ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(id))))
   let ok = stmt.execute()
-  stmt.finalize()
+  finalize_stmt(stmt)
   if !ok {
     raise ExecFailed("set_metadata " + id)
   }
