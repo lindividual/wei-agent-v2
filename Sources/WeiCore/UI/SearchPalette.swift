@@ -38,7 +38,9 @@ struct SearchPalette: View {
 
       resultsArea
     }
+    #if os(macOS)
     .frame(width: 640, height: 460)
+    #endif
     .onAppear { focused = true }
     .onChange(of: results.map(\.id)) { _, _ in
       selection = min(selection, max(0, results.count - 1))

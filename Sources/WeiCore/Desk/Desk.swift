@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import Foundation
 import os
 
@@ -216,7 +220,11 @@ final class Desk: @unchecked Sendable {
   }
 
   func reveal(_ url: URL) {
+    #if os(macOS)
     NSWorkspace.shared.activateFileViewerSelecting([url])
+    #else
+    _ = url
+    #endif
   }
 
   // MARK: - 路径安全

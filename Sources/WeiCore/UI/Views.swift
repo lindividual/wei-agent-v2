@@ -1,5 +1,9 @@
 import AgentCore
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import SwiftUI
 import WeiDesign
 
@@ -42,7 +46,9 @@ struct RootView: View {
         SetupView(model: model)
       }
     }
+    #if os(macOS)
     .frame(minWidth: 980, minHeight: 640)
+    #endif
     .tint(Wei.Palette.accent)
     .onAppear {
       Task { @MainActor in
@@ -86,11 +92,11 @@ struct TaskCard: View {
             }
             if showSteer { steerFocused = true }
           }
-          .buttonStyle(.link)
+          .platformLinkButtonStyle()
           .font(.caption)
 
           Button("停") { model.cancel(task.id) }
-            .buttonStyle(.link)
+            .platformLinkButtonStyle()
             .font(.caption)
         }
         Menu {
@@ -103,7 +109,9 @@ struct TaskCard: View {
             }
           }
           Button("查看工作集") { showContext = true }
+          #if os(macOS)
           Button("在 Finder 中显示") { model.reveal(task.id) }
+          #endif
           if task.status == .running || task.status == .queued {
             Button("取消任务") { model.cancel(task.id) }
           }
@@ -111,7 +119,7 @@ struct TaskCard: View {
           Image(systemName: "ellipsis")
             .foregroundStyle(.secondary)
         }
-        .menuStyle(.borderlessButton)
+        .platformBorderlessMenuStyle()
         .frame(width: 18)
         .accessibilityLabel("任务操作")
       }
@@ -141,11 +149,11 @@ struct TaskCard: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
+        .background(Color(platformColor: .weiTextBackgroundColor).opacity(0.6))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
           RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(Color(nsColor: .separatorColor))
+            .stroke(Color(platformColor: .weiSeparatorColor))
         )
       }
 
@@ -186,11 +194,13 @@ struct TaskCard: View {
           .foregroundStyle(.tertiary)
         Spacer()
         Button("工作集") { showContext = true }
-          .buttonStyle(.link)
+          .platformLinkButtonStyle()
           .font(.caption)
+        #if os(macOS)
         Button("在 Finder 中显示") { model.reveal(task.id) }
-          .buttonStyle(.link)
+          .platformLinkButtonStyle()
           .font(.caption)
+        #endif
       }
     }
     .padding(15)
@@ -203,11 +213,11 @@ struct TaskCard: View {
         showContext = true
       }
     }
-    .background(Color(nsColor: .controlBackgroundColor))
+    .background(Color(platformColor: .weiControlBackgroundColor))
     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: 14, style: .continuous)
-        .stroke(Color(nsColor: .separatorColor))
+        .stroke(Color(platformColor: .weiSeparatorColor))
     )
   }
 
@@ -264,8 +274,10 @@ struct ContextSheet: View {
         Text("工作集").font(.title2.weight(.semibold))
         Text(revisionLabel).font(.caption).foregroundStyle(.secondary)
         Spacer()
+        #if os(macOS)
         Button("导出 Markdown") { export() }
           .disabled(text.isEmpty)
+        #endif
         Button("关闭") { dismiss() }
       }
       Divider()
@@ -275,9 +287,9 @@ struct ContextSheet: View {
           .font(.body)
           .scrollContentBackground(.hidden)
           .padding(8)
-          .background(Color(nsColor: .textBackgroundColor))
+          .background(Color(platformColor: .weiTextBackgroundColor))
           .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-          .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)))
+          .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(platformColor: .weiSeparatorColor)))
       } else {
         ScrollView {
           if text.isEmpty {
@@ -343,6 +355,7 @@ struct ContextSheet: View {
     }
   }
 
+  #if os(macOS)
   private func export() {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = "CONTEXT.md"
@@ -351,6 +364,7 @@ struct ContextSheet: View {
       try? text.write(to: url, atomically: true, encoding: .utf8)
     }
   }
+  #endif
 }
 
 // MARK: - 任务页
@@ -424,9 +438,9 @@ struct OutputsPage: View {
               }
               .padding(14)
               .frame(maxWidth: .infinity, alignment: .leading)
-              .background(Color(nsColor: .controlBackgroundColor))
+              .background(Color(platformColor: .weiControlBackgroundColor))
               .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-              .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(nsColor: .separatorColor)))
+              .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(platformColor: .weiSeparatorColor)))
             }
             .buttonStyle(.plain)
           }
@@ -453,8 +467,10 @@ struct OutputPreview: View {
       HStack {
         Text(output.title).font(.title2.weight(.semibold))
         Spacer()
+        #if os(macOS)
         Button("在 Finder 中显示") { model.revealOutput(output) }
-          .buttonStyle(.link)
+          .platformLinkButtonStyle()
+        #endif
         Button("关闭") { dismiss() }
       }
       Divider()
@@ -508,8 +524,10 @@ struct SettingsPage: View {
             }
           }
           .buttonStyle(.borderedProminent)
+          #if os(macOS)
           Button("打开工作台") { model.openDesk() }
-            .buttonStyle(.link)
+            .platformLinkButtonStyle()
+          #endif
         }
 
         Divider().padding(.vertical, 6)
@@ -552,12 +570,12 @@ struct SetupView: View {
 
   var body: some View {
     ZStack {
-      Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+      Color(platformColor: .weiWindowBackgroundColor).ignoresSafeArea()
       VStack(spacing: 18) {
         Spacer()
         VStack(alignment: .leading, spacing: 15) {
           HStack(spacing: 10) {
-            Image(nsImage: Wei.Icon.image(size: 28))
+            Wei.MarkView(height: 28)
             Text("Wei").font(.title.weight(.semibold))
           }
           Text("先接上模型").font(.title2.weight(.semibold))
@@ -597,7 +615,7 @@ struct SetupView: View {
         .frame(maxWidth: 460, alignment: .leading)
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(nsColor: .separatorColor)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(platformColor: .weiSeparatorColor)))
         Spacer()
         Text("key 存在本机一个 0600 文件里，不进钥匙串。")
           .font(.caption)
