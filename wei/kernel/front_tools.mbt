@@ -6,6 +6,7 @@ pub(all) struct TaskToolset {
   board : TaskBoard
   topics : TopicBoard?
   search : SearchService?
+  config : ProviderConfig?
 }
 
 ///|
@@ -13,8 +14,9 @@ pub fn TaskToolset::new(
   board : TaskBoard,
   topics~ : TopicBoard? = None,
   search~ : SearchService? = None,
+  config~ : ProviderConfig? = None,
 ) -> TaskToolset {
-  { board, topics, search, }
+  { board, topics, search, config, }
 }
 
 ///|
@@ -149,6 +151,20 @@ pub fn task_tool_schemas() -> Array[Json] {
             "target_topic_id": string_schema("Exact surviving topic id"),
           }),
           "required": Json::array(["source_topic_id", "target_topic_id"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "refine_topic",
+        "description": "Compress one annotated topic into a durable refined title and summary using its exact topic id. Use when a topic has enough conversation detail that future turns should rely on a compressed summary.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "topic_id": string_schema("Exact topic id"),
+          }),
+          "required": Json::array(["topic_id"]),
         }),
       }),
     }),

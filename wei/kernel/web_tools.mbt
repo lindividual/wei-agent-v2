@@ -366,6 +366,14 @@ pub async fn TaskToolset::execute_async(
   self : TaskToolset,
   call : ToolCall,
 ) -> String noraise {
+  if call.name == "refine_topic" {
+    let args = parse_args(call.arguments)
+    return refine_topic_tool_result(
+      self.topics,
+      self.config,
+      tool_json_string(args, "topic_id"),
+    )
+  }
   if call.name == "fetch_url" {
     let args = parse_args(call.arguments)
     return fetch_url_tool_result(tool_json_string(args, "url"))

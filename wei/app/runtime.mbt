@@ -491,6 +491,7 @@ pub fn compose(root : String) -> WeiApp raise {
             board,
             topics=Some(topics),
             search=Some(search),
+            config=Some(config),
           ),
         ),
       )

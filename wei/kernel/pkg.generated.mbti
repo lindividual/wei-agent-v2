@@ -68,6 +68,8 @@ pub async fn post_chat_json(ProviderConfig, @json.Json, jitter_ms? : Int32) -> @
 
 pub fn provider_config(Settings, String) -> ProviderConfig
 
+pub async fn refine_topic_tool_result(TopicBoard?, ProviderConfig?, String) -> String noraise
+
 pub fn resolve_api_key(String) -> String? raise SettingsError
 
 pub fn retry_delay_ms(Int32, jitter_ms~ : Int32) -> Int32
@@ -465,11 +467,12 @@ pub(all) struct TaskToolset {
   board : TaskBoard
   topics : TopicBoard?
   search : SearchService?
+  config : ProviderConfig?
 }
 pub fn TaskToolset::context(Self) -> String
 pub fn TaskToolset::execute(Self, ToolCall) -> String
 pub async fn TaskToolset::execute_async(Self, ToolCall) -> String noraise
-pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?, search? : SearchService?) -> Self
+pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?, search? : SearchService?, config? : ProviderConfig?) -> Self
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct ToolCall {
@@ -501,6 +504,7 @@ pub fn TopicBoard::items(Self, String) -> Array[Item] raise
 pub fn TopicBoard::list(Self) -> Array[Topic] raise
 pub fn TopicBoard::merge(Self, String, String) -> Topic raise
 pub fn TopicBoard::new(Storage, clock~ : () -> Int64) -> Self
+pub fn TopicBoard::refine(Self, String, title~ : String, summary~ : String) -> Topic raise
 pub fn TopicBoard::rename(Self, String, String) -> Topic raise
 pub fn TopicBoard::set_status(Self, String, TopicStatus) -> Topic raise
 

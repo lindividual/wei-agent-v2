@@ -364,6 +364,35 @@ pub fn TopicBoard::rename(
 }
 
 ///|
+/// Replace the topic's refined title/summary atomically at the projection
+/// level. Original stream items are never edited; failure before this call
+/// leaves the prior summary intact.
+pub fn TopicBoard::refine(
+  self : TopicBoard,
+  topic_id : String,
+  title~ : String,
+  summary~ : String,
+) -> Topic raise {
+  let clean_title = title.trim(chars=" \t\r\n").to_string()
+  let clean_summary = summary.trim(chars=" \t\r\n").to_string()
+  if clean_title == "" {
+    raise TopicError::EmptyTitle
+  }
+  guard self.get(topic_id) is Some(old) else {
+    raise TopicError::TopicNotFound(topic_id)
+  }
+  let next = {
+    ..old,
+    title: clean_title,
+    summary: clean_summary,
+    updated_at_ms: (self.clock)(),
+  }
+  self.storage.update_topic_text(next)
+  index_topic(self.storage, next)
+  next
+}
+
+///|
 pub fn TopicBoard::set_status(
   self : TopicBoard,
   topic_id : String,

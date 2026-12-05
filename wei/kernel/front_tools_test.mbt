@@ -9,7 +9,7 @@ fn toolset_with_task() -> (@kernel.TaskToolset, @kernel.Task) raise {
 ///|
 test "foreground schemas expose task and topic actions" {
   let schemas = @kernel.task_tool_schemas()
-  assert_eq(schemas.length(), 11)
+  assert_eq(schemas.length(), 12)
   let text = Json::array(schemas).stringify()
   assert_true(text.contains("dispatch_task"))
   assert_true(text.contains("cancel_task"))
@@ -20,6 +20,7 @@ test "foreground schemas expose task and topic actions" {
   assert_true(text.contains("merge_topic"))
   assert_true(text.contains("web_search"))
   assert_true(text.contains("fetch_url"))
+  assert_true(text.contains("refine_topic"))
 }
 
 ///|
