@@ -507,7 +507,11 @@ pub fn pump_tasks(runner : @kernel.TaskRunner, app : WeiApp) -> Bool {
             }
           }
           match next {
-            Some(task) =>
+            Some(task) => {
+              // `start_ready` has already persisted Running; refresh before
+              // the first model round so the board does not look queued while
+              // SQLite and the runner already disagree with that state.
+              refresh_task_snapshot(app, runner)
               group.spawn_bg(no_wait=true, () => {
                 let failed = try {
                   runner.run(task)
@@ -516,9 +520,21 @@ pub fn pump_tasks(runner : @kernel.TaskRunner, app : WeiApp) -> Bool {
                   _ => true
                 }
                 refresh_task_snapshot(app, runner)
+                let final_task = runner.board.storage.get_task(task.id) catch {
+                  _ => None
+                }
+                let cancelled = match final_task {
+                  Some(final_task) =>
+                    final_task.status is @kernel.TaskStatus::Cancelled
+                  None => false
+                }
                 if failed {
                   app.canvas.dispatch(
                     Msg::NoticeMsg("任务执行失败：" + task.title),
+                  )
+                } else if cancelled {
+                  app.canvas.dispatch(
+                    Msg::NoticeMsg("任务已取消：" + task.title),
                   )
                 } else {
                   app.canvas.dispatch(
@@ -527,6 +543,7 @@ pub fn pump_tasks(runner : @kernel.TaskRunner, app : WeiApp) -> Bool {
                 }
                 ignore(pump_tasks(runner, app))
               })
+            }
             None => break
           }
         }

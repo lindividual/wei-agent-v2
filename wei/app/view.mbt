@@ -826,9 +826,10 @@ fn search_hit_row(hit : @kernel.SearchHit) -> @core.Node[Msg] {
 ///|
 fn page_layer(model : AppModel) -> @core.Node[Msg] {
   let active = model.active_view
+  let fixed_content : Array[@core.Node[Msg]] = []
   let content : Array[@core.Node[Msg]] = []
   if model.search_active {
-    content.push(
+    fixed_content.push(
       @core.row(
         [
           @core.text_input(
@@ -981,11 +982,22 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
           @core.Prop::Padding(8.0),
         ],
       ),
-      @core.column(content, props=[
+      @core.column(fixed_content, props=[
         @core.Prop::Width(@core.Size::Fill),
-        @core.Prop::Gap(8.0),
         @core.Prop::Padding(8.0),
       ]),
+      @core.scroll(
+        @core.column(content, props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::Gap(8.0),
+          @core.Prop::Padding(8.0),
+        ]),
+        key="page-content",
+        props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::Height(@core.Size::Fill),
+        ],
+      ),
     ],
     props=[
       @core.Prop::Width(@core.Size::Fill),
