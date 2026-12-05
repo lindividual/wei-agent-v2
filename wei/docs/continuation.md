@@ -150,3 +150,32 @@ repaint 证据必须分级，不能把后一层 claim 建立在前一层上：
 当前 v2 **没有 Linux 生产 shell 后端**；Linux/headless 契约通过不等于 Linux 用户可用。不要把 macOS 当唯一验证路径，也不要用浏览器 shell 偷换目标（仓库既有架构文档明确排斥浏览器 HTML 渲染作为产品前端）。
 
 正确方向是 **Linux 原生 shell**：与 macOS 一样，shell 只拥有窗口、事件泵、文本/绘制和输入，MoonBit 继续拥有语义、hit testing 与 display-list/repaint 契约。Linux 没有单一“系统 toolkit”，具体可在 X11/Wayland + Cairo/Pango 或 GTK/Qt 之间评估，但不应把 BUI 当产品后端；旧 `wei-agent/bui` prototype 只能作为所有权分层参考。下一 slice 应先做 Linux native shell 技术选型与最小 spike、接 `draw_ack`，再用 X11/Wayland 截图做 L3 验证。
+
+## 2026-12-05 中午：Linux GTK vs X11/Cairo/Pango spike 对比
+
+### 新增 X11 spike
+
+`wei/shell/linux/x11_shell.c` + `build-x11.sh`：X11 拥有窗口与事件泵，Cairo/Pango 拥有像素、文本绘制与测量，MoonBit 继续拥有语义、hit testing 与 display list。与 GTK spike 的关键差别是，X11 spike 已经通过静态链接构成 **in-process shell**：C 侧提供强符号 `wei_shell_init/poll/wakeup/terminate` 与 `deng_measure_text`，直接覆盖 headless weak stubs；不再经 loopback debug bridge 驱动 core。
+
+### 同一验证协议的结果
+
+验证均使用 dummy key + local mock SSE provider，并用 xdotool 走真实 X11 键盘输入。
+
+- X11：输入 `X11NATIVE456` 后 submit；截图 `/tmp/wei-x11-native-submit.png` 显示用户气泡和 `Linux 回复` 真实像素。counters：`framePulls:16 / frameSeq:16 / drawAcks:16 / dirty:false`，每个 pulled frame 都被立即绘制并 ack。
+- GTK：输入 `GTKNATIVE789` 后 submit；截图 `/tmp/wei-gtk-native-submit.png` 同样显示真实像素。counters：`framePulls:18 / frameSeq:18 / drawAcks:3 / dirty:false`；GTK draw 会被 compositor/toolkit 合并，draw_ack 不与 frame pull 一一对应。这不等于丢帧，但意味着 GTK 的 ack 粒度是 toolkit paint，不是 MoonBit frame。
+- `moon test --target native deng/shell`：1/1；`moon test --target native wei/app`：6/6。
+
+### 工程判断
+
+| 维度 | GTK spike | X11/Cairo/Pango spike |
+| --- | --- | --- |
+| 架构贴合 | Python GTK shell + 独立 core + debug bridge；只算 development spike | 单一可执行文件，in-process，结构最接近生产 shell |
+| display-list 阻抗 | 低，Cairo/Pango 可直接画 | 低，Cairo/Pango 直接画 |
+| 输入语义 | GTK Entry 很强，但拥有自己的编辑/焦点/IME 语义，边界容易渗漏 | shell 手写 ASCII 编辑，语义薄；IME/选择/剪贴板成本高 |
+| 重绘模型 | toolkit 合并 redraw；ack 表示 GTK paint | shell 每帧主动 draw；ack 与 frame pull 对齐，最适合验证契约 |
+| 文本 shaping | Pango，中文可显示 | 同一套 Pango，测量与绘制一致性更可控 |
+| 部署 | GTK 依赖重，但系统集成多 | 依赖较薄，但 Wayland/IME/a11y 需自己补 |
+
+结论：GTK 是验证 display-list 与像素链路最快的参照物；X11/Cairo/Pango 更符合 PocketJS 式“共享核心 + 薄 host”架构，应作为 Linux 原生 shell 的继续方向。这个 spike 验证的是 thin-host 可行性，不是“只支持 X11”的最终承诺；Wayland 后端可以复用同一 display-list、输入语义和 Cairo/Pango 文本层。
+
+当前未完成项：IME/中文组合输入、完整 UTF-8 编辑（grapheme 光标/选择）、剪贴板、wake pipe/eventfd（现在 poll cap 20ms）、accessibility、Wayland 后端、cJSON 依赖是否保留。
