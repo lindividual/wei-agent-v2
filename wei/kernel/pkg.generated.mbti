@@ -222,6 +222,18 @@ pub(all) struct Task {
   finished_at_ms : Int64?
 }
 
+pub(all) struct TaskBoard {
+  storage : Storage
+  clock : () -> Int64
+}
+pub fn TaskBoard::cancel(Self, String) -> Unit raise StorageError
+pub fn TaskBoard::create(Self, title~ : String, goal~ : String, topic_id? : String?, parent_task_id? : String?) -> Task raise StorageError
+pub fn TaskBoard::fail(Self, String) -> Unit raise StorageError
+pub fn TaskBoard::finish(Self, String) -> Unit raise StorageError
+pub fn TaskBoard::list(Self) -> Array[Task] raise StorageError
+pub fn TaskBoard::new(Storage, clock~ : () -> Int64) -> Self
+pub fn TaskBoard::start_ready(Self, max_concurrent? : Int32) -> Task? raise StorageError
+
 #derive(Eq, Show, @debug.Debug)
 pub(all) enum TaskStatus {
   Queued
