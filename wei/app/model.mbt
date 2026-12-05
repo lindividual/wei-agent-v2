@@ -285,7 +285,12 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
         Some(id) =>
           match model.topics.iter().find_first(fn(t) { t.id == id }) {
             Some(topic) =>
-              { ..model, renaming_topic: true, topic_title_draft: topic.title, }
+              {
+                ..model,
+                renaming_topic: true,
+                topic_title_draft: topic.title,
+                dock_active: false,
+              }
             None => model
           }
         None => model

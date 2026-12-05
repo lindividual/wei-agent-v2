@@ -84,6 +84,7 @@ pub(all) enum Handler[Msg] {
 }
 
 pub(all) struct InputOverlay {
+  key : String
   x : Double
   y : Double
   w : Double

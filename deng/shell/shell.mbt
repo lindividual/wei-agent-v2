@@ -119,6 +119,7 @@ fn frame_json(frame : @core.Frame, seq~ : Int64) -> String {
   let input_json : Json = match frame.input {
     Some(o) =>
       {
+        "key": o.key,
         "x": o.x,
         "y": o.y,
         "w": o.w,

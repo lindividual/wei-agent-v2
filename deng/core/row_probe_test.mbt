@@ -42,3 +42,24 @@ test "row: fill input leaves room for the auto-sized button" {
   }
   assert_true(found_button)
 }
+
+///|
+test "render: focused text input wins overlay selection over later composer" {
+  let view = fn(_m : Int32) -> Array[@core.Node[RowProbeMsg]] {
+    [
+      @core.column(
+        [
+          @core.text_input("", fn(_t) { RowProbeMsg::Go }, key="search", props=[
+            @core.Prop::Focused(true),
+          ]),
+          @core.text_input("", fn(_t) { RowProbeMsg::Go }, key="composer"),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill)],
+      ),
+    ]
+  }
+  let app = @core.CanvasApp::new(0, fn(_m, x) { x }, view)
+  let frame = app.render(400.0, probe_measure, height=600.0)
+  guard frame.input is Some(overlay) else { fail("no overlay") }
+  assert_eq(overlay.key, "search")
+}

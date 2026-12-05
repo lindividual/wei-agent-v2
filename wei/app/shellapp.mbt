@@ -26,14 +26,41 @@ pub impl @shell.ShellApp for WeiShellApp with fn wheel(self, x, y, delta_y) {
 }
 
 ///|
+
+///|
+fn active_input_key(app : WeiApp) -> String {
+  // Model intent wins over the last pulled frame: key events can arrive in
+  // the same event-loop batch as the click that opened search/rename.
+  let model = app.get_model()
+  if model.search_active {
+    return "global-search"
+  }
+  if model.renaming_topic {
+    return "rename-topic"
+  }
+  match app.canvas.frame.input {
+    Some(input) => input.key
+    None => ""
+  }
+}
+
+///|
 pub impl @shell.ShellApp for WeiShellApp with fn input(self, text) {
-  self.app.dispatch(Msg::EditDraft(text))
+  match active_input_key(self.app) {
+    "global-search" => self.app.dispatch(Msg::EditSearch(text))
+    "rename-topic" => self.app.dispatch(Msg::EditTopicTitle(text))
+    _ => self.app.dispatch(Msg::EditDraft(text))
+  }
   @shell.invalidate()
 }
 
 ///|
 pub impl @shell.ShellApp for WeiShellApp with fn submit(self) {
-  self.app.dispatch(Msg::SubmitComposer)
+  match active_input_key(self.app) {
+    "global-search" => self.app.dispatch(Msg::ActivateSearch)
+    "rename-topic" => self.app.dispatch(Msg::SubmitTopicRename)
+    _ => self.app.dispatch(Msg::SubmitComposer)
+  }
   @shell.invalidate()
 }
 
@@ -58,7 +85,10 @@ pub impl @shell.ShellApp for WeiShellApp with fn key(self, name) {
 
 ///|
 pub impl @shell.ShellApp for WeiShellApp with fn input_focused(self) {
-  self.app.dispatch(Msg::ActivateDock)
+  match active_input_key(self.app) {
+    "global-search" | "rename-topic" => ()
+    _ => self.app.dispatch(Msg::ActivateDock)
+  }
   @shell.invalidate()
 }
 

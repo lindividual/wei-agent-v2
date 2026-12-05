@@ -29,6 +29,7 @@ pub(all) enum DrawCmd {
 /// Overlay input is how the framework gets IME, selection and keybindings
 /// for free from the platform — editing canvas text is deferred.
 pub(all) struct InputOverlay {
+  key : String
   x : Double
   y : Double
   w : Double
@@ -83,9 +84,23 @@ fn prop_string(props : Array[Prop], which : String) -> String? {
 /// Walk a laid-out box tree and emit the frame.
 pub fn[Msg] render_frame(boxes : Array[Box[Msg]]) -> Frame {
   let commands : Array[DrawCmd] = []
-  let mut input : InputOverlay? = None
+  let inputs : Array[InputOverlay] = []
   for b in boxes {
-    emit_box(b, commands, fn(o) { input = o })
+    emit_box(b, commands, fn(o) {
+      match o {
+        Some(input) => inputs.push(input)
+        None => ()
+      }
+    })
+  }
+  let mut input : InputOverlay? = None
+  for candidate in inputs {
+    if candidate.focused {
+      input = Some(candidate)
+    }
+  }
+  if input is None && inputs.length() > 0 {
+    input = Some(inputs[inputs.length() - 1])
   }
   { commands, input, }
 }
@@ -165,6 +180,7 @@ fn[Msg] emit_box(
     TextInput =>
       set_input(
         Some({
+          key: b.node.key,
           x: b.x,
           y: b.y,
           w: b.w,

@@ -651,6 +651,7 @@ fn topic_detail_node(model : AppModel) -> @core.Node[Msg]? {
                   @core.text_input(
                     model.topic_title_draft,
                     fn(text) { Msg::EditTopicTitle(text) },
+                    on_submit=Some(Msg::SubmitTopicRename),
                     key="rename-topic",
                     props=[
                       @core.Prop::Width(@core.Size::Fill),
@@ -842,6 +843,7 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
           @core.text_input(
             model.search_query,
             fn(text) { Msg::EditSearch(text) },
+            on_submit=Some(Msg::ActivateSearch),
             key="global-search",
             props=[
               @core.Prop::Width(@core.Size::Fill),
