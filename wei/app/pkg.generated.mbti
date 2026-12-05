@@ -100,6 +100,7 @@ pub(all) enum Msg {
   CloseWorkspace
   TopicsLoaded(Array[@kernel.Topic])
   OpenTopic(String)
+  ArchiveTopic(String)
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
   CloseTopic
   OutputsLoaded(Array[@kernel.Output])

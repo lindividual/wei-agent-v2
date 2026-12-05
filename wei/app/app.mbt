@@ -245,6 +245,28 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         }
         None => ()
       }
+    ArchiveTopic(id) =>
+      match self.topics {
+        Some(board) => {
+          let ok = try {
+            ignore(board.set_status(id, @kernel.TopicStatus::Archived))
+            true
+          } catch {
+            _ => false
+          }
+          if ok {
+            match (Some(board.list()) catch { _ => None }) {
+              Some(topics) => self.canvas.dispatch(Msg::TopicsLoaded(topics))
+              None => ()
+            }
+            self.canvas.dispatch(Msg::CloseTopic)
+            refresh_brief_snapshot(self)
+          } else {
+            self.canvas.dispatch(Msg::NoticeMsg("话题归档失败。"))
+          }
+        }
+        None => ()
+      }
     OpenTopic(id) =>
       match self.topics {
         Some(topics) =>

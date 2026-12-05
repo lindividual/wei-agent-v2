@@ -121,6 +121,7 @@ pub(all) enum Msg {
   CloseWorkspace
   TopicsLoaded(Array[@kernel.Topic])
   OpenTopic(String)
+  ArchiveTopic(String)
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
   CloseTopic
   OutputsLoaded(Array[@kernel.Output])
@@ -269,6 +270,7 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
       } else {
         model
       }
+    ArchiveTopic(_id) => model
     CloseTopic =>
       {
         ..model,

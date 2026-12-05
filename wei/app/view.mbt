@@ -627,6 +627,7 @@ fn topic_detail_node(model : AppModel) -> @core.Node[Msg]? {
             @core.row(
               [
                 @core.button("返回", Msg::CloseTopic),
+                @core.button("归档", Msg::ArchiveTopic(topic.id)),
                 @core.text(topic.title, props=[
                   @core.Prop::Width(@core.Size::Fill),
                   @core.Prop::FontSize(18.0),
