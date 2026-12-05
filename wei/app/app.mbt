@@ -222,6 +222,16 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         }
         None => ()
       }
+    OpenTask(id) =>
+      match self.tasks {
+        Some(runner) =>
+          if !spawn_task_detail_load(runner, id, self) {
+            self.canvas.dispatch(
+              Msg::NoticeMsg("运行时未就绪，无法读取任务。"),
+            )
+          }
+        None => ()
+      }
     OpenTopic(id) =>
       match self.topics {
         Some(topics) =>
@@ -257,6 +267,7 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
       match hit.type_ {
         "topic" => self.dispatch(Msg::OpenTopic(hit.ref_id))
         "output" => self.dispatch(Msg::OpenOutput(hit.ref_id))
+        "task" => self.dispatch(Msg::OpenTask(hit.ref_id))
         _ => ()
       }
     EditSearch(query) => run_search_effect(self, query)

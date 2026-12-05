@@ -206,7 +206,18 @@ fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
             @core.Prop::Bold(true),
             @core.Prop::Color(ink),
           ]),
-          @core.row(controls, props=[@core.Prop::Gap(4.0)]),
+          @core.row(
+            {
+              let row_controls = [
+                @core.button("打开", Msg::OpenTask(task.id)),
+              ]
+              for control in controls {
+                row_controls.push(control)
+              }
+              row_controls
+            },
+            props=[@core.Prop::Gap(4.0)],
+          ),
         ],
         props=[@core.Prop::Width(@core.Size::Fill)],
       ),
@@ -273,6 +284,145 @@ fn topic_row(topic : @kernel.Topic) -> @core.Node[Msg] {
     ],
   )
   |> @core.Node::keyed(topic.id)
+}
+
+///|
+fn task_step_kind_text(kind : String) -> String {
+  match kind {
+    "steer" => "插话"
+    "tool" => "工具"
+    _ => kind
+  }
+}
+
+///|
+fn task_step_row(step : @kernel.TaskStep) -> @core.Node[Msg] {
+  @core.column(
+    [
+      @core.text(task_step_kind_text(step.kind), props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink_dim),
+      ]),
+      @core.text(step.text, props=[
+        @core.Prop::Width(@core.Size::Fill),
+        @core.Prop::FontSize(13.0),
+        @core.Prop::Color(ink),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed("task-step-" + step.id)
+}
+
+///|
+fn task_detail_node(model : AppModel) -> @core.Node[Msg]? {
+  match model.selected_task {
+    Some(id) => {
+      let task = model.tasks.iter().find_first(fn(t) { t.id == id })
+      match task {
+        Some(task) => {
+          let rows : Array[@core.Node[Msg]] = [
+            @core.row(
+              [
+                @core.button("返回", Msg::CloseTask),
+                @core.text(task.title, props=[
+                  @core.Prop::Width(@core.Size::Fill),
+                  @core.Prop::FontSize(18.0),
+                  @core.Prop::Bold(true),
+                  @core.Prop::Color(ink),
+                ]),
+              ],
+              props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+            ),
+            @core.text(
+              task_status_text(task.status) + " · " + task.workspace_path,
+              props=[@core.Prop::FontSize(12.0), @core.Prop::Color(ink_dim)],
+            ),
+            @core.text(task.goal, props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::FontSize(14.0),
+              @core.Prop::Color(ink),
+              @core.Prop::Background(@core.rgb(246, 246, 248)),
+              @core.Prop::CornerRadius(10.0),
+              @core.Prop::Padding(10.0),
+            ]),
+          ]
+          if task.status is @kernel.TaskStatus::Queued ||
+            task.status is @kernel.TaskStatus::Running {
+            rows.push(
+              @core.row(
+                [
+                  @core.button("插话", Msg::BeginSteer(task.id)),
+                  @core.button("取消", Msg::CancelTask(task.id)),
+                ],
+                props=[@core.Prop::Gap(6.0)],
+              ),
+            )
+          }
+          let task_outputs : Array[@kernel.Output] = []
+          for output in model.outputs {
+            if output.task_id == task.id {
+              task_outputs.push(output)
+            }
+          }
+          if task_outputs.length() > 0 {
+            rows.push(
+              @core.text("产出", props=[
+                @core.Prop::FontSize(15.0),
+                @core.Prop::Bold(true),
+                @core.Prop::Color(ink),
+              ]),
+            )
+            for output in task_outputs {
+              rows.push(output_row(output))
+            }
+          }
+          rows.push(
+            @core.text("执行记录", props=[
+              @core.Prop::FontSize(15.0),
+              @core.Prop::Bold(true),
+              @core.Prop::Color(ink),
+            ]),
+          )
+          if model.task_detail_loading {
+            rows.push(
+              @core.text("正在读取…", props=[
+                @core.Prop::FontSize(14.0),
+                @core.Prop::Color(ink_dim),
+              ]),
+            )
+          } else if model.task_steps.length() == 0 {
+            rows.push(
+              @core.text("还没有执行记录。", props=[
+                @core.Prop::FontSize(14.0),
+                @core.Prop::Color(ink_dim),
+              ]),
+            )
+          } else {
+            for step in model.task_steps {
+              rows.push(task_step_row(step))
+            }
+          }
+          Some(
+            @core.column(rows, props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::Gap(8.0),
+            ])
+            |> @core.Node::keyed("task-detail-" + id),
+          )
+        }
+        None => None
+      }
+    }
+    None => None
+  }
 }
 
 ///|
@@ -552,6 +702,11 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
   } else if active == Topics && model.topics.length() > 0 {
     for topic in model.topics {
       content.push(topic_row(topic))
+    }
+  } else if active == Tasks && model.selected_task is Some(_) {
+    match task_detail_node(model) {
+      Some(node) => content.push(node)
+      None => ()
     }
   } else if active == Tasks && model.tasks.length() > 0 {
     for task in model.tasks {

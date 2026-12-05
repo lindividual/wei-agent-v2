@@ -33,6 +33,9 @@ pub(all) enum AppView {
 pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
+  selected_task : String?
+  task_steps : Array[@kernel.TaskStep]
+  task_detail_loading : Bool
   topics : Array[@kernel.Topic]
   selected_topic : String?
   topic_items : Array[@kernel.Item]
@@ -62,6 +65,9 @@ pub fn AppModel::new() -> AppModel {
   {
     items: [],
     tasks: [],
+    selected_task: None,
+    task_steps: [],
+    task_detail_loading: false,
     topics: [],
     selected_topic: None,
     topic_items: [],
@@ -99,6 +105,9 @@ pub(all) enum Msg {
   SubmitComposer
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
+  OpenTask(String)
+  TaskDetailLoaded(id~ : String, steps~ : Array[@kernel.TaskStep])
+  CloseTask
   TopicsLoaded(Array[@kernel.Topic])
   OpenTopic(String)
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
@@ -185,6 +194,26 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
         { ..model, draft: "", }
       }
     TasksLoaded(tasks) => { ..model, tasks, }
+    OpenTask(id) =>
+      {
+        ..model,
+        selected_task: Some(id),
+        task_steps: [],
+        task_detail_loading: true,
+      }
+    TaskDetailLoaded(id~, steps~) =>
+      if model.selected_task == Some(id) {
+        { ..model, task_steps: steps, task_detail_loading: false, }
+      } else {
+        model
+      }
+    CloseTask =>
+      {
+        ..model,
+        selected_task: None,
+        task_steps: [],
+        task_detail_loading: false,
+      }
     TopicsLoaded(topics) => { ..model, topics, }
     OpenTopic(id) =>
       {
@@ -299,7 +328,14 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
             output_detail: "",
             output_detail_loading: true,
           }
-        "task" => { ..base, active_view: Tasks, }
+        "task" =>
+          {
+            ..base,
+            active_view: Tasks,
+            selected_task: Some(hit.ref_id),
+            task_steps: [],
+            task_detail_loading: true,
+          }
         "workspace" =>
           {
             ..base,

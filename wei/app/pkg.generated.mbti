@@ -36,6 +36,9 @@ pub fn view(AppModel) -> Array[@core.Node[Msg]]
 pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
+  selected_task : String?
+  task_steps : Array[@kernel.TaskStep]
+  task_detail_loading : Bool
   topics : Array[@kernel.Topic]
   selected_topic : String?
   topic_items : Array[@kernel.Item]
@@ -85,6 +88,9 @@ pub(all) enum Msg {
   SubmitComposer
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
+  OpenTask(String)
+  TaskDetailLoaded(id~ : String, steps~ : Array[@kernel.TaskStep])
+  CloseTask
   TopicsLoaded(Array[@kernel.Topic])
   OpenTopic(String)
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])

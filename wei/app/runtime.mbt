@@ -105,6 +105,10 @@ fn refresh_task_snapshot(app : WeiApp, runner : @kernel.TaskRunner) -> Unit {
     Some(outputs) => app.canvas.dispatch(Msg::OutputsLoaded(outputs))
     None => app.canvas.dispatch(Msg::NoticeMsg("产出列表读取失败。"))
   }
+  match app.canvas.get_model().selected_task {
+    Some(id) => ignore(spawn_task_detail_load(runner, id, app))
+    None => ()
+  }
   refresh_brief_snapshot(app)
 }
 
@@ -272,6 +276,34 @@ fn spawn_output_load(
           text
         }
         app.canvas.dispatch(Msg::OutputLoaded(id=output.id, text=shown))
+        @shell.invalidate()
+      })
+      true
+    }
+    None => false
+  }
+}
+
+///|
+/// Load the durable execution journal for one task. Steps are semantic
+/// checkpoints (steering/tool use), not a second conversation history.
+fn spawn_task_detail_load(
+  runner : @kernel.TaskRunner,
+  task_id : String,
+  app : WeiApp,
+) -> Bool {
+  match root_group.val {
+    Some(group) => {
+      group.spawn_bg(no_wait=true, () => {
+        match
+          (Some(runner.board.storage.list_task_steps(task_id)) catch {
+            _ => None
+          }) {
+          Some(steps) =>
+            app.canvas.dispatch(Msg::TaskDetailLoaded(id=task_id, steps~))
+          None =>
+            app.canvas.dispatch(Msg::NoticeMsg("任务详情读取失败。"))
+        }
         @shell.invalidate()
       })
       true

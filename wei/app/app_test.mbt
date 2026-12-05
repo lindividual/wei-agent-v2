@@ -422,3 +422,30 @@ test "search hits navigate to their owning projections" {
   app.dispatch(@app.Msg::FocusItemHandled)
   assert_eq(app.get_model().focus_item_id, None)
 }
+
+///|
+test "task detail opens, loads execution steps, and closes" {
+  let app = make_app()
+  app.dispatch(@app.Msg::SelectView(@app.AppView::Tasks))
+  app.dispatch(@app.Msg::OpenTask("task-1"))
+  assert_eq(app.get_model().selected_task, Some("task-1"))
+  assert_true(app.get_model().task_detail_loading)
+  app.dispatch(
+    @app.Msg::TaskDetailLoaded(id="task-1", steps=[
+      {
+        id: "step-1",
+        task_id: "task-1",
+        kind: "steer",
+        text: "补充检查数据",
+        created_at_ms: 1L,
+      },
+    ]),
+  )
+  let loaded = app.get_model()
+  assert_false(loaded.task_detail_loading)
+  assert_eq(loaded.task_steps.length(), 1)
+  assert_eq(loaded.task_steps[0].text, "补充检查数据")
+  app.dispatch(@app.Msg::CloseTask)
+  assert_eq(app.get_model().selected_task, None)
+  assert_eq(app.get_model().task_steps.length(), 0)
+}
