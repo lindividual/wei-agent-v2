@@ -179,3 +179,16 @@ repaint 证据必须分级，不能把后一层 claim 建立在前一层上：
 结论：GTK 是验证 display-list 与像素链路最快的参照物；X11/Cairo/Pango 更符合 PocketJS 式“共享核心 + 薄 host”架构，应作为 Linux 原生 shell 的继续方向。这个 spike 验证的是 thin-host 可行性，不是“只支持 X11”的最终承诺；Wayland 后端可以复用同一 display-list、输入语义和 Cairo/Pango 文本层。
 
 当前未完成项：IME/中文组合输入、完整 UTF-8 编辑（grapheme 光标/选择）、剪贴板、wake pipe/eventfd（现在 poll cap 20ms）、accessibility、Wayland 后端、cJSON 依赖是否保留。
+
+### Wayland native client spike（同日补验）
+
+新增 `wayland_shell.c` + `build-wayland.sh`：不经过 GTK/XWayland，直接使用 `xdg-shell + wl_shm`，双 buffer 共享内存像素，Cairo/Pango 绘制与测量，仍是 in-process MoonBit shell。构建时用 `wayland-scanner` 生成 xdg-shell binding，生成物不进仓库。
+
+验证环境是 nested Weston（X11 backend）+ dummy key/local mock SSE provider。真实键盘输入 `WAYLAND789` 后 submit，state 为 `items:2`；counters：`framePulls:14 / frameSeq:14 / drawAcks:14 / dirty:false`。截图 `/tmp/wei-wayland-native-submit.png` 是 Weston compositor 输出中的真实像素，用户气泡和 `Linux 回复` 可见。
+
+实现中暴露了两个典型 Wayland 成本，已修正：
+
+1. 协议版本必须按 compositor advertised version 绑定；Weston 9 只给 `xdg_wm_base` v1，请求 v2 会直接协议错误。
+2. seat/pointer 高版本 listener 必须补齐 frame/axis 相关 opcode；漏掉 v5 的 optional opcode 会在第一次 pointer enter 时断开 client。
+
+工程判断：Wayland 比 X11 更冗长——shm 双 buffer、surface commit、xdg configure/ack、seat/xkb、pointer frame/axis 都要自己处理；但它更符合现代 Linux compositor 模型，也没有 X11 的全局坐标/旧输入栈包袱。X11 与 Wayland 两个 spike 证明真正应该抽象的是 **Linux shell common core**（frame JSON、display-list 绘制、输入 overlay、measure、repaint ack），display backend 只保留窗口系统 glue。下一步应先抽这层共用代码，再补 IME/wakeup；不要继续在两个 backend 里复制粘贴。
