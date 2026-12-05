@@ -19,7 +19,13 @@ pub fn install_root_group(@async.TaskGroup[Unit]) -> Unit
 
 pub fn pump_tasks(@kernel.TaskRunner, WeiApp) -> Bool
 
+pub fn register_semantic(WeiApp) -> Unit
+
 pub fn render_a2ui_surface(@kernel.A2uiSurface) -> @core.Node[Msg]
+
+pub fn semantic_event(Int32, String) -> Unit
+
+pub fn semantic_ops_json() -> String
 
 pub fn spawn_task(@kernel.TaskRunner, String, WeiApp) -> Bool
 
@@ -134,6 +140,16 @@ pub(all) enum Msg {
   TurnFailed(id~ : String, message~ : String)
   NoticeMsg(String)
 }
+
+pub(all) struct SemanticShell {
+  app : WeiApp
+  reconciler : @core.Reconciler[Msg]
+  mut seq : Int64
+}
+pub fn SemanticShell::event(Self, Int32, String) -> Unit
+pub fn SemanticShell::new(WeiApp) -> Self
+pub fn SemanticShell::ops(Self) -> Array[@core.Op]
+pub fn SemanticShell::ops_json(Self) -> String
 
 pub(all) struct WeiApp {
   canvas : @core.CanvasApp[AppModel, Msg]

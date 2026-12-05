@@ -70,6 +70,7 @@ fn compose_and_register() -> Unit {
     }
   }
   @shell.register(@app.WeiShellApp::new(app))
+  @app.register_semantic(app)
   @shell.register_state_provider(fn() {
     let m = app.get_model()
     let items = m.items.length()
@@ -202,4 +203,21 @@ pub fn exp_key(name : String) -> Unit {
 #export_name("deng_input_focused")
 pub fn exp_input_focused() -> Unit {
   @shell.handle_input_focused()
+}
+
+///|
+/// Semantic-backend op pull. This shares the dirty/invalidation contract
+/// with canvas frames but returns widget-tree mutations instead of a
+/// display list. Experimental macOS SwiftUI backends consume this surface.
+#export_name("deng_ops")
+pub fn exp_ops() -> String {
+  let json = @app.semantic_ops_json()
+  @shell.consume_dirty()
+  json
+}
+
+///|
+#export_name("deng_ui_event")
+pub fn exp_ui_event(handler_id : Int32, payload : String) -> Unit {
+  @app.semantic_event(handler_id, payload)
 }

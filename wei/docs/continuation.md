@@ -2,6 +2,14 @@
 
 > 工作原则：生产级别，无临时/妥协方案。验证门禁：`moon test --target native`（不用 `moon build`，库包 exe 链接报错是工具链噪音）。framework 被 v2 拉着走，不超前。原 Swift v2 是行为参照，不改。
 
+## 2026-12-05 更新：macOS 默认后端切换为 SwiftUI 语义壳
+
+`wei/shell/macos/build.sh` 现在构建默认生产 macOS 后端：`wei/shell/macos/swiftui/main.swift`。这个后端不再把语义树 rasterize 成 display list，而是消费 `deng_ops` 的 widget-tree op batch，把 `column/row/overlay/scroll/text/button/text-input` 镜像为 SwiftUI 原生控件；`deng_ui_event` 通过 handler id 回到 `WeiApp.dispatch`，effects 仍归 MoonBit。
+
+原 AppKit display-list 壳保留在 `wei/shell/macos/main.swift`，用 `wei/shell/macos/build-appkit.sh` 构建，作为性能基线和回退路径。四个 shell FFI 符号与 dirty/ack 时序契约不变；变化的只是 dirty 后拉取的是语义 ops 还是 canvas frame。 seeded 验证覆盖：启动渲染、⌘K 搜索、composer 输入与 submit 清空、流式回复增量、原生滚动、mask 空白点击关闭。
+
+已知边界：SwiftUI 后端布局还不是 canvas 的 pixel-parity（尤其气泡宽度/对齐）；`drawAck` 在语义后端表示 op batch 已应用，不表示 compositor-visible vsync。下面早期 display-list 契约记录仍适用于 AppKit fallback 与跨平台 canvas 后端，不要误读为 SwiftUI 语义壳的实现方式。
+
 ## 已定型的事实（不要重新推导）
 
 **集成架构**：Swift 壳拥有进程 main()，启动后调 `wei_run()` 交出控制权且不返回。`run_async_main` 驱动主线程；AppKit 事件循环作为 `ExternalEventLoop` 接入（`wei/shellmain/main.mbt` 已实现 trait）。**所有 MoonBit 代码跑在主线程**（async 库只把 kqueue 等待放到专用线程），流式 delta → ConvEvent → TEA dispatch 是同线程直接调用，无任何跨线程编排。
