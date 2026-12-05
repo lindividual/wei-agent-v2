@@ -156,6 +156,53 @@ async fn attempt_stream(
 }
 
 ///|
+/// POST one non-streaming chat completion body and decode the JSON response.
+/// This transport is intentionally separate from streaming: task agents need
+/// complete tool-call messages, while user-facing chat needs deltas.
+pub async fn post_chat_json(
+  config : ProviderConfig,
+  body : Json,
+  jitter_ms~ : Int32 = 0,
+) -> Json raise ProviderError {
+  let url = join_endpoint(config.endpoint)
+  let headers : Map[@http.CaseInsensitiveString, String] = {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer " + config.api_key,
+  }
+  let body_bytes = @encoding.encode(UTF8, body.stringify())
+  let max_attempts = 3
+  let mut last_error : ProviderError = Transport("no attempt was made")
+  for attempt = 1; attempt <= max_attempts; attempt = attempt + 1 {
+    try {
+      let (resp, data) = @http.post(url, body_bytes[:], headers~) catch {
+        e => raise Transport(e.to_string())
+      }
+      let bytes = data.binary()
+      let text = decode_utf8_lossy(bytes)
+      if resp.code < 200 || resp.code >= 300 {
+        raise BadStatus(code=resp.code, body=text)
+      }
+      return @json.parse(text) catch {
+        _ => raise Transport("provider returned invalid JSON")
+      }
+    } catch {
+      e => {
+        last_error = e
+        let retryable = match e {
+          BadStatus(code~, ..) => retryable_status(code)
+          Transport(_) => true
+        }
+        if !retryable || attempt == max_attempts {
+          raise e
+        }
+        @async.sleep(retry_delay_ms(attempt, jitter_ms~))
+      }
+    }
+  }
+  raise last_error
+}
+
+///|
 /// Stream one chat completion with retries.
 /// `jitter` is injectable so tests can run deterministic and fast.
 pub async fn stream_chat(

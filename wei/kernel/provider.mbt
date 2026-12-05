@@ -121,6 +121,103 @@ pub fn parse_chunk(payload : String) -> StreamDelta? {
 }
 
 ///|
+/// One function/tool call requested by the model. `arguments` is the
+/// provider's JSON string, kept unparsed at the protocol boundary.
+#derive(Eq, Show, Debug)
+pub(all) struct ToolCall {
+  id : String
+  name : String
+  arguments : String
+}
+
+///|
+/// A non-streaming assistant completion. Tool-using task agents need the
+/// whole message before they can act; streaming tool calls would only add
+/// transport complexity without changing the execution semantics.
+#derive(Eq, Show, Debug)
+pub(all) struct ChatCompletion {
+  content : String
+  tool_calls : Array[ToolCall]
+  finish_reason : String
+  input_tokens : Int32
+  output_tokens : Int32
+}
+
+///|
+pub fn parse_completion(json : Json) -> ChatCompletion? {
+  let mut content = ""
+  let mut finish_reason = ""
+  let mut input_tokens = 0
+  let mut output_tokens = 0
+  let tool_calls : Array[ToolCall] = []
+  if json is { "choices": Array(choices), .. } && choices.length() > 0 {
+    let choice = choices[0]
+    if choice is { "finish_reason": String(reason), .. } {
+      finish_reason = reason
+    }
+    if choice is { "message": Object(message), .. } {
+      match message.get("content") {
+        Some(String(text)) => content = text
+        _ => ()
+      }
+      match message.get("tool_calls") {
+        Some(Array(calls)) =>
+          for call in calls {
+            if call is { "id": String(id), "function": Object(function), .. } {
+              let name = json_string_field(function, "name")
+              let arguments = json_string_field(function, "arguments")
+              tool_calls.push({ id, name, arguments, })
+            }
+          }
+        _ => ()
+      }
+    }
+  }
+  if json is { "usage": Object(usage), .. } {
+    if usage is { "prompt_tokens": Number(n, ..), .. } {
+      input_tokens = n.to_int()
+    }
+    if usage is { "completion_tokens": Number(n, ..), .. } {
+      output_tokens = n.to_int()
+    }
+  }
+  Some({ content, tool_calls, finish_reason, input_tokens, output_tokens, })
+}
+
+///|
+pub fn encode_tool_request(
+  config : ProviderConfig,
+  messages : Array[Json],
+  tools : Array[Json],
+) -> Json {
+  Json::object({
+    "model": config.model,
+    "temperature": config.temperature,
+    "messages": Json::array(messages),
+    "tools": Json::array(tools),
+    "tool_choice": "auto",
+  })
+}
+
+///|
+/// Run one non-streaming tool-capable completion. The request body is
+/// constructed here so the provider boundary remains the only place that
+/// knows the wire shape.
+pub async fn chat_completion(
+  config : ProviderConfig,
+  messages : Array[Json],
+  tools : Array[Json],
+  jitter_ms~ : Int32 = 0,
+) -> ChatCompletion raise ProviderError {
+  let body = encode_tool_request(config, messages, tools)
+  let json = post_chat_json(config, body, jitter_ms~)
+  match parse_completion(json) {
+    Some(completion) => completion
+    None => raise Transport("provider response did not contain a completion")
+  }
+}
+
+///|
 pub fn is_done_sentinel(payload : String) -> Bool {
   payload.trim(chars=" \t\r\n") == "[DONE]"
 }

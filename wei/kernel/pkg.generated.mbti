@@ -8,7 +8,11 @@ import {
 }
 
 // Values
+pub async fn chat_completion(ProviderConfig, Array[@json.Json], Array[@json.Json], jitter_ms? : Int32) -> ChatCompletion raise ProviderError
+
 pub fn encode_request(ProviderConfig, Array[ChatMessage], stream~ : Bool) -> @json.Json
+
+pub fn encode_tool_request(ProviderConfig, Array[@json.Json], Array[@json.Json]) -> @json.Json
 
 pub fn is_done_sentinel(String) -> Bool
 
@@ -17,6 +21,10 @@ pub fn join_endpoint(String) -> String
 pub fn load_settings(String) -> Settings raise SettingsError
 
 pub fn parse_chunk(String) -> StreamDelta?
+
+pub fn parse_completion(@json.Json) -> ChatCompletion?
+
+pub async fn post_chat_json(ProviderConfig, @json.Json, jitter_ms? : Int32) -> @json.Json raise ProviderError
 
 pub fn provider_config(Settings, String) -> ProviderConfig
 
@@ -60,6 +68,15 @@ pub(all) struct BriefRevision {
   surface_json : String
   fingerprint : String
   created_at_ms : Int64
+}
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct ChatCompletion {
+  content : String
+  tool_calls : Array[ToolCall]
+  finish_reason : String
+  input_tokens : Int32
+  output_tokens : Int32
 }
 
 #derive(Eq, Show, @debug.Debug)
@@ -234,6 +251,15 @@ pub fn TaskBoard::list(Self) -> Array[Task] raise StorageError
 pub fn TaskBoard::new(Storage, clock~ : () -> Int64) -> Self
 pub fn TaskBoard::start_ready(Self, max_concurrent? : Int32) -> Task? raise StorageError
 
+pub(all) struct TaskRunner {
+  board : TaskBoard
+  config : ProviderConfig
+  root : String
+  clock : () -> Int64
+}
+pub fn TaskRunner::new(TaskBoard, ProviderConfig, root~ : String, clock~ : () -> Int64) -> Self
+pub async fn TaskRunner::run(Self, Task) -> Unit raise StorageError
+
 #derive(Eq, Show, @debug.Debug)
 pub(all) enum TaskStatus {
   Queued
@@ -245,6 +271,13 @@ pub(all) enum TaskStatus {
 }
 pub fn TaskStatus::from_text(String) -> Self?
 pub fn TaskStatus::to_text(Self) -> String
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct ToolCall {
+  id : String
+  name : String
+  arguments : String
+}
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct Topic {
