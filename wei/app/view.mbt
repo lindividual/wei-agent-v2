@@ -322,6 +322,63 @@ fn task_step_row(step : @kernel.TaskStep) -> @core.Node[Msg] {
 }
 
 ///|
+fn workspace_detail_node(model : AppModel) -> @core.Node[Msg]? {
+  match model.selected_workspace_path {
+    Some(path) => {
+      let rows : Array[@core.Node[Msg]] = [
+        @core.row(
+          [
+            @core.button("返回", Msg::CloseWorkspace),
+            @core.text(path, props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::FontSize(18.0),
+              @core.Prop::Bold(true),
+              @core.Prop::Color(ink),
+            ]),
+          ],
+          props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+        ),
+      ]
+      if model.workspace_detail_loading {
+        rows.push(
+          @core.text("正在读取…", props=[
+            @core.Prop::FontSize(14.0),
+            @core.Prop::Color(ink_dim),
+          ]),
+        )
+      } else {
+        rows.push(
+          @core.text(model.workspace_detail, props=[
+            @core.Prop::Width(@core.Size::Fill),
+            @core.Prop::FontSize(13.0),
+            @core.Prop::Color(ink),
+            @core.Prop::Background(@core.rgb(246, 246, 248)),
+            @core.Prop::CornerRadius(10.0),
+            @core.Prop::Padding(10.0),
+          ]),
+        )
+      }
+      Some(
+        @core.column(rows, props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::Gap(8.0),
+        ])
+        |> @core.Node::keyed("workspace-detail-" + path),
+      )
+    }
+    None => None
+  }
+}
+
+///|
+fn tasks_detail_node(model : AppModel) -> @core.Node[Msg]? {
+  match workspace_detail_node(model) {
+    Some(node) => Some(node)
+    None => task_detail_node(model)
+  }
+}
+
+///|
 fn task_detail_node(model : AppModel) -> @core.Node[Msg]? {
   match model.selected_task {
     Some(id) => {
@@ -704,7 +761,7 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
       content.push(topic_row(topic))
     }
   } else if active == Tasks && model.selected_task is Some(_) {
-    match task_detail_node(model) {
+    match tasks_detail_node(model) {
       Some(node) => content.push(node)
       None => ()
     }

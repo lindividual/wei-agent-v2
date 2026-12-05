@@ -285,6 +285,50 @@ fn spawn_output_load(
 }
 
 ///|
+/// Load one indexed workspace artifact. The workspace file is a display
+/// artifact; the search index and task row in SQLite decide that it exists.
+fn spawn_workspace_load(
+  runner : @kernel.TaskRunner,
+  task_id : String,
+  rel_path : String,
+  app : WeiApp,
+) -> Bool {
+  match root_group.val {
+    Some(group) => {
+      group.spawn_bg(no_wait=true, () => {
+        let task = runner.board.storage.get_task(task_id) catch { _ => None }
+        match task {
+          Some(task) => {
+            let full = runner.root + "/" + task.workspace_path + "/" + rel_path
+            let text = @fs.read_file_to_string(full, encoding="utf8") catch {
+              _ => ""
+            }
+            let shown = if text == "" {
+              "任务文件不可读：" + rel_path
+            } else if text.length() > 50000 {
+              text.substring(start=0, end=50000) +
+              "\n\n[内容过长，已截断]"
+            } else {
+              text
+            }
+            app.canvas.dispatch(
+              Msg::WorkspaceLoaded(task_id~, path=rel_path, text=shown),
+            )
+          }
+          None =>
+            app.canvas.dispatch(
+              Msg::NoticeMsg("任务文件所属任务不存在。"),
+            )
+        }
+        @shell.invalidate()
+      })
+      true
+    }
+    None => false
+  }
+}
+
+///|
 /// Load the durable execution journal for one task. Steps are semantic
 /// checkpoints (steering/tool use), not a second conversation history.
 fn spawn_task_detail_load(

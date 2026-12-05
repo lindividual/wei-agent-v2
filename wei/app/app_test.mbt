@@ -424,6 +424,31 @@ test "search hits navigate to their owning projections" {
 }
 
 ///|
+test "workspace hit opens file detail and can return to task detail" {
+  let app = make_app()
+  app.dispatch(@app.Msg::SelectView(@app.AppView::Tasks))
+  app.dispatch(@app.Msg::OpenWorkspace(task_id="task-1", path="notes.md"))
+  let opening = app.get_model()
+  assert_eq(opening.selected_task, Some("task-1"))
+  assert_eq(opening.selected_workspace_path, Some("notes.md"))
+  assert_true(opening.workspace_detail_loading)
+  app.dispatch(
+    @app.Msg::WorkspaceLoaded(
+      task_id="task-1",
+      path="notes.md",
+      text="文件内容",
+    ),
+  )
+  let loaded = app.get_model()
+  assert_false(loaded.workspace_detail_loading)
+  assert_eq(loaded.workspace_detail, "文件内容")
+  app.dispatch(@app.Msg::CloseWorkspace)
+  let closed = app.get_model()
+  assert_eq(closed.selected_workspace_path, None)
+  assert_eq(closed.selected_task, Some("task-1"))
+}
+
+///|
 test "task detail opens, loads execution steps, and closes" {
   let app = make_app()
   app.dispatch(@app.Msg::SelectView(@app.AppView::Tasks))

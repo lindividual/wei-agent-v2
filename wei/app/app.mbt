@@ -232,6 +232,18 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           }
         None => ()
       }
+    OpenWorkspace(task_id~, path~) =>
+      match self.tasks {
+        Some(runner) => {
+          if !spawn_workspace_load(runner, task_id, path, self) {
+            self.canvas.dispatch(
+              Msg::NoticeMsg("运行时未就绪，无法读取任务文件。"),
+            )
+          }
+          ignore(spawn_task_detail_load(runner, task_id, self))
+        }
+        None => ()
+      }
     OpenTopic(id) =>
       match self.topics {
         Some(topics) =>
@@ -268,6 +280,24 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         "topic" => self.dispatch(Msg::OpenTopic(hit.ref_id))
         "output" => self.dispatch(Msg::OpenOutput(hit.ref_id))
         "task" => self.dispatch(Msg::OpenTask(hit.ref_id))
+        "workspace" =>
+          match hit.ref_id.rev_find(":") {
+            Some(index) =>
+              match hit.task_id {
+                Some(task_id) =>
+                  self.dispatch(
+                    Msg::OpenWorkspace(
+                      task_id~,
+                      path=hit.ref_id.substring(
+                        start=index + 1,
+                        end=hit.ref_id.length(),
+                      ),
+                    ),
+                  )
+                None => ()
+              }
+            None => ()
+          }
         _ => ()
       }
     EditSearch(query) => run_search_effect(self, query)
