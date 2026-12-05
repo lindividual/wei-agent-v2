@@ -103,7 +103,13 @@ fn[Msg] Reconciler::reconcile_node(
       )
       { ..inst, children, }
     }
-    _ => self.emit_create(node, parent, index, ops)
+    _ => {
+      match old {
+        Some(inst) => emit_remove(inst, ops)
+        None => ()
+      }
+      self.emit_create(node, parent, index, ops)
+    }
   }
 }
 

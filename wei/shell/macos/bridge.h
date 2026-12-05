@@ -30,3 +30,9 @@ void deng_input(const uint16_t *text);
 void deng_submit(void);
 void deng_key(const uint16_t *name);
 void deng_input_focused(void);
+
+// Experimental semantic-backend surface. `deng_ops` returns a JSON op
+// batch for a widget-mirror backend; `deng_ui_event` resolves one backend
+// event by handler id and routes it through the app's effect-aware dispatch.
+const uint16_t *deng_ops(void);
+void deng_ui_event(int32_t handler_id, const uint16_t *payload);

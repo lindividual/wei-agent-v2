@@ -99,3 +99,14 @@ test "event round trip resolves typed handler" {
   // stale id fails cleanly
   assert_false(rt.dispatch_event(999999, ""))
 }
+
+///|
+test "replacement removes the old instance before creating its successor" {
+  let reconciler : @core.Reconciler[TestMsg] = @core.Reconciler::new()
+  let initial : Array[@core.Op] = []
+  reconciler.render([@core.text("before")], 0, initial)
+  let ops : Array[@core.Op] = []
+  reconciler.render([@core.button("after", TestMsg::Inc)], 0, ops)
+  assert_true(ops[0] is @core.Remove(..))
+  assert_true(ops[1] is @core.Create(kind=@core.Button, ..))
+}

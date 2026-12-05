@@ -63,3 +63,5 @@ jobs:
 
       - name: Build macOS shell
         run: ./wei/shell/macos/build.sh
+      - name: Build experimental SwiftUI shell
+        run: ./wei/shell/macos-swiftui/build.sh

@@ -635,6 +635,10 @@ pub fn compose(root : String) -> WeiApp raise {
       }
       refresh_task_snapshot(app, runner)
       ignore(pump_tasks(runner, app))
+      // Initial history/task snapshots are loaded synchronously before the
+      // shell's first poll. Mark dirty explicitly: semantic backends may
+      // otherwise consume the initial dirty bit before registration.
+      @shell.invalidate()
       app
     }
     None => WeiApp::new(None) // unconfigured: the setup flow is a later slice

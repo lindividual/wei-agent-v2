@@ -572,3 +572,28 @@ test "task detail opens, loads execution steps, and closes" {
   assert_eq(app.get_model().selected_task, None)
   assert_eq(app.get_model().task_steps.length(), 0)
 }
+
+///|
+test "semantic events resolve handlers through effect-aware dispatch" {
+  let app = make_app()
+  app.dispatch(@app.Msg::EditDraft("整理一下"))
+  let shell = @app.SemanticShell::new(app)
+  let ops = shell.ops()
+  let mut task_handler = -1
+  for op in ops {
+    if op is @core.Create(kind=@core.Button, text="派任务", on~, ..) {
+      for pair in on {
+        let (ev, id) = pair
+        if ev is @core.Click {
+          task_handler = id
+        }
+      }
+    }
+  }
+  assert_true(task_handler > 0)
+  shell.event(task_handler, "")
+  assert_eq(
+    app.get_model().notice,
+    "任务运行时未配置，任务未创建。",
+  )
+}

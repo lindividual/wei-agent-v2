@@ -203,6 +203,13 @@ pub fn is_dirty() -> Int32 {
 }
 
 ///|
+/// Consume the dirty bit for a non-display-list backend. Canvas backends
+/// consume it inside `handle_frame`; semantic backends pull ops instead.
+pub fn consume_dirty() -> Unit {
+  dirty.val = false
+}
+
+///|
 pub fn handle_tap(x : Double, y : Double) -> Unit {
   with_app("tap", fn(app) { app.tap(x, y) })
 }
