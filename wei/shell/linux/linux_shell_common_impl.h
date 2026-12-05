@@ -7,6 +7,12 @@ static long long monotonic_ms(void) {
   return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static double monotonic_ms_f(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
+}
+
 static int mb_len(const uint16_t *s) {
   const unsigned char *base = (const unsigned char *)s - 8;
   uint32_t meta;
@@ -285,6 +291,154 @@ static void append_input_bytes(const char *bytes, int len) {
   memcpy(sh.input_text + have, bytes, (size_t)len);
   sh.input_text[have + len] = 0;
   send_mb_input();
+}
+
+
+typedef struct {
+  int initialized;
+  int hud;
+  FILE *log;
+  uint64_t frames_started;
+  uint64_t frames_drawn;
+  uint64_t frames_skipped;
+  uint64_t redraw_retries;
+  uint64_t redraw_waits;
+  double pull_start_ms;
+  double draw_start_ms;
+  double last_pull_ms;
+  double last_draw_ms;
+  double last_ack_latency_ms;
+  double ema_pull_ms;
+  double ema_draw_ms;
+  double ema_ack_latency_ms;
+  double fps;
+  double last_commit_ms;
+  int last_width;
+  int last_height;
+  int last_commands;
+} ShellPerf;
+
+static ShellPerf perf = {0};
+
+static double ema(double old, double value) {
+  return old == 0.0 ? value : old * 0.85 + value * 0.15;
+}
+
+static void perf_init(void) {
+  if (perf.initialized) return;
+  perf.initialized = 1;
+  const char *hud = getenv("WEI_PERF_HUD");
+  perf.hud = hud && strcmp(hud, "0") != 0;
+  const char *path = getenv("WEI_PERF_LOG");
+  char default_path[4096];
+  if (!path) {
+    const char *home = getenv("WEI_HOME");
+    if (home && home[0]) {
+      snprintf(default_path, sizeof(default_path), "%s/perf.jsonl", home);
+      path = default_path;
+    }
+  }
+  if (path && path[0]) perf.log = fopen(path, "a");
+}
+
+static void perf_pull_begin(void) {
+  perf_init();
+  perf.pull_start_ms = monotonic_ms_f();
+  perf.frames_started++;
+}
+
+static void perf_pull_end(int width, int height, int commands) {
+  double now = monotonic_ms_f();
+  perf.last_pull_ms = now - perf.pull_start_ms;
+  perf.ema_pull_ms = ema(perf.ema_pull_ms, perf.last_pull_ms);
+  perf.last_width = width;
+  perf.last_height = height;
+  perf.last_commands = commands;
+}
+
+static void perf_draw_begin(void) {
+  perf.draw_start_ms = monotonic_ms_f();
+}
+
+static void perf_draw_success(int retry) {
+  double now = monotonic_ms_f();
+  perf.frames_drawn++;
+  if (retry) perf.redraw_retries++;
+  perf.last_draw_ms = now - perf.draw_start_ms;
+  perf.last_ack_latency_ms = now - perf.pull_start_ms;
+  perf.ema_draw_ms = ema(perf.ema_draw_ms, perf.last_draw_ms);
+  perf.ema_ack_latency_ms = ema(perf.ema_ack_latency_ms, perf.last_ack_latency_ms);
+  if (perf.last_commit_ms > 0) {
+    double dt = now - perf.last_commit_ms;
+    if (dt > 0) perf.fps = ema(perf.fps, 1000.0 / dt);
+  }
+  perf.last_commit_ms = now;
+  if (perf.log) {
+    fprintf(perf.log,
+      "{\"t\":%.3f,\"seq\":%lld,\"width\":%d,\"height\":%d,\"commands\":%d,"
+      "\"pull_ms\":%.3f,\"draw_ms\":%.3f,\"ack_latency_ms\":%.3f,"
+      "\"fps\":%.2f,\"retry\":%d,\"skipped\":%llu,\"waits\":%llu}\n",
+      now, (long long)sh.frame_seq, perf.last_width, perf.last_height,
+      perf.last_commands, perf.last_pull_ms, perf.last_draw_ms,
+      perf.last_ack_latency_ms, perf.fps, retry,
+      (unsigned long long)perf.frames_skipped,
+      (unsigned long long)perf.redraw_waits);
+    fflush(perf.log);
+  }
+}
+
+static void perf_draw_skip(void) {
+  perf.frames_skipped++;
+}
+
+static void draw_perf_hud(cairo_t *cr) {
+  perf_init();
+  if (!perf.hud) return;
+  char line1[160], line2[160];
+  snprintf(line1, sizeof(line1), "FPS %.1f  pull %.2fms  draw %.2fms  ack %.2fms",
+           perf.fps, perf.ema_pull_ms, perf.ema_draw_ms, perf.ema_ack_latency_ms);
+  snprintf(line2, sizeof(line2), "seq %lld  cmd %d  skip %llu  wait %llu",
+           (long long)sh.frame_seq, perf.last_commands,
+           (unsigned long long)perf.frames_skipped,
+           (unsigned long long)perf.redraw_waits);
+  double w = 322.0, h = 34.0;
+  double x = sh.width - w - 6.0;
+  if (x < 4.0) x = 4.0;
+  cairo_set_source_rgba(cr, 0, 0, 0, 0.68);
+  rounded_rect(cr, x, 6, w, h, 4);
+  cairo_fill(cr);
+  cairo_set_source_rgba(cr, 1, 1, 1, 1);
+  PangoLayout *layout = text_layout(cr, line1, 9, 0, w - 8);
+  cairo_move_to(cr, x + 5, 8);
+  pango_cairo_show_layout(cr, layout);
+  g_object_unref(layout);
+  layout = text_layout(cr, line2, 9, 0, w - 8);
+  cairo_move_to(cr, x + 5, 21);
+  pango_cairo_show_layout(cr, layout);
+  g_object_unref(layout);
+}
+
+uint16_t *wei_shell_perf_json(void) {
+  perf_init();
+  char buf[1400];
+  snprintf(buf, sizeof(buf),
+    "{\"fps\":%.3f,\"pullMs\":%.3f,\"drawMs\":%.3f,\"ackLatencyMs\":%.3f,"
+    "\"lastPullMs\":%.3f,\"lastDrawMs\":%.3f,\"lastAckLatencyMs\":%.3f,"
+    "\"framesStarted\":%llu,\"framesDrawn\":%llu,\"framesSkipped\":%llu,"
+    "\"redrawRetries\":%llu,\"redrawWaits\":%llu,\"width\":%d,\"height\":%d,\"commands\":%d,"
+    "\"seq\":%lld,\"hud\":%s,\"logging\":%s}",
+    perf.fps, perf.ema_pull_ms, perf.ema_draw_ms, perf.ema_ack_latency_ms,
+    perf.last_pull_ms, perf.last_draw_ms, perf.last_ack_latency_ms,
+    (unsigned long long)perf.frames_started,
+    (unsigned long long)perf.frames_drawn,
+    (unsigned long long)perf.frames_skipped,
+    (unsigned long long)perf.redraw_retries,
+    (unsigned long long)perf.redraw_waits,
+    perf.last_width, perf.last_height, perf.last_commands,
+    (long long)sh.frame_seq,
+    perf.hud ? "true" : "false",
+    perf.log ? "true" : "false");
+  return mb_string_from_utf8(buf);
 }
 
 int64_t deng_measure_text(uint16_t *text_value, double size, int bold, double max_w) {

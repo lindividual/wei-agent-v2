@@ -32,8 +32,8 @@ static Shell sh = {0};
 
 #include "linux_shell_common_impl.h"
 
-static void draw_frame(int ack) {
-  if (!sh.surface) return;
+static int draw_frame(int ack) {
+  if (!sh.surface) return 0;
   cairo_t *cr = cairo_create(sh.surface);
   cairo_set_source_rgb(cr, 1, 1, 1);
   cairo_paint(cr);
@@ -65,15 +65,17 @@ static void draw_frame(int ack) {
   }
   while (clip_depth-- > 0) cairo_restore(cr);
   draw_input_overlay(cr);
+  draw_perf_hud(cr);
   cairo_destroy(cr);
   XFlush(sh.dpy);
   if (ack && sh.frame_seq > 0) deng_draw_ack(sh.frame_seq);
+  return 1;
 }
 
 static void process_event(XEvent *ev) {
   switch (ev->type) {
     case Expose:
-      draw_frame(0);
+      (void)draw_frame(0);
       break;
     case ConfigureNotify:
       if (sh.width != ev->xconfigure.width || sh.height != ev->xconfigure.height) {
@@ -85,7 +87,7 @@ static void process_event(XEvent *ev) {
       break;
     case ButtonPress:
       if (ev->xbutton.button == Button4 || ev->xbutton.button == Button5) {
-        double dy = ev->xbutton.button == Button4 ? 20.0 : -20.0;
+        double dy = ev->xbutton.button == Button4 ? -20.0 : 20.0;
         deng_wheel(ev->xbutton.x, ev->xbutton.y, dy);
       } else if (inside_input(ev->xbutton.x, ev->xbutton.y)) {
         if (!sh.input_active) {
@@ -170,8 +172,12 @@ int32_t wei_shell_poll(int32_t timeout_ms) {
     select(fd + 1, &rfds, NULL, NULL, &tv);
   }
   if (deng_dirty()) {
+    perf_pull_begin();
     pull_frame();
-    draw_frame(1);
+    perf_pull_end(sh.width, sh.height, sh.ncmds);
+    perf_draw_begin();
+    if (draw_frame(1)) perf_draw_success(0);
+    else perf_draw_skip();
   }
   return 0;
 }

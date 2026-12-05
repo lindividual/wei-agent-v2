@@ -114,7 +114,10 @@ fn dock_layer(model : AppModel) -> @core.Node[Msg] {
             @core.Prop::Background(@core.argb(0, 0, 0, 0)),
           ]),
         ],
-        props=[@core.Prop::Width(@core.Size::Fill)],
+        props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::Height(@core.Size::Px(56.0)),
+        ],
       ),
       chat_list(model),
     ],

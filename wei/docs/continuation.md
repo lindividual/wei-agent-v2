@@ -210,3 +210,15 @@ Wayland 压力结果：普通输入/提交已验证，但同样超长消息在�
 追加排障：Wayland huge-frame 崩溃不是 shell pixel buffer 导致的。valgrind 明确显示 `daqing/sqlite` native opaque pointer ownership bug：`sqlite3_finalize` 释放 statement 后，MoonBit drop wrapper 时把 sqlite allocation 当 MoonBit object 做 RC 读写。临时修复是在 `wei/kernel/storage.mbt` 中显式 finalize 后 retain wrapper，避免 drop；这不是上游依赖的正确终态，后续应 vendor/patch sqlite FFI 或改用整数 handle。修复后 Wayland 超长消息+16 轮长列表不再崩溃，34 items 完成；但暴露另一问题：双 buffer 忙时 frame 被跳过，65 pulls 只有 33 draw ack，且嵌套 Weston 截图可能变黑。滚动验证必须先修 Wayland frame callback/redraw 调度。
 
 Wayland frame scheduling follow-up：压力测试暴露双 buffer 都被 compositor 占用时 `draw_frame` 直接跳过，缺 redraw 补齐；已加 `redraw_needed`，buffer release 后在 poll 中补画并延迟对应 ack。该修复已编译，但 nested Weston 滚动像素验证尚未完成，不能 claim scroll 通过。
+
+### Shell 性能指标与长列表滚动（同日中午后续）
+
+新增跨 X11/Wayland 共用的 shell 性能层，默认不写日志；`WEI_PERF_HUD=1` 在窗口右上角显示即时指标，`WEI_PERF_LOG=/path/perf.jsonl` 或未设置时按 `$WEI_HOME/perf.jsonl` 记录 JSONL。debug bridge 新增 `{"cmd":"perf"}`，字段包括 `fps`、`pullMs`、`drawMs`、`ackLatencyMs`、last/EMA、`framesStarted/drawn/skipped`、`redrawRetries/waits`、尺寸与 command count。这里的 FPS 是 shell frame commit 速率，不是 compositor vsync 采样；X11 无 vsync 节流时会显著高于真实刷新率。
+
+Wayland frame scheduling 进一步修正为：挂起帧未成功补画前不再拉取更新 frame，避免新 frame 覆盖尚未 ack 的旧 frame；shm buffer 从 2 个增加到 3 个。12 轮长列表（24 items）每轮 submit→完成约 46–54ms；最终 `framePulls/frameSeq/drawAcks = 49/49/49`，不再丢 ack。初始 buffer busy 仍有 12 次首绘 skip、12 次 retry、24 次 wait，但都被显式记录并最终补画。EMA 约 `pull 1.1ms / draw 0.74ms / ack 7.2ms`。证据：`/tmp/wei-wayland-perf2.jsonl`、`/tmp/wayland-perf2-bottom.png`。
+
+滚动语义用 debug wheel 验证：`dy=-240` 从底部 `WQ07..WQ11` 上移到 `WQ05..WQ09`，`dy=+240` 回到底部；每次 wheel 各产生 1 个 frame pull 与 1 个 draw ack。证据：`/tmp/wayland-perf2-up.png`。同时修正 backend wheel sign：X11 Button4/up 为负、Button5/down 为正；Wayland 直接传 positive-is-down 的 axis 值。限制：nested Weston 所在的 X server 随后停止响应，无法完成 XTest 原生 wheel 的像素验证；因此原生输入路径 sign 是按协议语义修正，尚需在正常 Wayland compositor 上复验。
+
+长列表标题叠字也已缓解：dock close/header row 固定为 56px，长列表截图中「对话」不再压在第一条消息正文上。更完整的视觉设计仍应单独评审标题栏高度、滚动 clip 与 HUD 覆盖关系。
+
+X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`，但测试用 X server 后续挂起，未能完成同一轮最终二进制的长列表复测；该结果只作量级参考，不作为最终验收。

@@ -23,6 +23,10 @@
 ///   {"cmd":"frame_pull","width":520,"height":680}
 ///   {"cmd":"dirty"}              {"cmd":"draw_ack","seq":1}
 ///   {"cmd":"paint"}              {"cmd":"paint_reset"}
+///   {"cmd":"perf"}
+extern "C" fn shell_perf_json() -> String = "wei_shell_perf_json"
+
+///|
 async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
   for ;; {
     let line = match conn.read_until("\n") {
@@ -121,6 +125,7 @@ fn dispatch_debug(line : String) -> String {
         None => "{\"ok\":false,\"error\":\"missing seq\"}"
       }
     "paint" => "{\"ok\":true,\"paint\":" + paint_report() + "}"
+    "perf" => "{\"ok\":true,\"perf\":" + shell_perf_json() + "}"
     "paint_reset" => {
       reset_paint_probe()
       "{\"ok\":true}"

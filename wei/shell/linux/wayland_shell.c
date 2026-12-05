@@ -15,7 +15,7 @@
 #include "linux_shell_common.h"
 #include "xdg-shell-client-protocol.h"
 
-#define BUFFER_COUNT 2
+#define BUFFER_COUNT 3
 
 typedef struct {
   int busy;
@@ -170,6 +170,7 @@ static int draw_frame(int ack) {
   }
   while (clip_depth-- > 0) cairo_restore(cr);
   draw_input_overlay(cr);
+  draw_perf_hud(cr);
   cairo_destroy(cr);
   cairo_surface_flush(b->cairo_surface);
 
@@ -281,7 +282,7 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
                          uint32_t axis, wl_fixed_t value) {
   (void)data; (void)pointer; (void)time;
   if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-    deng_wheel(sh.pointer_x, sh.pointer_y, -wl_fixed_to_double(value));
+    deng_wheel(sh.pointer_x, sh.pointer_y, wl_fixed_to_double(value));
   }
 }
 
@@ -468,10 +469,27 @@ int32_t wei_shell_poll(int32_t timeout_ms) {
     }
   }
   wl_display_dispatch_pending(sh.display);
-  if (sh.redraw_needed && draw_frame(1)) sh.redraw_needed = 0;
+  if (sh.redraw_needed) {
+    perf_draw_begin();
+    if (draw_frame(1)) {
+      perf_draw_success(1);
+      sh.redraw_needed = 0;
+    } else {
+      perf.redraw_waits++;
+      return 0;
+    }
+  }
   if (deng_dirty()) {
+    perf_pull_begin();
     pull_frame();
-    if (!draw_frame(1)) sh.redraw_needed = 1;
+    perf_pull_end(sh.width, sh.height, sh.ncmds);
+    perf_draw_begin();
+    if (!draw_frame(1)) {
+      perf_draw_skip();
+      sh.redraw_needed = 1;
+    } else {
+      perf_draw_success(0);
+    }
   }
   return 0;
 }
