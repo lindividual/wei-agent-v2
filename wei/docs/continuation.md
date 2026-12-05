@@ -322,3 +322,9 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 - X11 XIM attachment was fixed by initializing locale modifiers (`setlocale` + `XSetLocaleModifiers`) and calling `XFilterEvent` before application key handling. Without those two pieces XIM could appear configured while every key bypassed the input method.
 - Real IBus/libpinyin validation passed on `bbb1695`: `nihao` was consumed by IBus, the IBus candidate window appeared, and Space committed 「你好」 into the composer through real X11 keystrokes. This is not debug-bridge injection.
 - Remaining input gap: in-app preedit/candidate UI (`XIMPreeditNothing|XIMStatusNothing` currently delegates presentation to IBus), Fcitx validation, and end-to-end submit-after-IME coverage.
+
+### 2026-12-05 X11 scroll flicker fix
+
+- Scroll flicker was a presentation artifact, not a layout defect: the X11 shell cleared the live window surface to white and then drew every rect/text incrementally. Each wheel notch triggered a full frame pull/redraw, exposing half-painted frames.
+- `wei-x11` now draws the complete frame into a Cairo image back buffer and presents it to the X11 window in one copy. Focused visual regression on `dcd5ca3` found no white flashes or partially drawn frames; frame analysis had zero near-blank frames and `framesStarted=framesDrawn`.
+- Remaining performance caveat: long search scrolling was around 10fps in the stress run (`pull ~36ms`, `draw ~12ms`), so scrolling may feel low-fps even though it no longer flashes. Separately, missing `WEI_API_KEY` currently leaves the app visibly underconfigured without a clear product error; that should become an explicit setup state.
