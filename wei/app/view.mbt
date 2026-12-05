@@ -243,11 +243,18 @@ fn topic_status_text(status : @kernel.TopicStatus) -> String {
 fn topic_row(topic : @kernel.Topic) -> @core.Node[Msg] {
   @core.column(
     [
-      @core.text(topic.title, props=[
-        @core.Prop::FontSize(15.0),
-        @core.Prop::Bold(true),
-        @core.Prop::Color(ink),
-      ]),
+      @core.row(
+        [
+          @core.text(topic.title, props=[
+            @core.Prop::Width(@core.Size::Fill),
+            @core.Prop::FontSize(15.0),
+            @core.Prop::Bold(true),
+            @core.Prop::Color(ink),
+          ]),
+          @core.button("打开", Msg::OpenTopic(topic.id)),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+      ),
       @core.text(topic.summary, props=[
         @core.Prop::FontSize(13.0),
         @core.Prop::Color(ink),
@@ -266,6 +273,92 @@ fn topic_row(topic : @kernel.Topic) -> @core.Node[Msg] {
     ],
   )
   |> @core.Node::keyed(topic.id)
+}
+
+///|
+fn topic_item_row(item : @kernel.Item) -> @core.Node[Msg] {
+  let role = if item.kind is @kernel.ItemKind::User { "你" } else { "Wei" }
+  @core.column(
+    [
+      @core.text(role, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink_dim),
+      ]),
+      @core.text(item.text, props=[
+        @core.Prop::Width(@core.Size::Fill),
+        @core.Prop::FontSize(14.0),
+        @core.Prop::Color(ink),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed("topic-item-" + item.id)
+}
+
+///|
+fn topic_detail_node(model : AppModel) -> @core.Node[Msg]? {
+  match model.selected_topic {
+    Some(id) => {
+      let topic = model.topics.iter().find_first(fn(t) { t.id == id })
+      match topic {
+        Some(topic) => {
+          let rows : Array[@core.Node[Msg]] = [
+            @core.row(
+              [
+                @core.button("返回", Msg::CloseTopic),
+                @core.text(topic.title, props=[
+                  @core.Prop::Width(@core.Size::Fill),
+                  @core.Prop::FontSize(18.0),
+                  @core.Prop::Bold(true),
+                  @core.Prop::Color(ink),
+                ]),
+              ],
+              props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+            ),
+            @core.text(
+              topic_status_text(topic.status) + " · " + topic.summary,
+              props=[@core.Prop::FontSize(12.0), @core.Prop::Color(ink_dim)],
+            ),
+          ]
+          if model.topic_detail_loading {
+            rows.push(
+              @core.text("正在读取…", props=[
+                @core.Prop::FontSize(14.0),
+                @core.Prop::Color(ink_dim),
+              ]),
+            )
+          } else if model.topic_items.length() == 0 {
+            rows.push(
+              @core.text("这个话题还没有关联消息。", props=[
+                @core.Prop::FontSize(14.0),
+                @core.Prop::Color(ink_dim),
+              ]),
+            )
+          } else {
+            for item in model.topic_items {
+              rows.push(topic_item_row(item))
+            }
+          }
+          Some(
+            @core.column(rows, props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::Gap(8.0),
+            ])
+            |> @core.Node::keyed("topic-detail-" + id),
+          )
+        }
+        None => None
+      }
+    }
+    None => None
+  }
 }
 
 ///|
@@ -443,6 +536,11 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
             ]),
           )
         }
+    }
+  } else if active == Topics && model.selected_topic is Some(_) {
+    match topic_detail_node(model) {
+      Some(node) => content.push(node)
+      None => ()
     }
   } else if active == Topics && model.topics.length() > 0 {
     for topic in model.topics {

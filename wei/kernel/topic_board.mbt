@@ -220,6 +220,39 @@ pub fn TopicBoard::add_recent_messages(
 }
 
 ///|
+/// Read the stream items annotated by this topic, in stream order. Ranges
+/// are inclusive and contiguous; overlapping construction is rejected, so
+/// each item appears at most once here.
+pub fn TopicBoard::items(
+  self : TopicBoard,
+  topic_id : String,
+) -> Array[Item] raise {
+  guard self.get(topic_id) is Some(_) else {
+    raise TopicError::TopicNotFound(topic_id)
+  }
+  let items = self.storage.all_items()
+  let out : Array[Item] = []
+  for range in self.storage.topic_ranges(topic_id) {
+    match
+      (
+        item_position(items, range.start_item_id),
+        item_position(items, range.end_item_id),
+      ) {
+      (Some(start), Some(end_)) =>
+        if start <= end_ {
+          for index, item in items {
+            if index >= start && index <= end_ {
+              out.push(item)
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  out
+}
+
+///|
 pub fn TopicBoard::rename(
   self : TopicBoard,
   topic_id : String,

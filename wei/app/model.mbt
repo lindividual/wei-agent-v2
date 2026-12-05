@@ -34,6 +34,9 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   topics : Array[@kernel.Topic]
+  selected_topic : String?
+  topic_items : Array[@kernel.Item]
+  topic_detail_loading : Bool
   outputs : Array[@kernel.Output]
   selected_output : String?
   output_detail : String
@@ -59,6 +62,9 @@ pub fn AppModel::new() -> AppModel {
     items: [],
     tasks: [],
     topics: [],
+    selected_topic: None,
+    topic_items: [],
+    topic_detail_loading: false,
     outputs: [],
     selected_output: None,
     output_detail: "",
@@ -92,6 +98,9 @@ pub(all) enum Msg {
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
   TopicsLoaded(Array[@kernel.Topic])
+  OpenTopic(String)
+  TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
+  CloseTopic
   OutputsLoaded(Array[@kernel.Output])
   OpenOutput(String)
   OutputLoaded(id~ : String, text~ : String)
@@ -173,6 +182,26 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
       }
     TasksLoaded(tasks) => { ..model, tasks, }
     TopicsLoaded(topics) => { ..model, topics, }
+    OpenTopic(id) =>
+      {
+        ..model,
+        selected_topic: Some(id),
+        topic_items: [],
+        topic_detail_loading: true,
+      }
+    TopicDetailLoaded(id~, items~) =>
+      if model.selected_topic == Some(id) {
+        { ..model, topic_items: items, topic_detail_loading: false, }
+      } else {
+        model
+      }
+    CloseTopic =>
+      {
+        ..model,
+        selected_topic: None,
+        topic_items: [],
+        topic_detail_loading: false,
+      }
     OutputsLoaded(outputs) => { ..model, outputs, }
     OpenOutput(id) =>
       {

@@ -35,6 +35,9 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   topics : Array[@kernel.Topic]
+  selected_topic : String?
+  topic_items : Array[@kernel.Item]
+  topic_detail_loading : Bool
   outputs : Array[@kernel.Output]
   selected_output : String?
   output_detail : String
@@ -80,6 +83,9 @@ pub(all) enum Msg {
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
   TopicsLoaded(Array[@kernel.Topic])
+  OpenTopic(String)
+  TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
+  CloseTopic
   OutputsLoaded(Array[@kernel.Output])
   OpenOutput(String)
   OutputLoaded(id~ : String, text~ : String)
@@ -106,6 +112,7 @@ pub(all) struct WeiApp {
   canvas : @core.CanvasApp[AppModel, Msg]
   conv : @kernel.Conversation?
   tasks : @kernel.TaskRunner?
+  topics : @kernel.TopicBoard?
   briefs : @kernel.BriefProjector?
   brief_agent : @kernel.BriefAgent?
   brief_agent_running : @ref.Ref[Bool]
@@ -116,7 +123,7 @@ pub(all) struct WeiApp {
 }
 pub fn WeiApp::dispatch(Self, Msg) -> Unit
 pub fn WeiApp::get_model(Self) -> AppModel
-pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?) -> Self
+pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, topics? : @kernel.TopicBoard?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?) -> Self
 pub fn WeiApp::on_conv_event(Self, @kernel.ConvEvent) -> Unit
 
 pub(all) struct WeiShellApp {

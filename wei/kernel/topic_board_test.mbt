@@ -79,3 +79,22 @@ test "topic board renames and archives indexed projections" {
   let hits = storage.search("合同审查", 10)
   assert_true(hits.length() > 0)
 }
+
+///|
+test "topic detail returns annotated stream items in order" {
+  let storage = @kernel.Storage::open(":memory:")
+  let topics = @kernel.TopicBoard::new(storage, clock=fn() { 1000L })
+  let items = seed_items(storage)
+  let topic = topics.create(title="合同审查")
+  ignore(
+    topics.add_range(
+      topic.id,
+      start_item_id=items[0].id,
+      end_item_id=items[1].id,
+    ),
+  )
+  let detail = topics.items(topic.id)
+  assert_eq(detail.length(), 2)
+  assert_eq(detail[0].id, items[0].id)
+  assert_eq(detail[1].id, items[1].id)
+}

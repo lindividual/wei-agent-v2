@@ -10,6 +10,7 @@ pub(all) struct WeiApp {
   canvas : @core.CanvasApp[AppModel, Msg]
   conv : @kernel.Conversation?
   tasks : @kernel.TaskRunner?
+  topics : @kernel.TopicBoard?
   briefs : @kernel.BriefProjector?
   brief_agent : @kernel.BriefAgent?
   brief_agent_running : Ref[Bool]
@@ -23,6 +24,7 @@ pub(all) struct WeiApp {
 pub fn WeiApp::new(
   conv : @kernel.Conversation?,
   tasks~ : @kernel.TaskRunner? = None,
+  topics~ : @kernel.TopicBoard? = None,
   briefs~ : @kernel.BriefProjector? = None,
   brief_agent~ : @kernel.BriefAgent? = None,
   search~ : @kernel.SearchService? = None,
@@ -31,6 +33,7 @@ pub fn WeiApp::new(
     canvas: @core.CanvasApp::new(AppModel::new(), update, view),
     conv,
     tasks,
+    topics,
     briefs,
     brief_agent,
     brief_agent_running: { val: false, },
@@ -203,6 +206,16 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           }
           refresh_task_snapshot(self, runner)
         }
+        None => ()
+      }
+    OpenTopic(id) =>
+      match self.topics {
+        Some(topics) =>
+          if !spawn_topic_load(topics, id, self) {
+            self.canvas.dispatch(
+              Msg::NoticeMsg("运行时未就绪，无法读取话题。"),
+            )
+          }
         None => ()
       }
     OpenOutput(id) =>

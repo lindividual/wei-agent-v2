@@ -256,6 +256,31 @@ fn spawn_output_load(
 }
 
 ///|
+/// Load one topic's annotated stream slice. SQLite is authoritative; this
+/// effect only projects already-durable rows for display.
+fn spawn_topic_load(
+  topics : @kernel.TopicBoard,
+  topic_id : String,
+  app : WeiApp,
+) -> Bool {
+  match root_group.val {
+    Some(group) => {
+      group.spawn_bg(no_wait=true, () => {
+        match (Some(topics.items(topic_id)) catch { _ => None }) {
+          Some(items) =>
+            app.canvas.dispatch(Msg::TopicDetailLoaded(id=topic_id, items~))
+          None =>
+            app.canvas.dispatch(Msg::NoticeMsg("话题内容读取失败。"))
+        }
+        @shell.invalidate()
+      })
+      true
+    }
+    None => false
+  }
+}
+
+///|
 /// Fill available execution slots. The board is authoritative for capacity:
 /// it counts persisted Running rows, so a crashed/restarted app cannot
 /// exceed the max merely because an in-memory counter was lost.
@@ -367,6 +392,7 @@ pub fn compose(root : String) -> WeiApp raise {
         briefs=Some(briefs),
         brief_agent=Some(brief_agent),
         search=Some(search),
+        topics=Some(topics),
       )
       match (Some(storage.all_items()) catch { _ => None }) {
         Some(items) => app.canvas.dispatch(Msg::ItemsLoaded(items))

@@ -340,3 +340,29 @@ test "durable stream items load into history view state" {
   assert_false(app.get_model().items[0].streaming)
   assert_eq(app.get_model().items[1].text, "在")
 }
+
+///|
+test "topic detail opens, loads annotated items, and closes" {
+  let app = make_app()
+  app.dispatch(@app.Msg::SelectView(@app.AppView::Topics))
+  app.dispatch(@app.Msg::OpenTopic("topic-1"))
+  assert_eq(app.get_model().selected_topic, Some("topic-1"))
+  assert_true(app.get_model().topic_detail_loading)
+  app.dispatch(
+    @app.Msg::TopicDetailLoaded(id="topic-1", items=[
+      @kernel.Item::new(
+        id="u1",
+        kind=@kernel.ItemKind::User,
+        text="看一下合同",
+        created_at_ms=1L,
+      ),
+    ]),
+  )
+  let loaded = app.get_model()
+  assert_false(loaded.topic_detail_loading)
+  assert_eq(loaded.topic_items.length(), 1)
+  assert_eq(loaded.topic_items[0].text, "看一下合同")
+  app.dispatch(@app.Msg::CloseTopic)
+  assert_eq(app.get_model().selected_topic, None)
+  assert_eq(app.get_model().topic_items.length(), 0)
+}
