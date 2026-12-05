@@ -44,12 +44,12 @@ fn write_text(path : String, text : String) -> Unit raise StorageError {
 }
 
 ///|
-fn index_output(storage : Storage, output : Output) -> Unit {
+fn index_output(storage : Storage, output : Output, body : String) -> Unit {
   storage.index_search_document({
     type_: "output",
     ref_id: output.id,
     title: output.title,
-    body: output.path,
+    body,
     topic_id: output.topic_id,
     task_id: Some(output.task_id),
     created_at_ms: output.created_at_ms,
@@ -159,6 +159,9 @@ fn tool_schema() -> Array[Json] {
 
 ///|
 fn execute_workspace_tool(
+  storage : Storage,
+  task : Task,
+  clock : () -> Int64,
   workspace : String,
   call : ToolCall,
 ) -> (String, Bool, String) {
@@ -190,6 +193,17 @@ fn execute_workspace_tool(
       ensure_parent_dirs(workspace, rel)
       @fs.write_string_to_file(workspace + "/" + rel, content, encoding="utf8") catch {
         _ => return ("error: write failed", false, "")
+      }
+      storage.index_search_document({
+        type_: "workspace",
+        ref_id: task.id + ":" + rel,
+        title: rel,
+        body: content,
+        topic_id: task.topic_id,
+        task_id: Some(task.id),
+        created_at_ms: clock(),
+      }) catch {
+        _ => ()
       }
       ("ok", false, "")
     }
@@ -331,7 +345,7 @@ async fn run_workspace_agent(
     messages.push(assistant_tool_message(completion))
     for call in completion.tool_calls {
       let (tool_result, finished, final) = execute_workspace_tool(
-        workspace, call,
+        storage, task, clock, workspace, call,
       )
       record_step(
         storage,
@@ -414,5 +428,5 @@ pub async fn TaskRunner::run(
     created_at_ms: (self.clock)(),
   }
   storage.create_output(output)
-  index_output(storage, output)
+  index_output(storage, output, outcome.result)
 }

@@ -11,7 +11,7 @@ async fn serve_runner_tools(group : @async.TaskGroup[Unit]) -> Int32 {
         "Content-Type": "application/json",
       })
       let payload = if round == 1 {
-        "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"workspace_list\",\"arguments\":\"{}\"}}]}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}"
+        "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"workspace_write\",\"arguments\":\"{\\\"path\\\":\\\"notes.md\\\",\\\"content\\\":\\\"独特工件内容\\\"}\"}}]}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}"
       } else {
         "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_2\",\"type\":\"function\",\"function\":{\"name\":\"finish\",\"arguments\":\"{\\\"result\\\":\\\"完成\\\"}\"}}]}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}"
       }
@@ -60,6 +60,9 @@ async test "task runner executes one turn, writes workspace result, promotes out
     e => fail("missing result")
   }
   assert_eq(result, "完成")
+  let hits = storage.search("独特工件", 10)
+  assert_true(hits.length() > 0)
+  assert_eq(hits[0].type_, "workspace")
 }
 
 ///|

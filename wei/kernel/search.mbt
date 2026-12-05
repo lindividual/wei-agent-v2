@@ -34,6 +34,7 @@ fn group_title(type_ : String) -> String {
     "topic" => "话题"
     "task" => "任务"
     "output" => "产出"
+    "workspace" => "任务文件"
     _ => type_
   }
 }
@@ -45,6 +46,7 @@ fn group_order(type_ : String) -> Int32 {
     "topic" => 1
     "task" => 2
     "output" => 3
+    "workspace" => 4
     _ => 9
   }
 }

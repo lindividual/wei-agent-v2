@@ -260,3 +260,8 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 - Added `TopicBoard`: validated contiguous stream ranges, one-main-topic overlap rejection, explicit and recent-suffix annotation, rename/status transitions, and search indexing.
 - Foreground tools now include `create_topic`, `rename_topic`, `archive_topic`, and `add_messages_to_topic`; tool context exposes exact topic ids and recent stream item ids so the model does not have to invent references.
 - The Topics view now renders the durable topic projection and is refreshed with task/output snapshots. Merge, topic detail browsing, and richer topic-scoped context compression remain open.
+
+### 2026-12-05 workspace and output search indexing
+
+- Workspace `workspace_write` now indexes UTF-8 task files as `workspace` search documents scoped by task/topic; rewrites replace the prior index row.
+- Promoted `RESULT.md` output indexing now uses the result body rather than only its path, and search groups display task files as `任务文件`.
