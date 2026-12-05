@@ -192,3 +192,17 @@ repaint 证据必须分级，不能把后一层 claim 建立在前一层上：
 2. seat/pointer 高版本 listener 必须补齐 frame/axis 相关 opcode；漏掉 v5 的 optional opcode 会在第一次 pointer enter 时断开 client。
 
 工程判断：Wayland 比 X11 更冗长——shm 双 buffer、surface commit、xdg configure/ack、seat/xkb、pointer frame/axis 都要自己处理；但它更符合现代 Linux compositor 模型，也没有 X11 的全局坐标/旧输入栈包袱。X11 与 Wayland 两个 spike 证明真正应该抽象的是 **Linux shell common core**（frame JSON、display-list 绘制、输入 overlay、measure、repaint ack），display backend 只保留窗口系统 glue。下一步应先抽这层共用代码，再补 IME/wakeup；不要继续在两个 backend 里复制粘贴。
+
+### Linux shell common core 与压力测试（同日中午）
+
+已将 X11/Wayland 共享部分抽到 `linux_shell_common.h/.impl.h`：frame JSON、display-list 遍历、Cairo/Pango 文本、输入 overlay、UTF-16/UTF-8 转换和 measure 现在只有一份；backend 文件只保留窗口系统 glue。`x11_shell.c` 从约 530 行降到 188 行，`wayland_shell.c` 为 473 行（主要是协议 listener/shm buffer）。
+
+ resize 测试暴露并修复一个契约缺口：backend 尺寸变化不会自动 invalidate，导致不会按新宽高重新排版。新增 `deng_resize(width,height)` export；X11 `ConfigureNotify` 与 Wayland `xdg_toplevel.configure` 都调用它。X11 实测 520×680 → 850×900 后 counters 为 `framePulls/frameSeq/drawAcks = 1/1/1`，证明重排与绘制执行。
+
+X11 压力结果（debug bridge 注入，850×900）：
+
+- 超长混合中英文消息（75 行重复 + 结尾标记）：submit 到 `items:2/sending:false` 约 91ms；counters 4/4/4。截图 `/tmp/wei-x11-stress-huge.png`。
+- 再连续 16 轮短消息形成长列表：每轮约 83–107ms；最终 counters 64/64/64。截图 `/tmp/wei-x11-stress-list.png`。
+- 像素暴露一个上层布局问题：长列表滚动位置下，固定标题「对话」会叠在顶部气泡文字上；这不是 backend 绘制失败，而是 MoonBit 布局/clip/scroll z-order 需要单独修。
+
+Wayland 压力结果：普通输入/提交已验证，但同样超长消息在非 ASAN binary 中触发 `malloc(): unsorted double linked list corrupted`；ASAN binary 能完成 `items:2`，说明存在内存破坏或生命周期 bug 且被 allocator/layout 掩盖。初步排除输入截断（已将 INPUT_CAP 升到 65536），也补了 resize 后 stale wl_buffer 尺寸不匹配防护，但根因尚未定位。不能把 Wayland spike 当稳定后端；下一步应用 ASAN/valgrind 对 huge-frame 路径做最小复现，重点查 shm buffer 生命周期、MoonBit string 转换、cJSON 拷贝和 Cairo/Pango 所有权。

@@ -148,6 +148,15 @@ pub fn exp_dirty() -> Int32 {
 }
 
 ///|
+#export_name("deng_resize")
+pub fn exp_resize(width : Double, height : Double) -> Unit {
+  // Size is supplied again by the next frame pull; resize only invalidates.
+  ignore(width)
+  ignore(height)
+  @shell.invalidate()
+}
+
+///|
 #export_name("deng_draw_ack")
 pub fn exp_draw_ack(frame_seq : Int64) -> Unit {
   @shell.draw_ack(frame_seq)

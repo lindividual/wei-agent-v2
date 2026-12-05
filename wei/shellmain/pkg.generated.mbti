@@ -18,6 +18,8 @@ pub fn exp_input_focused() -> Unit
 
 pub fn exp_key(String) -> Unit
 
+pub fn exp_resize(Double, Double) -> Unit
+
 pub fn exp_submit() -> Unit
 
 pub fn exp_tap(Double, Double) -> Unit
