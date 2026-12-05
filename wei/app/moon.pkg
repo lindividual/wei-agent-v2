@@ -3,6 +3,7 @@ import {
   "wei/agent/kernel",
   "wei/agent/sys" @sysposix,
   "moonbitlang/async",
+  "moonbitlang/core/json",
   "moonbitlang/async/http",
   "moonbitlang/async/socket",
   "moonbitlang/x/fs",

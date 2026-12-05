@@ -52,6 +52,60 @@ pub fn composer_context_metadata(model : AppModel) -> String {
 }
 
 ///|
+fn metadata_topic_id(metadata : String) -> String {
+  let json = @json.parse(metadata) catch { _ => return "" }
+  if json is Object(obj) {
+    match obj.get("topic_id") {
+      Some(String(id)) => id
+      _ => ""
+    }
+  } else {
+    ""
+  }
+}
+
+///|
+/// Composer topic context is an annotation intent, not a fork of the stream.
+/// After a turn finishes, its contiguous new items become one topic range.
+/// Overlap failure is reported as a notice and never edits existing ranges.
+fn annotate_turn_topic(
+  app : WeiApp,
+  metadata : String,
+  item_ids : Array[String],
+) -> Unit {
+  let topic_id = metadata_topic_id(metadata)
+  if topic_id == "" || item_ids.length() == 0 {
+    return
+  }
+  match app.topics {
+    Some(board) => {
+      let ok = try {
+        ignore(
+          board.add_range(
+            topic_id,
+            start_item_id=item_ids[0],
+            end_item_id=item_ids[item_ids.length() - 1],
+          ),
+        )
+        true
+      } catch {
+        _ => false
+      }
+      if ok {
+        if app.canvas.get_model().selected_topic == Some(topic_id) {
+          ignore(spawn_topic_load(board, topic_id, app))
+        }
+      } else {
+        app.canvas.dispatch(
+          Msg::NoticeMsg("话题归属失败：消息仍在主对话中。"),
+        )
+      }
+    }
+    None => ()
+  }
+}
+
+///|
 /// Spawn a provider turn. Returns false when no async context has been
 /// installed — a startup-order bug, surfaced loudly rather than dropped.
 pub fn spawn_turn(
@@ -63,7 +117,17 @@ pub fn spawn_turn(
   match root_group.val {
     Some(group) => {
       group.spawn_bg(() => {
-        conv.say(text, ev => app.on_conv_event(ev), metadata~) catch {
+        let turn_item_ids : Array[String] = []
+        conv.say(
+          text,
+          ev => {
+            if ev is @kernel.ConvEvent::ItemAppended(item) {
+              turn_item_ids.push(item.id)
+            }
+            app.on_conv_event(ev)
+          },
+          metadata~,
+        ) catch {
           e =>
             // storage-level failure: the journal itself is broken.
             // Not user-recoverable inline — but the UI must hear it.
@@ -71,6 +135,7 @@ pub fn spawn_turn(
               @kernel.ConvEvent::Notice("存储错误：" + Show::to_string(e)),
             )
         }
+        annotate_turn_topic(app, metadata, turn_item_ids)
         match app.tasks {
           Some(runner) => {
             refresh_task_snapshot(app, runner)
