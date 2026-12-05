@@ -19,14 +19,7 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
         conn.write(
           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
         )
-      } else if body.contains("帮我后台整理周报") {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "text/event-stream",
-        })
-        conn.write(
-          "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
-        )
-      } else {
+      } else if body.contains("workspace_read") {
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "application/json",
         })
@@ -52,6 +45,13 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
               }),
             ]),
           }).stringify(),
+        )
+      } else {
+        conn.send_response(200, "OK", extra_headers={
+          "Content-Type": "text/event-stream",
+        })
+        conn.write(
+          "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
         )
       }
       conn.end_response()
