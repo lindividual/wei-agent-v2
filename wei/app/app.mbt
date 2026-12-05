@@ -212,6 +212,7 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           )
         _ => ()
       }
+    RefreshBrief => refresh_brief_snapshot(self)
     CancelTask(id) =>
       match self.tasks {
         Some(runner) => {

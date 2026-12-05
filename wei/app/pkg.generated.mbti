@@ -109,6 +109,7 @@ pub(all) enum Msg {
   CancelTask(String)
   BeginSteer(String)
   BriefLoaded(@kernel.BriefSurface)
+  RefreshBrief
   A2uiEnvelope(String)
   ActivateSearch
   EditSearch(String)

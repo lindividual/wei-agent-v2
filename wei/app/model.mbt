@@ -130,6 +130,7 @@ pub(all) enum Msg {
   CancelTask(String)
   BeginSteer(String)
   BriefLoaded(@kernel.BriefSurface)
+  RefreshBrief
   A2uiEnvelope(String)
   ActivateSearch
   EditSearch(String)
@@ -451,6 +452,7 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
         }
         None => { ..model, sending: false, }
       }
+    RefreshBrief => model
     NoticeMsg(text) => { ..model, notice: text, }
   }
 }

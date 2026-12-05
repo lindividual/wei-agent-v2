@@ -921,15 +921,27 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
   @core.column(
     [
       @core.row(
-        [
-          nav_button("简报", Brief, active),
-          nav_button("话题", Topics, active),
-          nav_button("任务", Tasks, active),
-          nav_button("产出", Outputs, active),
-          @core.button("搜索", Msg::ActivateSearch, props=[
-            @core.Prop::Background(@core.argb(0, 0, 0, 0)),
-          ]),
-        ],
+        {
+          let nav_children = [
+            nav_button("简报", Brief, active),
+            nav_button("话题", Topics, active),
+            nav_button("任务", Tasks, active),
+            nav_button("产出", Outputs, active),
+          ]
+          if active is Brief {
+            nav_children.push(
+              @core.button("刷新", Msg::RefreshBrief, props=[
+                @core.Prop::Background(@core.argb(0, 0, 0, 0)),
+              ]),
+            )
+          }
+          nav_children.push(
+            @core.button("搜索", Msg::ActivateSearch, props=[
+              @core.Prop::Background(@core.argb(0, 0, 0, 0)),
+            ]),
+          )
+          nav_children
+        },
         props=[
           @core.Prop::Width(@core.Size::Fill),
           @core.Prop::Gap(6.0),
