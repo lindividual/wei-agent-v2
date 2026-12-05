@@ -19,6 +19,7 @@ typedef struct {
   Window win;
   Atom wm_delete;
   cairo_surface_t *surface;
+  cairo_surface_t *back;
   int width, height;
   int open;
   Cmd cmds[MAX_COMMANDS];
@@ -39,9 +40,14 @@ static Shell sh = {0};
 
 #include "linux_shell_common_impl.h"
 
+static void ensure_back_buffer(void) {
+  if (sh.back) cairo_surface_destroy(sh.back);
+  sh.back = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sh.width, sh.height);
+}
+
 static int draw_frame(int ack) {
-  if (!sh.surface) return 0;
-  cairo_t *cr = cairo_create(sh.surface);
+  if (!sh.surface || !sh.back) return 0;
+  cairo_t *cr = cairo_create(sh.back);
   cairo_set_source_rgb(cr, 1, 1, 1);
   cairo_paint(cr);
   int clip_depth = 0;
@@ -74,6 +80,12 @@ static int draw_frame(int ack) {
   draw_input_overlay(cr);
   draw_perf_hud(cr);
   cairo_destroy(cr);
+  // Present one complete frame. Clear/text drawing must never be visible
+  // piecemeal on the window; scrolling otherwise flashes white between frames.
+  cairo_t *out = cairo_create(sh.surface);
+  cairo_set_source_surface(out, sh.back, 0, 0);
+  cairo_paint(out);
+  cairo_destroy(out);
   XFlush(sh.dpy);
   if (ack && sh.frame_seq > 0) deng_draw_ack(sh.frame_seq);
   return 1;
@@ -154,6 +166,7 @@ static void process_event(XEvent *ev) {
         sh.width = ev->xconfigure.width;
         sh.height = ev->xconfigure.height;
         if (sh.surface) cairo_xlib_surface_set_size(sh.surface, sh.width, sh.height);
+        ensure_back_buffer();
         deng_resize(sh.width, sh.height);
       }
       break;
@@ -269,6 +282,7 @@ int32_t wei_shell_init(void) {
   }
   XMapWindow(sh.dpy, sh.win);
   sh.surface = cairo_xlib_surface_create(sh.dpy, sh.win, DefaultVisual(sh.dpy, sh.screen), sh.width, sh.height);
+  ensure_back_buffer();
   XFlush(sh.dpy);
   return 0;
 }
