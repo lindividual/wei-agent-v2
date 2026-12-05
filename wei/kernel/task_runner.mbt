@@ -235,22 +235,95 @@ fn assistant_tool_message(completion : ChatCompletion) -> Json {
 }
 
 ///|
+struct AgentOutcome {
+  result : String
+  error : String
+  cancelled : Bool
+}
+
+///|
+fn record_step(
+  storage : Storage,
+  clock : () -> Int64,
+  task_id : String,
+  kind : String,
+  text : String,
+) -> Unit noraise {
+  try {
+    let step = {
+      id: storage.gen_id(),
+      task_id,
+      kind,
+      text,
+      created_at_ms: clock(),
+    }
+    storage.insert_task_step(step)
+  } catch {
+    _ => ()
+  }
+}
+
+///|
+fn task_is_cancelled(storage : Storage, task_id : String) -> Bool noraise {
+  try {
+    match storage.get_task(task_id) {
+      Some(task) => task.status is Cancelled
+      None => false
+    }
+  } catch {
+    _ => false
+  }
+}
+
+///|
+fn steer_steps(storage : Storage, task_id : String) -> Array[TaskStep] noraise {
+  let all = storage.list_task_steps(task_id) catch { _ => [] }
+  let out : Array[TaskStep] = []
+  for step in all {
+    if step.kind == "steer" {
+      out.push(step)
+    }
+  }
+  out
+}
+
+///|
 async fn run_workspace_agent(
   config : ProviderConfig,
+  storage : Storage,
+  clock : () -> Int64,
+  task : Task,
   workspace : String,
-  goal : String,
-) -> String raise ProviderError {
+) -> AgentOutcome noraise {
   let messages : Array[Json] = [
     Json::object({
       "role": "system",
-      "content": "你是一个任务执行代理。只能使用提供的 workspace 工具读写任务目录。先检查 BRIEF.md；需要中间文件时写入 workspace；完成后必须调用 finish，result 是最终 Markdown。不要声称已写入未实际写入的文件。",
+      "content": "你是一个任务执行代理。只能使用提供的 workspace 工具读写任务目录。先检查 BRIEF.md；需要中间文件时写入 workspace；完成后必须调用 finish，result 是最终 Markdown。不要声称已写入未实际写入的文件。用户可能在执行中插话；新的用户插话必须纳入后续工作。",
     }),
-    Json::object({ "role": "user", "content": goal }),
+    Json::object({ "role": "user", "content": task.goal }),
   ]
   let tools = tool_schema()
   let mut final_result = ""
+  let mut seen_steers = 0
   for round = 1; round <= 8 && final_result == ""; round = round + 1 {
-    let completion = chat_completion(config, messages, tools)
+    if task_is_cancelled(storage, task.id) {
+      return { result: "", error: "", cancelled: true, }
+    }
+    let steers = steer_steps(storage, task.id)
+    if steers.length() > seen_steers {
+      for i = seen_steers; i < steers.length(); i = i + 1 {
+        messages.push(
+          Json::object({
+            "role": "user",
+            "content": "执行中插话：" + steers[i].text,
+          }),
+        )
+      }
+      seen_steers = steers.length()
+    }
+    let completion = chat_completion(config, messages, tools) catch {
+      e => return { result: "", error: Show::to_string(e), cancelled: false, }
+    }
     if completion.tool_calls.length() == 0 {
       final_result = completion.content
       break
@@ -259,6 +332,13 @@ async fn run_workspace_agent(
     for call in completion.tool_calls {
       let (tool_result, finished, final) = execute_workspace_tool(
         workspace, call,
+      )
+      record_step(
+        storage,
+        clock,
+        task.id,
+        "tool",
+        call.name + " " + call.arguments + " → " + tool_result,
       )
       messages.push(
         Json::object({
@@ -273,9 +353,13 @@ async fn run_workspace_agent(
     }
   }
   if final_result.trim(chars=" \t\r\n") == "" {
-    raise Transport("task agent did not finish within 8 rounds")
+    return {
+      result: "",
+      error: "task agent did not finish within 8 rounds",
+      cancelled: false,
+    }
   }
-  final_result
+  { result: final_result, error: "", cancelled: false, }
 }
 
 ///|
@@ -293,21 +377,32 @@ pub async fn TaskRunner::run(
     workspace + "/BRIEF.md",
     "# " + task.title + "\n\n" + task.goal + "\n",
   )
-  storage.update_task_status(task.id, Running, Some((self.clock)()), None)
-  let mut result = ""
-  let mut failed = ""
-  result = run_workspace_agent(self.config, workspace, task.goal) catch {
-    e => {
-      failed = Show::to_string(e)
-      ""
-    }
+  if task_is_cancelled(storage, task.id) {
+    write_text(workspace + "/CANCELLED.txt", "任务已取消。\n")
+    return
   }
-  if failed != "" {
-    write_text(workspace + "/ERROR.txt", failed + "\n")
+  storage.update_task_status(task.id, Running, Some((self.clock)()), None)
+  let outcome = run_workspace_agent(
+    self.config,
+    storage,
+    self.clock,
+    task,
+    workspace,
+  )
+  if outcome.cancelled {
+    write_text(workspace + "/CANCELLED.txt", "任务已取消。\n")
+    return
+  }
+  if outcome.error != "" {
+    write_text(workspace + "/ERROR.txt", outcome.error + "\n")
     self.board.fail(task.id)
     return
   }
-  write_text(workspace + "/RESULT.md", result)
+  write_text(workspace + "/RESULT.md", outcome.result)
+  if task_is_cancelled(storage, task.id) {
+    write_text(workspace + "/CANCELLED.txt", "任务已取消。\n")
+    return
+  }
   self.board.finish(task.id)
   let output = {
     id: storage.gen_id(),

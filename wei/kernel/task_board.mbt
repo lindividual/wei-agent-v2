@@ -121,6 +121,24 @@ pub fn TaskBoard::fail(
 }
 
 ///|
+/// Append a user steering instruction for a running task. The runner picks
+/// it up at the next model round; it is durable because a crash must not
+/// silently drop user intent.
+pub fn TaskBoard::steer(
+  self : TaskBoard,
+  id : String,
+  text : String,
+) -> Unit raise StorageError {
+  self.storage.insert_task_step({
+    id: self.storage.gen_id(),
+    task_id: id,
+    kind: "steer",
+    text,
+    created_at_ms: (self.clock)(),
+  })
+}
+
+///|
 pub fn TaskBoard::cancel(
   self : TaskBoard,
   id : String,

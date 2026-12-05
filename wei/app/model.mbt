@@ -71,6 +71,7 @@ pub(all) enum Msg {
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
   OutputsLoaded(Array[@kernel.Output])
+  CancelTask(String)
   ActivateDock
   /// escape key, the ✕ button and mask taps all mean the same thing —
   /// one message, because the state machine must not care which
@@ -119,6 +120,7 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
       }
     TasksLoaded(tasks) => { ..model, tasks, }
     OutputsLoaded(outputs) => { ..model, outputs, }
+    CancelTask(_) => model
     ItemAppended(id~, is_user~, text~) => {
       let items = model.items.copy()
       items.push({

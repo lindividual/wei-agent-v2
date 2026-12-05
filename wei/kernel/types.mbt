@@ -152,6 +152,16 @@ pub(all) struct Task {
 
 ///|
 #derive(Eq, Show, Debug)
+pub(all) struct TaskStep {
+  id : String
+  task_id : String
+  kind : String
+  text : String
+  created_at_ms : Int64
+}
+
+///|
+#derive(Eq, Show, Debug)
 pub(all) struct Output {
   id : String
   task_id : String

@@ -62,6 +62,8 @@ pub(all) suberror StorageError {
 }
 
 // Types and methods
+type AgentOutcome
+
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct BriefRevision {
   id : String
@@ -193,11 +195,14 @@ pub fn Storage::create_output(Self, Output) -> Unit raise StorageError
 pub fn Storage::create_task(Self, Task) -> Unit raise StorageError
 pub fn Storage::create_topic(Self, Topic) -> Unit raise StorageError
 pub fn Storage::gen_id(Self) -> String raise StorageError
+pub fn Storage::get_task(Self, String) -> Task? raise StorageError
 pub fn Storage::index_search_document(Self, SearchHit) -> Unit raise StorageError
 pub fn Storage::insert(Self, Item) -> Unit raise StorageError
 pub fn Storage::insert_brief_revision(Self, BriefRevision) -> Unit raise StorageError
+pub fn Storage::insert_task_step(Self, TaskStep) -> Unit raise StorageError
 pub fn Storage::latest_brief_revision(Self) -> BriefRevision? raise StorageError
 pub fn Storage::list_outputs(Self) -> Array[Output] raise StorageError
+pub fn Storage::list_task_steps(Self, String) -> Array[TaskStep] raise StorageError
 pub fn Storage::list_tasks(Self) -> Array[Task] raise StorageError
 pub fn Storage::list_topics(Self) -> Array[Topic] raise StorageError
 pub fn Storage::open(String) -> Self raise StorageError
@@ -250,6 +255,7 @@ pub fn TaskBoard::finish(Self, String) -> Unit raise StorageError
 pub fn TaskBoard::list(Self) -> Array[Task] raise StorageError
 pub fn TaskBoard::new(Storage, clock~ : () -> Int64) -> Self
 pub fn TaskBoard::start_ready(Self, max_concurrent? : Int32) -> Task? raise StorageError
+pub fn TaskBoard::steer(Self, String, String) -> Unit raise StorageError
 
 pub(all) struct TaskRunner {
   board : TaskBoard
@@ -271,6 +277,15 @@ pub(all) enum TaskStatus {
 }
 pub fn TaskStatus::from_text(String) -> Self?
 pub fn TaskStatus::to_text(Self) -> String
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct TaskStep {
+  id : String
+  task_id : String
+  kind : String
+  text : String
+  created_at_ms : Int64
+}
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct ToolCall {

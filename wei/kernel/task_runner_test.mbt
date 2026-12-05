@@ -61,3 +61,59 @@ async test "task runner executes one turn, writes workspace result, promotes out
   }
   assert_eq(result, "完成")
 }
+
+///|
+async test "task runner respects cancellation before execution" {
+  let root = "/tmp/wei-task-cancel-test"
+  ignore(@fs.create_dir(root)) catch {
+    _ => ()
+  }
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="取消任务", goal="不要执行")
+  board.cancel(task.id)
+  let config = @kernel.ProviderConfig::new(
+    endpoint="http://127.0.0.1:1",
+    api_key="test-key",
+    model="test-model",
+  )
+  let runner = @kernel.TaskRunner::new(board, config, root~, clock=fn() {
+    1000L
+  })
+  runner.run(task)
+  let saved = storage.get_task(task.id)
+  assert_true(saved is Some(_))
+  assert_eq(saved.unwrap().status, @kernel.TaskStatus::Cancelled)
+  let marker = @fs.read_file_to_string(
+    root + "/" + task.workspace_path + "/CANCELLED.txt",
+    encoding="utf8",
+  ) catch {
+    _ => fail("missing cancellation marker")
+  }
+  assert_true(marker.contains("取消"))
+}
+
+///|
+test "task steps persist in order" {
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="步骤", goal="记录")
+  storage.insert_task_step({
+    id: "s1",
+    task_id: task.id,
+    kind: "steer",
+    text: "补充要求",
+    created_at_ms: 1001L,
+  })
+  storage.insert_task_step({
+    id: "s2",
+    task_id: task.id,
+    kind: "tool",
+    text: "workspace_list {} → ok",
+    created_at_ms: 1002L,
+  })
+  let steps = storage.list_task_steps(task.id)
+  assert_eq(steps.length(), 2)
+  assert_eq(steps[0].kind, "steer")
+  assert_eq(steps[1].kind, "tool")
+}

@@ -190,11 +190,27 @@ fn task_status_text(status : @kernel.TaskStatus) -> String {
 
 ///|
 fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
+  let controls : Array[@core.Node[Msg]] = []
+  if task.status is @kernel.TaskStatus::Queued ||
+    task.status is @kernel.TaskStatus::Running {
+    controls.push(@core.button("取消", Msg::CancelTask(task.id)))
+  }
   @core.column(
     [
-      @core.text(task.title, props=[
-        @core.Prop::FontSize(15.0),
-        @core.Prop::Bold(true),
+      @core.row(
+        [
+          @core.text(task.title, props=[
+            @core.Prop::Width(@core.Size::Fill),
+            @core.Prop::FontSize(15.0),
+            @core.Prop::Bold(true),
+            @core.Prop::Color(ink),
+          ]),
+          @core.row(controls, props=[@core.Prop::Gap(4.0)]),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill)],
+      ),
+      @core.text(task.goal, props=[
+        @core.Prop::FontSize(13.0),
         @core.Prop::Color(ink),
       ]),
       @core.text(task_status_text(task.status) + " · " + task.workspace_path, props=[

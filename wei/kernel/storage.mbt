@@ -91,6 +91,16 @@ let migrations : Array[String] = [
     #|  tokenize='trigram'
     #|);
   ),
+  (
+    #|CREATE TABLE task_steps (
+    #|  id TEXT PRIMARY KEY,
+    #|  task_id TEXT NOT NULL REFERENCES tasks(id),
+    #|  kind TEXT NOT NULL,
+    #|  text TEXT NOT NULL,
+    #|  created_at_ms INTEGER NOT NULL
+    #|);
+    #|CREATE INDEX idx_task_steps_task ON task_steps(task_id, created_at_ms);
+  ),
 ]
 
 ///|
@@ -588,6 +598,72 @@ pub fn Storage::update_task_status(
   if !ok {
     raise ExecFailed("update task " + id)
   }
+}
+
+///|
+pub fn Storage::get_task(
+  self : Storage,
+  id : String,
+) -> Task? raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,topic_id,parent_task_id,title,goal,status,workspace_path,created_at_ms,started_at_ms,finished_at_ms FROM tasks WHERE id=?",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare get task")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(id))))
+  let out = if stmt.step() { Some(row_to_task(stmt)) } else { None }
+  finalize_stmt(stmt)
+  out
+}
+
+///|
+pub fn Storage::insert_task_step(
+  self : Storage,
+  step : TaskStep,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "INSERT INTO task_steps (id,task_id,kind,text,created_at_ms) VALUES (?,?,?,?,?)",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare insert task step")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(step.id))))
+  ignore(stmt.bind(2, @sqlite.SqlValue::Text(utf8(step.task_id))))
+  ignore(stmt.bind(3, @sqlite.SqlValue::Text(utf8(step.kind))))
+  ignore(stmt.bind(4, @sqlite.SqlValue::Text(utf8(step.text))))
+  ignore(stmt.bind(5, @sqlite.SqlValue::Int64(step.created_at_ms)))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("insert task step " + step.id)
+  }
+}
+
+///|
+pub fn Storage::list_task_steps(
+  self : Storage,
+  task_id : String,
+) -> Array[TaskStep] raise StorageError {
+  guard self.db.prepare(
+      "SELECT id,task_id,kind,text,created_at_ms FROM task_steps WHERE task_id=? ORDER BY created_at_ms,rowid",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare list task steps")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(task_id))))
+  let out : Array[TaskStep] = []
+  while stmt.step() {
+    out.push({
+      id: col_text(stmt, 0),
+      task_id: col_text(stmt, 1),
+      kind: col_text(stmt, 2),
+      text: col_text(stmt, 3),
+      created_at_ms: col_int64(stmt, 4),
+    })
+  }
+  finalize_stmt(stmt)
+  out
 }
 
 ///|

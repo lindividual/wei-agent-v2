@@ -119,6 +119,16 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           }
         _ => ()
       }
+    CancelTask(id) =>
+      match self.tasks {
+        Some(runner) => {
+          runner.board.cancel(id) catch {
+            _ => self.canvas.dispatch(Msg::NoticeMsg("任务取消失败。"))
+          }
+          refresh_task_snapshot(self, runner)
+        }
+        None => ()
+      }
     SubmitTask =>
       match (send_text, self.tasks) {
         (Some(text), Some(runner)) =>

@@ -66,6 +66,7 @@ pub(all) enum Msg {
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
   OutputsLoaded(Array[@kernel.Output])
+  CancelTask(String)
   ActivateDock
   CloseDock
   ItemAppended(id~ : String, is_user~ : Bool, text~ : String)
