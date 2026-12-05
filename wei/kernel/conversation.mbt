@@ -201,6 +201,7 @@ pub async fn Conversation::say(
   self : Conversation,
   text : String,
   emit : (ConvEvent) -> Unit,
+  metadata~ : String = "{}",
 ) -> Unit {
   let now = (self.clock)()
   let user_item = Item::new(
@@ -208,6 +209,7 @@ pub async fn Conversation::say(
     kind=User,
     text~,
     created_at_ms=now,
+    metadata~,
   )
   self.storage.insert(user_item)
   index_item_text(self.storage, user_item, user_item.text)
@@ -218,6 +220,7 @@ pub async fn Conversation::say(
     kind=Assistant,
     text="",
     created_at_ms=(self.clock)(),
+    metadata~,
   )
   self.storage.insert(reply_item)
   emit(ItemAppended(reply_item))

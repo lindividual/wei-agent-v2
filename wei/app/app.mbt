@@ -141,6 +141,19 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
     }
     _ => None
   }
+  let send_metadata = match msg {
+    SubmitComposer => {
+      let model = self.canvas.get_model()
+      if model.steer_target is None &&
+        model.draft.trim(chars=" \t\r\n") != "" &&
+        !model.sending {
+        Some(composer_context_metadata(model))
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
   self.canvas.dispatch(msg)
   mark_model_transition(msg)
   match msg {
@@ -168,7 +181,8 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
       }
       match (send_text, self.conv) {
         (Some(text), Some(conv)) =>
-          match spawn_turn(conv, text, self) {
+          match
+            spawn_turn(conv, text, self, metadata=send_metadata.unwrap_or("{}")) {
             true => ()
             false =>
               self.canvas.dispatch(

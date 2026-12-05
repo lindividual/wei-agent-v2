@@ -228,3 +228,48 @@ async test "say: streamed task tool executes then final answer streams" {
   }
   assert_true(ended)
 }
+
+///|
+async test "say persists composer view context metadata" {
+  let fragments = [
+    "data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+  ]
+  let db_path = fresh_db_path("metadata")
+  @async.with_task_group(group => {
+    let port = serve_sse_once(group, fragments)
+    let conv = @kernel.Conversation::open(
+      db_path,
+      test_config(port),
+      clock=test_clock(),
+    ) catch {
+      _ => {
+        fail("open failed")
+        return
+      }
+    }
+    conv.say(
+      "继续这个话题",
+      ev => ignore(ev),
+      metadata="{\"view\":\"topics\",\"topic_id\":\"topic-1\"}",
+    ) catch {
+      e => fail("say raised: " + Show::to_string(e))
+    }
+    conv.close()
+  })
+  let storage = @kernel.Storage::open(db_path) catch {
+    _ => {
+      fail("reopen failed")
+      return
+    }
+  }
+  let items = storage.all_items() catch {
+    _ => {
+      fail("items failed")
+      return
+    }
+  }
+  assert_eq(items.length(), 2)
+  assert_eq(items[0].metadata, "{\"view\":\"topics\",\"topic_id\":\"topic-1\"}")
+  assert_eq(items[1].metadata, "{\"view\":\"topics\",\"topic_id\":\"topic-1\"}")
+  storage.close()
+}

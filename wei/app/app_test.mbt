@@ -366,3 +366,23 @@ test "topic detail opens, loads annotated items, and closes" {
   assert_eq(app.get_model().selected_topic, None)
   assert_eq(app.get_model().topic_items.length(), 0)
 }
+
+///|
+test "composer context metadata records stable view and selected object ids" {
+  let model = {
+    ..@app.AppModel::new(),
+    active_view: @app.AppView::Topics,
+    selected_topic: Some("topic-1"),
+  }
+  let metadata = @app.composer_context_metadata(model)
+  assert_true(metadata.contains("\"view\":\"topics\""))
+  assert_true(metadata.contains("\"topic_id\":\"topic-1\""))
+  let output_model = {
+    ..@app.AppModel::new(),
+    active_view: @app.AppView::Outputs,
+    selected_output: Some("out-1"),
+  }
+  let output_metadata = @app.composer_context_metadata(output_model)
+  assert_true(output_metadata.contains("\"view\":\"outputs\""))
+  assert_true(output_metadata.contains("\"output_id\":\"out-1\""))
+}

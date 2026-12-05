@@ -47,8 +47,9 @@ pub fn Item::new(
   kind~ : ItemKind,
   text~ : String,
   created_at_ms~ : Int64,
+  metadata~ : String = "{}",
 ) -> Item {
-  { id, kind, text, created_at_ms, metadata: "{}", }
+  { id, kind, text, created_at_ms, metadata, }
 }
 
 ///|

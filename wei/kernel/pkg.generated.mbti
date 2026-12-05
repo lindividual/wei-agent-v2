@@ -235,7 +235,7 @@ pub fn Conversation::gen_id(Self) -> String raise
 pub fn Conversation::items(Self) -> Array[Item] raise
 pub fn Conversation::new(Storage, ProviderConfig, clock~ : () -> Int64, system_prompt? : String, task_tools? : TaskToolset?) -> Self
 pub fn Conversation::open(String, ProviderConfig, clock~ : () -> Int64, system_prompt? : String, task_tools? : TaskToolset?) -> Self raise
-pub async fn Conversation::say(Self, String, (ConvEvent) -> Unit) -> Unit
+pub async fn Conversation::say(Self, String, (ConvEvent) -> Unit, metadata? : String) -> Unit
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct Item {
@@ -245,7 +245,7 @@ pub(all) struct Item {
   created_at_ms : Int64
   metadata : String
 }
-pub fn Item::new(id~ : String, kind~ : ItemKind, text~ : String, created_at_ms~ : Int64) -> Self
+pub fn Item::new(id~ : String, kind~ : ItemKind, text~ : String, created_at_ms~ : Int64, metadata? : String) -> Self
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) enum ItemKind {
