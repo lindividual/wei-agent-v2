@@ -253,6 +253,12 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         }
         None => ()
       }
+    OpenSearchHit(hit) =>
+      match hit.type_ {
+        "topic" => self.dispatch(Msg::OpenTopic(hit.ref_id))
+        "output" => self.dispatch(Msg::OpenOutput(hit.ref_id))
+        _ => ()
+      }
     EditSearch(query) => run_search_effect(self, query)
     ActivateSearch =>
       if self.canvas.get_model().search_query != "" {

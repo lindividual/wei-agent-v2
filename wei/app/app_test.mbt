@@ -386,3 +386,39 @@ test "composer context metadata records stable view and selected object ids" {
   assert_true(output_metadata.contains("\"view\":\"outputs\""))
   assert_true(output_metadata.contains("\"output_id\":\"out-1\""))
 }
+
+///|
+fn hit(type_ : String, ref_id : String) -> @kernel.SearchHit {
+  {
+    type_,
+    ref_id,
+    title: "命中",
+    body: "内容",
+    topic_id: None,
+    task_id: None,
+    created_at_ms: 1L,
+  }
+}
+
+///|
+test "search hits navigate to their owning projections" {
+  let app = make_app()
+  app.dispatch(@app.Msg::ActivateSearch)
+  app.dispatch(@app.Msg::OpenSearchHit(hit("topic", "topic-1")))
+  let topic_model = app.get_model()
+  assert_false(topic_model.search_active)
+  assert_eq(topic_model.active_view, @app.AppView::Topics)
+  assert_eq(topic_model.selected_topic, Some("topic-1"))
+  assert_true(topic_model.topic_detail_loading)
+  app.dispatch(@app.Msg::OpenSearchHit(hit("output", "out-1")))
+  let output_model = app.get_model()
+  assert_eq(output_model.active_view, @app.AppView::Outputs)
+  assert_eq(output_model.selected_output, Some("out-1"))
+  assert_true(output_model.output_detail_loading)
+  app.dispatch(@app.Msg::OpenSearchHit(hit("message", "m1")))
+  let message_model = app.get_model()
+  assert_true(message_model.dock_active)
+  assert_eq(message_model.focus_item_id, Some("m1"))
+  app.dispatch(@app.Msg::FocusItemHandled)
+  assert_eq(app.get_model().focus_item_id, None)
+}

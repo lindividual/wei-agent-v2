@@ -293,6 +293,60 @@ fn[Msg] find_scroll_keyed(b : Box[Msg], key : String) -> Box[Msg]? {
 }
 
 ///|
+fn[Msg] find_keyed_box(b : Box[Msg], key : String) -> Box[Msg]? {
+  if b.node.key == key {
+    return Some(b)
+  }
+  for child in b.children {
+    match find_keyed_box(child, key) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+/// Scroll a keyed container so a keyed descendant becomes visible. Positions
+/// in the current box tree already have the old scroll offset baked in, so
+/// add it back before computing the descendant's unscrolled content y.
+pub fn[Model, Msg] CanvasApp::scroll_to_key(
+  self : CanvasApp[Model, Msg],
+  scroll_key : String,
+  target_key : String,
+  padding~ : Double = 8.0,
+) -> Bool {
+  for b in self.boxes {
+    match find_scroll_keyed(b, scroll_key) {
+      Some(scroll_box) =>
+        match find_keyed_box(scroll_box, target_key) {
+          Some(target) => {
+            let current = self.scroll_offsets.get(scroll_key).unwrap_or(0.0)
+            let content_y = target.y + current
+            let max_offset = if scroll_box.content_h > scroll_box.h {
+              scroll_box.content_h - scroll_box.h
+            } else {
+              0.0
+            }
+            let mut next = content_y - scroll_box.y - padding
+            if next < 0.0 {
+              next = 0.0
+            }
+            if next > max_offset {
+              next = max_offset
+            }
+            self.scroll_offsets[scroll_key] = next
+            return true
+          }
+          None => return false
+        }
+      None => ()
+    }
+  }
+  false
+}
+
+///|
 /// Programmatic scroll control. Chat views pin to the bottom when new
 /// content arrives and the user was already at the bottom.
 pub fn[Model, Msg] CanvasApp::set_scroll(

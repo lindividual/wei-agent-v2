@@ -49,6 +49,7 @@ pub(all) struct AppModel {
   search_active : Bool
   search_query : String
   search_results : @kernel.SearchResults?
+  focus_item_id : String?
   steer_target : String?
   draft : String
   active_view : AppView
@@ -99,6 +100,8 @@ pub(all) enum Msg {
   ActivateSearch
   EditSearch(String)
   SearchLoaded(@kernel.SearchResults)
+  OpenSearchHit(@kernel.SearchHit)
+  FocusItemHandled
   CloseSearch
   ActivateDock
   CloseDock

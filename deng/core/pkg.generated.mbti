@@ -52,6 +52,7 @@ pub fn[Model, Msg] CanvasApp::new(Model, (Msg, Model) -> Model, (Model) -> Array
 pub fn[Model, Msg] CanvasApp::render(Self[Model, Msg], Double, (String, Double, Bool, Double) -> (Double, Double), height? : Double) -> Frame
 pub fn[Model, Msg] CanvasApp::scroll_offset(Self[Model, Msg], String) -> Double
 pub fn[Model, Msg] CanvasApp::scroll_to_bottom(Self[Model, Msg], String) -> Unit
+pub fn[Model, Msg] CanvasApp::scroll_to_key(Self[Model, Msg], String, String, padding? : Double) -> Bool
 pub fn[Model, Msg] CanvasApp::set_scroll(Self[Model, Msg], String, Double) -> Unit
 pub fn[Model, Msg] CanvasApp::tap(Self[Model, Msg], Double, Double) -> Bool
 pub fn[Model, Msg] CanvasApp::wheel(Self[Model, Msg], Double, Double, Double) -> Bool

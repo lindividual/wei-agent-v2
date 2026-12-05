@@ -173,3 +173,35 @@ test "scrollbar thumb appears only when content overflows" {
   }
   assert_eq(thumbs2, 0)
 }
+
+///|
+fn find_y(b : @core.Box[ScrollMsg], key : String) -> Double {
+  if b.node.key == key {
+    return b.y
+  }
+  for child in b.children {
+    let y = find_y(child, key)
+    if y > -100000.0 {
+      return y
+    }
+  }
+  -100001.0
+}
+
+///|
+test "scroll to keyed descendant makes the target visible" {
+  let app = make_app(30)
+  ignore(app.render(300.0, fixed_measure, height=600.0))
+  assert_true(app.scroll_to_key("list", "item-20"))
+  assert_true(app.scroll_offset("list") > 0.0)
+  ignore(app.render(300.0, fixed_measure, height=600.0))
+  let mut y = -100001.0
+  for root in app.boxes {
+    let found = find_y(root, "item-20")
+    if found > -100000.0 {
+      y = found
+    }
+  }
+  assert_true(y >= 0.0)
+  assert_true(y < 100.0)
+}

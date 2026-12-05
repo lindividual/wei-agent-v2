@@ -46,6 +46,7 @@ pub(all) struct AppModel {
   search_active : Bool
   search_query : String
   search_results : @kernel.SearchResults?
+  focus_item_id : String?
   steer_target : String?
   draft : String
   active_view : AppView
@@ -74,6 +75,7 @@ pub fn AppModel::new() -> AppModel {
     search_active: false,
     search_query: "",
     search_results: None,
+    focus_item_id: None,
     steer_target: None,
     draft: "",
     active_view: Brief,
@@ -112,6 +114,8 @@ pub(all) enum Msg {
   ActivateSearch
   EditSearch(String)
   SearchLoaded(@kernel.SearchResults)
+  OpenSearchHit(@kernel.SearchHit)
+  FocusItemHandled
   CloseSearch
   ActivateDock
   /// escape key, the ✕ button and mask taps all mean the same thing —
@@ -269,6 +273,43 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
     ActivateSearch => { ..model, search_active: true, dock_active: false, }
     EditSearch(text) => { ..model, search_query: text, search_active: true, }
     SearchLoaded(results) => { ..model, search_results: Some(results), }
+    OpenSearchHit(hit) => {
+      let base = {
+        ..model,
+        search_active: false,
+        search_query: "",
+        search_results: None,
+      }
+      match hit.type_ {
+        "message" =>
+          { ..base, dock_active: true, focus_item_id: Some(hit.ref_id), }
+        "topic" =>
+          {
+            ..base,
+            active_view: Topics,
+            selected_topic: Some(hit.ref_id),
+            topic_items: [],
+            topic_detail_loading: true,
+          }
+        "output" =>
+          {
+            ..base,
+            active_view: Outputs,
+            selected_output: Some(hit.ref_id),
+            output_detail: "",
+            output_detail_loading: true,
+          }
+        "task" => { ..base, active_view: Tasks, }
+        "workspace" =>
+          {
+            ..base,
+            active_view: Tasks,
+            notice: "任务文件详情还没有实现。",
+          }
+        _ => base
+      }
+    }
+    FocusItemHandled => { ..model, focus_item_id: None, }
     CloseSearch =>
       { ..model, search_active: false, search_query: "", search_results: None, }
     ItemAppended(id~, is_user~, text~) => {

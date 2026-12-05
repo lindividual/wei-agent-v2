@@ -458,11 +458,18 @@ fn validated_brief_node(surface : @kernel.A2uiSurface) -> @core.Node[Msg] {
 fn search_hit_row(hit : @kernel.SearchHit) -> @core.Node[Msg] {
   @core.column(
     [
-      @core.text(hit.title, props=[
-        @core.Prop::FontSize(14.0),
-        @core.Prop::Bold(true),
-        @core.Prop::Color(ink),
-      ]),
+      @core.row(
+        [
+          @core.text(hit.title, props=[
+            @core.Prop::Width(@core.Size::Fill),
+            @core.Prop::FontSize(14.0),
+            @core.Prop::Bold(true),
+            @core.Prop::Color(ink),
+          ]),
+          @core.button("打开", Msg::OpenSearchHit(hit)),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+      ),
       @core.text(hit.body, props=[
         @core.Prop::FontSize(12.0),
         @core.Prop::Color(ink_dim),

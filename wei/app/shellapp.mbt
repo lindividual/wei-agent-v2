@@ -69,6 +69,16 @@ pub impl @shell.ShellApp for WeiShellApp with fn render(
   height,
   measure,
 ) {
-  let frame = self.app.canvas.render(width, measure, height~)
-  frame
+  match self.app.get_model().focus_item_id {
+    Some(id) => {
+      // First pass lays out the newly opened chat drawer; only then can the
+      // canvas know where the keyed bubble is. The second pass is the frame
+      // actually returned to the shell.
+      ignore(self.app.canvas.render(width, measure, height~))
+      ignore(self.app.canvas.scroll_to_key("chat", id))
+      self.app.canvas.dispatch(Msg::FocusItemHandled)
+    }
+    None => ()
+  }
+  self.app.canvas.render(width, measure, height~)
 }
