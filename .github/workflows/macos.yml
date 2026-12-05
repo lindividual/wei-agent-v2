@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Base retargets are pull_request "edited" events. Stacked PRs need a
+    # fresh merge-context run when GitHub retargets them after a lower PR lands.
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 concurrency:
