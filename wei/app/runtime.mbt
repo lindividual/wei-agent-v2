@@ -1,12 +1,10 @@
 ///|
-/// Async wiring. The architecture in one comment: every piece of
-/// MoonBit code runs on the main thread cooperatively — UI events,
-/// streaming deltas, timers — because moonbitlang/async integrates
-/// the external (AppKit) event loop with its own waiting threaded
-/// off to the side. A task group scoped to the app's lifetime is
-/// installed at startup; effects spawn into it. There is no cross-thread
-/// marshalling anywhere in this design because there is no second
-/// MoonBit thread.
+/// Async wiring. The architecture in one comment: all MoonBit code runs
+/// cooperatively on one runtime thread — UI events, streaming deltas,
+/// timers. On macOS that thread is the AppKit main thread; the iOS shell
+/// uses a dedicated runtime thread and marshals UI events through its shell
+/// queue. A task group scoped to the app's lifetime is installed at startup;
+/// effects spawn into it.
 
 ///|
 let root_group : Ref[@async.TaskGroup[Unit]?] = { val: None, }
@@ -597,6 +595,12 @@ pub fn compose(root : String) -> WeiApp raise {
     Some(key) => {
       let config = @kernel.provider_config(settings, key)
       let clock = fn() { @sysposix.now_ms() }
+      // A first launch can have credentials only in the environment, before
+      // anything has created the runtime directory. SQLite cannot create a
+      // database below a missing parent, so create the root before opening it.
+      ignore(@fs.create_dir(root)) catch {
+        _ => ()
+      }
       let storage = @kernel.Storage::open(root + "/stream.db")
       let board = @kernel.TaskBoard::new(storage, clock~)
       ignore(board.requeue_interrupted())
