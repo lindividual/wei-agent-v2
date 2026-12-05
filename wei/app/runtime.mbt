@@ -21,7 +21,7 @@ pub fn install_root_group(group : @async.TaskGroup[Unit]) -> Unit {
 /// The foreground assistant may create/cancel/steer durable tasks, but only
 /// through the validated tool surface. The prompt intentionally keeps ordinary
 /// questions out of the task board.
-let foreground_system_prompt = "你是 Wei 的前台助手。普通问答直接回答。用户明确要求后台、长期、多步骤、派任务或并行执行工作时，必须立即调用 dispatch_task，不要先追问确认；素材不足不是拒绝理由，任务执行者应如实标注未知或待补充。只有连工作目标和交付物都无法从用户的话中判断时，才可以先问一个最关键的问题。调用后说明任务已排队，不要假装任务已经完成。用户要求取消或插话时，必须使用任务板中精确的 task_id 调用 cancel_task 或 steer_task；不能确定 id 时说明无法确定。用户明确要求整理、创建、重命名、归档话题，或把某段对话归入话题时，必须使用精确 item/topic id 调用对应 topic 工具；普通问答不要创建话题。工具返回是唯一事实来源。"
+let foreground_system_prompt = "你是 Wei 的前台助手。普通问答直接回答。用户明确要求后台、长期、多步骤、派任务或并行执行工作时，必须立即调用 dispatch_task，不要先追问确认；素材不足不是拒绝理由，任务执行者应如实标注未知或待补充。只有连工作目标和交付物都无法从用户的话中判断时，才可以先问一个最关键的问题。调用后说明任务已排队，不要假装任务已经完成。用户要求取消或插话时，必须使用任务板中精确的 task_id 调用 cancel_task 或 steer_task；不能确定 id 时说明无法确定。用户明确要求整理、创建、重命名、归档话题，或把某段对话归入话题时，必须使用精确 item/topic id 调用对应 topic 工具；普通问答不要创建话题。需要回忆先前对话、任务、话题或产出时，先调用 search；search 返回的 ref_id 是后续工具的精确 id。工具返回是唯一事实来源。"
 
 ///|
 /// Spawn a provider turn. Returns false when no async context has been
@@ -375,17 +375,23 @@ pub fn compose(root : String) -> WeiApp raise {
       let board = @kernel.TaskBoard::new(storage, clock~)
       ignore(board.requeue_interrupted())
       let topics = @kernel.TopicBoard::new(storage, clock~)
+      let search = @kernel.SearchService::new(storage)
       let conv = @kernel.Conversation::new(
         storage,
         config,
         clock~,
         system_prompt=foreground_system_prompt,
-        task_tools=Some(@kernel.TaskToolset::new(board, topics=Some(topics))),
+        task_tools=Some(
+          @kernel.TaskToolset::new(
+            board,
+            topics=Some(topics),
+            search=Some(search),
+          ),
+        ),
       )
       let runner = @kernel.TaskRunner::new(board, config, root~, clock~)
       let briefs = @kernel.BriefProjector::new(conv.storage, clock~)
       let brief_agent = @kernel.BriefAgent::new(config)
-      let search = @kernel.SearchService::new(conv.storage)
       let app = WeiApp::new(
         Some(conv),
         tasks=Some(runner),

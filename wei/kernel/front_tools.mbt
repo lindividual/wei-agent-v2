@@ -5,14 +5,16 @@
 pub(all) struct TaskToolset {
   board : TaskBoard
   topics : TopicBoard?
+  search : SearchService?
 }
 
 ///|
 pub fn TaskToolset::new(
   board : TaskBoard,
   topics~ : TopicBoard? = None,
+  search~ : SearchService? = None,
 ) -> TaskToolset {
-  { board, topics, }
+  { board, topics, search, }
 }
 
 ///|
@@ -129,6 +131,18 @@ pub fn task_tool_schemas() -> Array[Json] {
             "end_item_id": string_schema("Exact last stream item id"),
           }),
           "required": Json::array(["topic_id", "start_item_id", "end_item_id"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "search",
+        "description": "Search durable messages, topics, tasks, outputs, and task workspace files. Use this to recall exact ids or prior facts before answering.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({ "query": string_schema("Search query") }),
+          "required": Json::array(["query"]),
         }),
       }),
     }),
@@ -273,6 +287,71 @@ fn active_status(status : TaskStatus) -> Bool {
 }
 
 ///|
+fn search_tool_result(service : SearchService?, query : String) -> String {
+  let trimmed = query.trim(chars=" \t\r\n").to_string()
+  if trimmed == "" {
+    return Json::object({
+      "ok": Json::boolean(false),
+      "action": "search",
+      "message": "query is required",
+    }).stringify()
+  }
+  guard service is Some(search) else {
+    return Json::object({
+      "ok": Json::boolean(false),
+      "action": "search",
+      "message": "search is not configured",
+    }).stringify()
+  }
+  try {
+    let results = search.query(trimmed, per_group=3)
+    let groups : Array[Json] = []
+    for group in results.groups {
+      let hits : Array[Json] = []
+      for hit in group.hits {
+        let clean = hit.body.replace(old="\n", new=" ")
+        let body = if clean.length() > 240 {
+          clean.substring(start=0, end=240) + "…"
+        } else {
+          clean
+        }
+        hits.push(
+          Json::object({
+            "type": hit.type_,
+            "ref_id": hit.ref_id,
+            "title": hit.title,
+            "body": body,
+            "topic_id": hit.topic_id.unwrap_or(""),
+            "task_id": hit.task_id.unwrap_or(""),
+          }),
+        )
+      }
+      groups.push(
+        Json::object({
+          "type": group.type_,
+          "title": group.title,
+          "hits": Json::array(hits),
+        }),
+      )
+    }
+    Json::object({
+      "ok": Json::boolean(true),
+      "action": "search",
+      "query": results.query,
+      "total": Json::number(results.total.to_double()),
+      "groups": Json::array(groups),
+    }).stringify()
+  } catch {
+    e =>
+      Json::object({
+        "ok": Json::boolean(false),
+        "action": "search",
+        "message": Show::to_string(e),
+      }).stringify()
+  }
+}
+
+///|
 /// Execute one model-requested tool. Every failure is a structured tool
 /// result, never an exception crossing the provider loop.
 pub fn TaskToolset::execute(
@@ -280,6 +359,9 @@ pub fn TaskToolset::execute(
   call : ToolCall,
 ) -> String noraise {
   let args = parse_args(call.arguments)
+  if call.name == "search" {
+    return search_tool_result(self.search, tool_json_string(args, "query"))
+  }
   match execute_topic_tool(self.topics, call.name, args) {
     Some(result) => return result
     None => ()

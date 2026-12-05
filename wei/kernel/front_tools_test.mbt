@@ -9,13 +9,14 @@ fn toolset_with_task() -> (@kernel.TaskToolset, @kernel.Task) raise {
 ///|
 test "foreground schemas expose task and topic actions" {
   let schemas = @kernel.task_tool_schemas()
-  assert_eq(schemas.length(), 7)
+  assert_eq(schemas.length(), 8)
   let text = Json::array(schemas).stringify()
   assert_true(text.contains("dispatch_task"))
   assert_true(text.contains("cancel_task"))
   assert_true(text.contains("steer_task"))
   assert_true(text.contains("create_topic"))
   assert_true(text.contains("add_messages_to_topic"))
+  assert_true(text.contains("search"))
 }
 
 ///|
@@ -95,4 +96,29 @@ test "topic tools create and annotate explicit stream ranges" {
   let context = tools.context()
   assert_true(context.contains(all[0].id))
   assert_true(context.contains("m1"))
+}
+
+///|
+test "search tool returns grouped durable hits" {
+  let storage = @kernel.Storage::open(":memory:")
+  storage.index_search_document({
+    type_: "message",
+    ref_id: "m1",
+    title: "user",
+    body: "记得续签域名",
+    topic_id: None,
+    task_id: None,
+    created_at_ms: 1L,
+  })
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let search = @kernel.SearchService::new(storage)
+  let tools = @kernel.TaskToolset::new(board, search=Some(search))
+  let result = tools.execute({
+    id: "call1",
+    name: "search",
+    arguments: "{\"query\":\"续签\"}",
+  })
+  assert_true(result.contains("\"ok\":true"))
+  assert_true(result.contains("续签域名"))
+  assert_true(result.contains("m1"))
 }

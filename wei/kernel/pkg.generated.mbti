@@ -452,10 +452,11 @@ pub(all) struct TaskStep {
 pub(all) struct TaskToolset {
   board : TaskBoard
   topics : TopicBoard?
+  search : SearchService?
 }
 pub fn TaskToolset::context(Self) -> String
 pub fn TaskToolset::execute(Self, ToolCall) -> String
-pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?) -> Self
+pub fn TaskToolset::new(TaskBoard, topics? : TopicBoard?, search? : SearchService?) -> Self
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct ToolCall {
