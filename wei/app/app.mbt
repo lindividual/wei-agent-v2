@@ -248,6 +248,28 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         }
         None => ()
       }
+    SubmitTopicRename =>
+      match (self.topics, self.canvas.get_model().selected_topic) {
+        (Some(board), Some(id)) => {
+          let title = self.canvas.get_model().topic_title_draft
+          let ok = try {
+            ignore(board.rename(id, title.trim(chars=" \t\r\n").to_string()))
+            true
+          } catch {
+            _ => false
+          }
+          if ok {
+            match (Some(board.list()) catch { _ => None }) {
+              Some(list) => self.canvas.dispatch(Msg::TopicsLoaded(list))
+              None => ()
+            }
+            refresh_brief_snapshot(self)
+          } else {
+            self.canvas.dispatch(Msg::NoticeMsg("话题重命名失败。"))
+          }
+        }
+        _ => ()
+      }
     RefineTopic(id) =>
       match (self.topics, self.provider_config) {
         (Some(board), Some(config)) =>

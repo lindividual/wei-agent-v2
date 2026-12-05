@@ -44,6 +44,8 @@ pub(all) struct AppModel {
   selected_topic : String?
   topic_items : Array[@kernel.Item]
   topic_detail_loading : Bool
+  renaming_topic : Bool
+  topic_title_draft : String
   outputs : Array[@kernel.Output]
   selected_output : String?
   output_detail : String
@@ -80,6 +82,8 @@ pub fn AppModel::new() -> AppModel {
     selected_topic: None,
     topic_items: [],
     topic_detail_loading: false,
+    renaming_topic: false,
+    topic_title_draft: "",
     outputs: [],
     selected_output: None,
     output_detail: "",
@@ -123,6 +127,10 @@ pub(all) enum Msg {
   OpenTopic(String)
   ArchiveTopic(String)
   RefineTopic(String)
+  BeginRenameTopic
+  EditTopicTitle(String)
+  SubmitTopicRename
+  CancelTopicRename
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
   CloseTopic
   OutputsLoaded(Array[@kernel.Output])
@@ -272,6 +280,25 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
         model
       }
     ArchiveTopic(_id) | RefineTopic(_id) => model
+    BeginRenameTopic =>
+      match model.selected_topic {
+        Some(id) =>
+          match model.topics.iter().find_first(fn(t) { t.id == id }) {
+            Some(topic) =>
+              { ..model, renaming_topic: true, topic_title_draft: topic.title, }
+            None => model
+          }
+        None => model
+      }
+    EditTopicTitle(text) => { ..model, topic_title_draft: text, }
+    CancelTopicRename =>
+      { ..model, renaming_topic: false, topic_title_draft: "", }
+    SubmitTopicRename =>
+      if model.topic_title_draft.trim(chars=" \t\r\n") == "" {
+        model
+      } else {
+        { ..model, renaming_topic: false, }
+      }
     CloseTopic =>
       {
         ..model,

@@ -47,6 +47,8 @@ pub(all) struct AppModel {
   selected_topic : String?
   topic_items : Array[@kernel.Item]
   topic_detail_loading : Bool
+  renaming_topic : Bool
+  topic_title_draft : String
   outputs : Array[@kernel.Output]
   selected_output : String?
   output_detail : String
@@ -102,6 +104,10 @@ pub(all) enum Msg {
   OpenTopic(String)
   ArchiveTopic(String)
   RefineTopic(String)
+  BeginRenameTopic
+  EditTopicTitle(String)
+  SubmitTopicRename
+  CancelTopicRename
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
   CloseTopic
   OutputsLoaded(Array[@kernel.Output])

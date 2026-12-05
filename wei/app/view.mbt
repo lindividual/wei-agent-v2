@@ -627,6 +627,7 @@ fn topic_detail_node(model : AppModel) -> @core.Node[Msg]? {
             @core.row(
               [
                 @core.button("返回", Msg::CloseTopic),
+                @core.button("重命名", Msg::BeginRenameTopic),
                 @core.button("精炼", Msg::RefineTopic(topic.id)),
                 @core.button("归档", Msg::ArchiveTopic(topic.id)),
                 @core.text(topic.title, props=[
@@ -643,6 +644,30 @@ fn topic_detail_node(model : AppModel) -> @core.Node[Msg]? {
               props=[@core.Prop::FontSize(12.0), @core.Prop::Color(ink_dim)],
             ),
           ]
+          if model.renaming_topic {
+            rows.push(
+              @core.row(
+                [
+                  @core.text_input(
+                    model.topic_title_draft,
+                    fn(text) { Msg::EditTopicTitle(text) },
+                    key="rename-topic",
+                    props=[
+                      @core.Prop::Width(@core.Size::Fill),
+                      @core.Prop::Placeholder("话题名称"),
+                      @core.Prop::Focused(true),
+                    ],
+                  ),
+                  @core.button("保存", Msg::SubmitTopicRename),
+                  @core.button("取消", Msg::CancelTopicRename),
+                ],
+                props=[
+                  @core.Prop::Width(@core.Size::Fill),
+                  @core.Prop::Gap(8.0),
+                ],
+              ),
+            )
+          }
           if model.topic_detail_loading {
             rows.push(
               @core.text("正在读取…", props=[
