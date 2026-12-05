@@ -16,6 +16,8 @@ pub fn install_root_group(@async.TaskGroup[Unit]) -> Unit
 
 pub fn pump_tasks(@kernel.TaskRunner, WeiApp) -> Bool
 
+pub fn render_a2ui_surface(@kernel.A2uiSurface) -> @core.Node[Msg]
+
 pub fn spawn_task(@kernel.TaskRunner, String, WeiApp) -> Bool
 
 pub fn spawn_turn(@kernel.Conversation, String, WeiApp) -> Bool

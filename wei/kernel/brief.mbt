@@ -177,8 +177,8 @@ pub fn BriefProjector::refresh(
   self : BriefProjector,
 ) -> (BriefSurface, Bool) raise StorageError {
   let surface = self.build()
-  let surface_text = brief_surface_json(surface).stringify()
-  let fingerprint = fingerprint_text(surface_text)
+  let surface_text = brief_a2ui_surface_text(surface)
+  let fingerprint = fingerprint_text(brief_surface_json(surface).stringify())
   let latest = self.storage.latest_brief_revision()
   let unchanged = match latest {
     Some(revision) => revision.fingerprint == fingerprint

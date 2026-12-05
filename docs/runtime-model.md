@@ -287,3 +287,22 @@ actor ContextStore                         // 工作集的读写、地板、预�
 - 不做「无限并发」：有上限，超了排队；
 - 不做「模型随便读整台机器」：桌面/inbox/outputs 三个根之内，读外面要申请；
 - 不做「任务结果直接插进对话正文」：结果以卡片/事件出现，避免把一条对话搅乱。
+
+---
+
+## 10. A2UI brief surface 第一轮
+
+简报版面协议采用 A2UI 方向，而不是让模型直接输出任意 JS/UINode：
+
+`SQLite 真相 → brief 计算 → createSurface/updateComponents/updateDataModel/deleteSurface → catalog 校验 → deng 原生渲染`
+
+已实现的 native subset：
+
+- 版本化单操作 envelope、flat adjacency-list components、`@path` 数据绑定；
+- catalog 白名单：`Text/Row/Column/List/Card/Divider/Button`；
+- 静态 children 与 `{componentId, path}` scoped template；template 展开最多 50 项；
+- action 白名单：`cancel_task`、`begin_steer`；
+- 安全边界：拒绝外部 URL/data/javascript、危险 key、超深 JSON、循环/缺失组件和不支持的 action；
+- deterministic brief 先生成 `createSurface` envelope，再经同一校验器验证后渲染；校验失败不渲染半成品。
+
+尚未实现：条件表达、完整模板语法、update 增量应用、action envelope 回传协议和 agent-authored brief。update/delete envelope 已完成解析与校验，但第一轮 UI 仍每次重建 surface。

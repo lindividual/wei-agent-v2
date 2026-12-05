@@ -256,46 +256,19 @@ fn output_row(output : @kernel.Output) -> @core.Node[Msg] {
 }
 
 ///|
-fn brief_entry_row(entry : @kernel.BriefEntry) -> @core.Node[Msg] {
-  @core.column(
-    [
-      @core.text(entry.title, props=[
-        @core.Prop::FontSize(14.0),
-        @core.Prop::Bold(true),
-        @core.Prop::Color(ink),
-      ]),
-      @core.text(entry.status + " · " + entry.body, props=[
-        @core.Prop::FontSize(12.0),
-        @core.Prop::Color(ink_dim),
-      ]),
-    ],
-    props=[
-      @core.Prop::Width(@core.Size::Fill),
-      @core.Prop::Background(@core.rgb(246, 246, 248)),
-      @core.Prop::CornerRadius(10.0),
-      @core.Prop::Padding(10.0),
-      @core.Prop::Gap(4.0),
-    ],
+fn validated_brief_node(brief : @kernel.BriefSurface) -> @core.Node[Msg] {
+  let validation = @kernel.parse_a2ui_message(
+    @kernel.brief_a2ui_create_surface_json(brief),
   )
-  |> @core.Node::keyed(entry.id)
-}
-
-///|
-fn brief_section_node(section : @kernel.BriefSection) -> @core.Node[Msg] {
-  let rows : Array[@core.Node[Msg]] = [
-    @core.text(section.title, props=[
-      @core.Prop::FontSize(16.0),
-      @core.Prop::Bold(true),
-      @core.Prop::Color(ink),
-    ]),
-  ]
-  for entry in section.entries {
-    rows.push(brief_entry_row(entry))
+  match validation.message {
+    Some(@kernel.A2uiMessage::CreateSurface(surface)) =>
+      render_a2ui_surface(surface) |> @core.Node::keyed("brief-a2ui")
+    _ =>
+      @core.text("简报界面校验失败，已停止渲染。", props=[
+        @core.Prop::FontSize(14.0),
+        @core.Prop::Color(@core.rgb(200, 60, 50)),
+      ])
   }
-  @core.column(rows, props=[
-    @core.Prop::Width(@core.Size::Fill),
-    @core.Prop::Gap(6.0),
-  ])
 }
 
 ///|
@@ -395,10 +368,11 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
     for section in brief.sections {
       if section.entries.length() > 0 {
         any_entries = true
-        content.push(brief_section_node(section))
       }
     }
-    if !any_entries {
+    if any_entries {
+      content.push(validated_brief_node(brief))
+    } else {
       content.push(
         @core.text(empty_copy(active), props=[
           @core.Prop::FontSize(14.0),

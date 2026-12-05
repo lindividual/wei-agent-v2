@@ -8,6 +8,14 @@ import {
 }
 
 // Values
+pub fn a2ui_path_binding(@json.Json) -> String?
+
+pub fn a2ui_path_value(@json.Json, String) -> @json.Json?
+
+pub fn brief_a2ui_create_surface_json(BriefSurface) -> @json.Json
+
+pub fn brief_a2ui_surface_text(BriefSurface) -> String
+
 pub fn brief_surface_json(BriefSurface) -> @json.Json
 
 pub async fn chat_completion(ProviderConfig, Array[@json.Json], Array[@json.Json], jitter_ms? : Int32) -> ChatCompletion raise ProviderError
@@ -21,6 +29,10 @@ pub fn is_done_sentinel(String) -> Bool
 pub fn join_endpoint(String) -> String
 
 pub fn load_settings(String) -> Settings raise SettingsError
+
+pub fn parse_a2ui_message(@json.Json, catalog_id? : String) -> A2uiValidation
+
+pub fn parse_a2ui_message_text(String, catalog_id? : String) -> A2uiValidation
 
 pub fn parse_chunk(String) -> StreamDelta?
 
@@ -41,6 +53,8 @@ pub fn save_api_key(String, String) -> Unit raise SettingsError
 pub fn save_settings(String, Settings) -> Unit raise SettingsError
 
 pub async fn stream_chat(ProviderConfig, Array[ChatMessage], StreamSink, jitter_ms? : Int32) -> Unit raise ProviderError
+
+pub let wei_a2ui_catalog_id : String
 
 // Errors
 #derive(Show)
@@ -64,6 +78,32 @@ pub(all) suberror StorageError {
 }
 
 // Types and methods
+pub(all) struct A2uiComponent {
+  id : String
+  type_ : String
+  props : Map[String, @json.Json]
+}
+
+pub(all) enum A2uiMessage {
+  CreateSurface(A2uiSurface)
+  UpdateComponents(surface_id~ : String, components~ : Array[A2uiComponent])
+  UpdateDataModel(surface_id~ : String, path~ : String, value~ : @json.Json)
+  DeleteSurface(surface_id~ : String)
+}
+
+pub(all) struct A2uiSurface {
+  id : String
+  catalog_id : String
+  components : Array[A2uiComponent]
+  data_model : @json.Json
+  metadata : @json.Json
+}
+
+pub(all) struct A2uiValidation {
+  message : A2uiMessage?
+  errors : Array[String]
+}
+
 type AgentOutcome
 
 #derive(Eq, Show, @debug.Debug)
