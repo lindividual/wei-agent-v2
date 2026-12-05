@@ -245,7 +245,11 @@ fn validate_action(json : Json?, errors : Array[String], path : String) -> Unit 
           let mut supported = false
           match event.get("name") {
             Some(String(name)) =>
-              supported = name == "cancel_task" || name == "begin_steer"
+              supported = name == "cancel_task" ||
+                name == "begin_steer" ||
+                name == "open_task" ||
+                name == "open_topic" ||
+                name == "open_output"
             _ => ()
           }
           if !supported {

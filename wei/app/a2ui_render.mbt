@@ -115,6 +115,8 @@ fn action_message(action : Json?, data : Json, scope : Json?) -> Msg {
           }
           let context = event.get("context")
           let task_id = context_value(context, "task_id", data, scope)
+          let topic_id = context_value(context, "topic_id", data, scope)
+          let output_id = context_value(context, "output_id", data, scope)
           match name {
             "cancel_task" =>
               if task_id == "" {
@@ -127,6 +129,24 @@ fn action_message(action : Json?, data : Json, scope : Json?) -> Msg {
                 Msg::NoticeMsg("操作缺少任务 id。")
               } else {
                 Msg::BeginSteer(task_id)
+              }
+            "open_task" =>
+              if task_id == "" {
+                Msg::NoticeMsg("操作缺少任务 id。")
+              } else {
+                Msg::OpenTask(task_id)
+              }
+            "open_topic" =>
+              if topic_id == "" {
+                Msg::NoticeMsg("操作缺少话题 id。")
+              } else {
+                Msg::OpenTopic(topic_id)
+              }
+            "open_output" =>
+              if output_id == "" {
+                Msg::NoticeMsg("操作缺少产出 id。")
+              } else {
+                Msg::OpenOutput(output_id)
               }
             _ => Msg::NoticeMsg("这个界面操作还不支持。")
           }

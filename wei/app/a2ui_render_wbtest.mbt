@@ -30,3 +30,29 @@ test "native renderer accepts validated deterministic brief surface" {
     _ => fail("expected createSurface")
   }
 }
+
+///|
+test "a2ui open actions map to projection navigation messages" {
+  let data = Json::object({})
+  fn action(name : String, key : String, value : String) -> Json {
+    let context : Map[String, Json] = {}
+    context[key] = Json::string(value)
+    Json::object({
+      "event": Json::object({ "name": name, "context": Json::object(context) }),
+    })
+  }
+  match action_message(Some(action("open_task", "task_id", "t1")), data, None) {
+    Msg::OpenTask(id) => assert_eq(id, "t1")
+    _ => fail("expected OpenTask")
+  }
+  match
+    action_message(Some(action("open_topic", "topic_id", "topic1")), data, None) {
+    Msg::OpenTopic(id) => assert_eq(id, "topic1")
+    _ => fail("expected OpenTopic")
+  }
+  match
+    action_message(Some(action("open_output", "output_id", "out1")), data, None) {
+    Msg::OpenOutput(id) => assert_eq(id, "out1")
+    _ => fail("expected OpenOutput")
+  }
+}

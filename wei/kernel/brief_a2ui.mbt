@@ -40,17 +40,40 @@ fn action_button(
   id : String,
   label : String,
   event_name : String,
-  task_id : String,
+  context_key : String,
+  ref_id : String,
 ) -> (Json, Json) {
   let label_id = id + "-label"
+  let context : Map[String, Json] = {}
+  context[context_key] = Json::string(ref_id)
   let action = Json::object({
     "event": Json::object({
       "name": event_name,
-      "context": Json::object({ "task_id": task_id }),
+      "context": Json::object(context),
     }),
   })
   let button = component(id, "Button", { "child": label_id, "action": action })
   (button, text_component(label_id, Json::string(label)))
+}
+
+///|
+fn open_action_for_kind(kind : String) -> String {
+  match kind {
+    "task" => "open_task"
+    "topic" => "open_topic"
+    "output" => "open_output"
+    _ => ""
+  }
+}
+
+///|
+fn context_key_for_open_action(kind : String) -> String {
+  match kind {
+    "task" => "task_id"
+    "topic" => "topic_id"
+    "output" => "output_id"
+    _ => ""
+  }
 }
 
 ///|
@@ -105,6 +128,21 @@ pub fn brief_a2ui_create_surface_json(surface : BriefSurface) -> Json {
         Json::string(title_text_id),
         Json::string(body_text_id),
       ]
+      let open_action = open_action_for_kind(entry.kind)
+      let open_key = context_key_for_open_action(entry.kind)
+      if open_action != "" {
+        let open_button_id = prefix + "-open"
+        let (open_button, open_label) = action_button(
+          open_button_id,
+          "打开",
+          open_action,
+          open_key,
+          entry.ref_id,
+        )
+        components.push(open_button)
+        components.push(open_label)
+        child_ids.push(Json::string(open_button_id))
+      }
       let actionable = entry.kind == "task" &&
         (section.id == "active" || section.id == "attention")
       if actionable {
@@ -116,12 +154,14 @@ pub fn brief_a2ui_create_surface_json(surface : BriefSurface) -> Json {
           steer_button_id,
           "插话",
           "begin_steer",
+          "task_id",
           entry.ref_id,
         )
         let (cancel_button, cancel_label) = action_button(
           cancel_button_id,
           "取消",
           "cancel_task",
+          "task_id",
           entry.ref_id,
         )
         components.push(
