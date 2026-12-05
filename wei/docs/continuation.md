@@ -244,3 +244,8 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 
 - Deterministic task-runner tests now cover the two important mid-run semantics: a user steer written before the next model round is included in that round's request body, and cancellation during an in-flight HTTP round prevents completion/output promotion even if the model later returns `finish`.
 - This validates checkpoint semantics honestly; it does not claim instant cancellation of the in-flight request itself.
+
+### 2026-12-05 X11 clipboard paste
+
+- `wei-x11` now handles Ctrl+V and Shift+Insert through the X11 `CLIPBOARD` selection using `UTF8_STRING`; pasted text enters the same composer editing path as typed text, including CJK.
+- `scripts/test-x11-paste.sh` is a real X11 regression test: it starts Xvfb, a synthetic clipboard selection owner, presses Ctrl+V through xdotool, and verifies the debug state receives the pasted Unicode text. This is clipboard paste validation, not IME validation.

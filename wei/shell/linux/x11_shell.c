@@ -26,6 +26,10 @@ typedef struct {
   InputSpec input;
   char input_text[INPUT_CAP];
   int input_active;
+  Atom clipboard;
+  Atom utf8_string;
+  Atom paste_prop;
+  int paste_pending;
 } Shell;
 
 static Shell sh = {0};
@@ -104,6 +108,36 @@ static int utf8_from_keysym(KeySym ks, char *out) {
   return 4;
 }
 
+
+static void request_paste(void) {
+  if (sh.paste_pending) return;
+  sh.paste_pending = 1;
+  XConvertSelection(sh.dpy, sh.clipboard, sh.utf8_string, sh.paste_prop,
+                    sh.win, CurrentTime);
+  XFlush(sh.dpy);
+}
+
+static void receive_paste(XSelectionEvent *ev) {
+  sh.paste_pending = 0;
+  if (ev->property == None) return;
+  Atom actual_type = None;
+  int actual_format = 0;
+  unsigned long nitems = 0, bytes_after = 0;
+  unsigned char *data = NULL;
+  if (XGetWindowProperty(sh.dpy, sh.win, sh.paste_prop, 0, INPUT_CAP - 1,
+                         True, AnyPropertyType, &actual_type, &actual_format,
+                         &nitems, &bytes_after, &data) == Success && data) {
+    if (actual_format == 8 && nitems > 0) {
+      if (!sh.input_active) {
+        sh.input_active = 1;
+        deng_input_focused();
+      }
+      append_input_bytes((const char *)data, (int)nitems);
+    }
+    XFree(data);
+  }
+}
+
 static void process_event(XEvent *ev) {
   switch (ev->type) {
     case Expose:
@@ -135,7 +169,11 @@ static void process_event(XEvent *ev) {
       char buf[32] = {0};
       KeySym ks = 0;
       int n = XLookupString(&ev->xkey, buf, sizeof(buf), &ks, NULL);
-      if (ks == XK_Escape) {
+      if ((ev->xkey.state & ControlMask) && (ks == XK_v || ks == XK_V)) {
+        request_paste();
+      } else if ((ev->xkey.state & ShiftMask) && ks == XK_Insert) {
+        request_paste();
+      } else if (ks == XK_Escape) {
         send_mb_key("escape");
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
         if (ev->xkey.state & ShiftMask) send_mb_key("shift+enter");
@@ -162,6 +200,12 @@ static void process_event(XEvent *ev) {
       }
       break;
     }
+    case SelectionNotify:
+      if (ev->xselection.selection == sh.clipboard &&
+          ev->xselection.requestor == sh.win) {
+        receive_paste(&ev->xselection);
+      }
+      break;
     case ClientMessage:
       if ((Atom)ev->xclient.data.l[0] == sh.wm_delete) sh.open = 0;
       break;
@@ -183,6 +227,9 @@ int32_t wei_shell_init(void) {
   XStoreName(sh.dpy, sh.win, "Wei");
   XSelectInput(sh.dpy, sh.win, ExposureMask | KeyPressMask | ButtonPressMask |
                StructureNotifyMask | FocusChangeMask);
+  sh.clipboard = XInternAtom(sh.dpy, "CLIPBOARD", False);
+  sh.utf8_string = XInternAtom(sh.dpy, "UTF8_STRING", False);
+  sh.paste_prop = XInternAtom(sh.dpy, "WEI_PASTE", False);
   sh.wm_delete = XInternAtom(sh.dpy, "WM_DELETE_WINDOW", False);
   XSetWMProtocols(sh.dpy, sh.win, &sh.wm_delete, 1);
   XMapWindow(sh.dpy, sh.win);
