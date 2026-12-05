@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: Canvas;
+  color: CanvasText;
+}
+
+body {
+  margin: 0;
+}
+
+#app {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 20px;
+}
+
+.ui-column {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ui-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.ui-panel {
+  border: 1px solid color-mix(in srgb, CanvasText 22%, transparent);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: color-mix(in srgb, Canvas 96%, CanvasText 4%);
+}
+
+.ui-panel-title {
+  margin: 0 0 2px;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.ui-label {
+  line-height: 1.35;
+}
+
+.ui-field {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.ui-field output {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, CanvasText 72%, transparent);
+}
+
+.ui-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ui-custom {
+  min-height: 120px;
+  border: 1px dashed color-mix(in srgb, CanvasText 35%, transparent);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, CanvasText 62%, transparent);
+  background:
+    linear-gradient(45deg, transparent 48%, color-mix(in srgb, CanvasText 8%, transparent) 49%, transparent 51%),
+    color-mix(in srgb, Canvas 97%, CanvasText 3%);
+  padding: 16px;
+  text-align: center;
+}
+
+/* Approximation of the Blender look. Real Blender behavior remains a native/canvas backend concern. */
+.look-blender {
+  accent-color: #4772b3;
+}
+
+input[type="range"].look-blender {
+  height: 22px;
+}
+
+input[type="range"].look-blender::-webkit-slider-runnable-track {
+  height: 18px;
+  border-radius: 3px;
+  background: linear-gradient(#3f3f3f, #2f2f2f);
+  border: 1px solid #555;
+}
+
+input[type="range"].look-blender::-webkit-slider-thumb {
+  margin-top: 1px;
+}

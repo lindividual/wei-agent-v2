@@ -1,0 +1,5 @@
+# Insert this bundle's single plugin row. The Host half serves the capture routes;
+# the Client half owns the composer entries and the sketch overlay.
+- insert:
+    - id: composer-capture
+      name: '@local/dsh-composer-capture'

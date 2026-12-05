@@ -14,3 +14,7 @@ eval/viewer.html
 .mooncakes/
 _build/
 wei/shell/macos/WeiShell/
+
+# Python virtualenvs and external source checkouts used by spikes
+.venv/
+spike/moonbit-bui/vendor/

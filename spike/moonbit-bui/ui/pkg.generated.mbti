@@ -1,0 +1,83 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "mado/moonbit_bui/ui"
+
+// Values
+pub fn app_tree_json(String) -> UiNode
+
+pub fn bui_plan(String) -> String
+
+pub fn bui_plan_json(UiNode) -> String
+
+pub fn button(String, String, look? : Look) -> UiNode
+
+pub fn checkbox(String, String, Bool, look? : Look) -> UiNode
+
+pub fn column(Array[UiNode]) -> UiNode
+
+pub fn custom(String, String) -> UiNode
+
+pub fn dropdown(String, Array[String], Double, look? : Look) -> UiNode
+
+pub fn initial_state() -> String
+
+pub fn initial_state_json() -> String
+
+pub fn label(String) -> UiNode
+
+pub fn number_slider(String, String, Double, Double, Double, Double, look? : Look) -> UiNode
+
+pub fn panel(String, Array[UiNode]) -> UiNode
+
+pub fn progress_bar(Double, look? : Look) -> UiNode
+
+pub fn reduce(String, String, Double, String) -> String
+
+pub fn reduce_state_json(String, String, Double, String) -> String
+
+pub fn row(Array[UiNode]) -> UiNode
+
+pub fn view(String) -> String
+
+pub fn view_json(String) -> String
+
+// Errors
+
+// Types and methods
+pub(all) enum Look {
+  Browser
+  Blender
+}
+
+pub(all) enum NodeKind {
+  Panel
+  Row
+  Column
+  Label
+  Button
+  Checkbox
+  NumberSlider
+  Dropdown
+  ProgressBar
+  Custom
+}
+
+pub(all) struct UiNode {
+  kind : NodeKind
+  id : String
+  text : String
+  look : Look
+  min : Double
+  max : Double
+  step : Double
+  value : Double
+  checked : Bool
+  items : Array[String]
+  children : Array[UiNode]
+}
+pub fn UiNode::new(NodeKind, id? : String, text? : String, look? : Look, min? : Double, max? : Double, step? : Double, value? : Double, checked? : Bool, items? : Array[String], children? : Array[Self]) -> Self
+pub fn UiNode::to_json(Self) -> Json
+pub fn UiNode::to_json_string(Self) -> String
+
+// Type aliases
+
+// Traits
