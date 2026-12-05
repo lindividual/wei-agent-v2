@@ -148,3 +148,43 @@ test "brief agent patch to missing empty-brief data is rejected" {
   assert_true(patch.errors.length() > 0)
   assert_true(patch.surface is None)
 }
+
+///|
+async test "live brief agent smoke obeys patch contract when key is provided" {
+  match @sys.get_env_var("WEI_LIVE_API_KEY") {
+    None => ()
+    Some(key) => {
+      let semantic : @kernel.BriefSurface = {
+        sections: [
+          {
+            id: "active",
+            title: "x",
+            entries: [
+              {
+                id: "task:t1",
+                kind: "task",
+                ref_id: "t1",
+                title: "整理周报",
+                body: "收集本周产出",
+                status: "执行中",
+              },
+            ],
+          },
+        ],
+      }
+      let parsed = @kernel.parse_a2ui_message(
+        @kernel.brief_a2ui_create_surface_json(semantic),
+      )
+      guard parsed.message is Some(@kernel.A2uiMessage::CreateSurface(base)) else {
+        fail("base surface")
+      }
+      let config = @kernel.ProviderConfig::new(
+        endpoint="https://api.deepseek.com",
+        api_key=key,
+        model="deepseek-chat",
+      )
+      let patch = @kernel.BriefAgent::new(config).generate(semantic, base)
+      assert_eq(patch.errors, [])
+    }
+  }
+}

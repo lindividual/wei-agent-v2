@@ -1,0 +1,192 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "daqing/sqlite"
+
+// Values
+pub const SQLITE_BLOB : Int32 = 4
+
+pub const SQLITE_DONE : Int32 = 101
+
+pub const SQLITE_FLOAT : Int32 = 2
+
+pub const SQLITE_INTEGER : Int32 = 1
+
+pub const SQLITE_LIMIT_ATTACHED : Int32 = 7
+
+pub const SQLITE_LIMIT_COLUMN : Int32 = 2
+
+pub const SQLITE_LIMIT_COMPOUND_SELECT : Int32 = 4
+
+pub const SQLITE_LIMIT_EXPR_DEPTH : Int32 = 3
+
+pub const SQLITE_LIMIT_FUNCTION_ARG : Int32 = 6
+
+pub const SQLITE_LIMIT_LENGTH : Int32 = 0
+
+pub const SQLITE_LIMIT_LIKE_PATTERN_LENGTH : Int32 = 8
+
+pub const SQLITE_LIMIT_SQL_LENGTH : Int32 = 1
+
+pub const SQLITE_LIMIT_TRIGGER_DEPTH : Int32 = 10
+
+pub const SQLITE_LIMIT_VARIABLE_NUMBER : Int32 = 9
+
+pub const SQLITE_LIMIT_VDBE_OP : Int32 = 5
+
+pub const SQLITE_NULL : Int32 = 5
+
+pub const SQLITE_OPEN_CREATE : Int32 = 0x00000004
+
+pub const SQLITE_OPEN_FULLMUTEX : Int32 = 0x00010000
+
+pub const SQLITE_OPEN_MEMORY : Int32 = 0x00000080
+
+pub const SQLITE_OPEN_NOMUTEX : Int32 = 0x00008000
+
+pub const SQLITE_OPEN_READONLY : Int32 = 0x00000001
+
+pub const SQLITE_OPEN_READWRITE : Int32 = 0x00000002
+
+pub const SQLITE_ROW : Int32 = 100
+
+pub const SQLITE_TEXT : Int32 = 3
+
+pub fn sqlite_bind_blob(Sqlite3Stmt, Int32, Bytes) -> Int32
+
+pub fn sqlite_bind_double(Sqlite3Stmt, Int32, Double) -> Int32
+
+pub fn sqlite_bind_int(Sqlite3Stmt, Int32, Int32) -> Int32
+
+pub fn sqlite_bind_int64(Sqlite3Stmt, Int32, Int64) -> Int32
+
+pub fn sqlite_bind_null(Sqlite3Stmt, Int32) -> Int32
+
+pub fn sqlite_bind_parameter_count(Sqlite3Stmt) -> Int32
+
+pub fn sqlite_bind_parameter_index(Sqlite3Stmt, Bytes) -> Int32
+
+pub fn sqlite_bind_parameter_name(Sqlite3Stmt, Int32) -> Bytes
+
+pub fn sqlite_bind_text(Sqlite3Stmt, Int32, Bytes) -> Int32
+
+pub fn sqlite_busy_timeout(Sqlite3, Int32) -> Int32
+
+pub fn sqlite_changes(Sqlite3) -> Int32
+
+pub fn sqlite_clear_bindings(Sqlite3Stmt) -> Int32
+
+pub fn sqlite_column_blob(Sqlite3Stmt, Int32) -> Bytes
+
+pub fn sqlite_column_bytes(Sqlite3Stmt, Int32) -> Int32
+
+pub fn sqlite_column_count(Sqlite3Stmt) -> Int32
+
+pub fn sqlite_column_double(Sqlite3Stmt, Int32) -> Double
+
+pub fn sqlite_column_int(Sqlite3Stmt, Int32) -> Int32
+
+pub fn sqlite_column_int64(Sqlite3Stmt, Int32) -> Int64
+
+pub fn sqlite_column_name(Sqlite3Stmt, Int32) -> Bytes
+
+pub fn sqlite_column_text(Sqlite3Stmt, Int32) -> Bytes
+
+pub fn sqlite_column_type(Sqlite3Stmt, Int32) -> Int32
+
+pub fn sqlite_db_filename(Sqlite3, Bytes) -> Bytes
+
+pub fn sqlite_db_readonly(Sqlite3, Bytes) -> Int32
+
+pub fn sqlite_errcode(Sqlite3) -> Int32
+
+pub fn sqlite_errmsg(Sqlite3) -> Bytes
+
+pub fn sqlite_errstr(Int32) -> Bytes
+
+pub fn sqlite_expanded_sql(Sqlite3Stmt) -> Bytes
+
+pub fn sqlite_extended_errcode(Sqlite3) -> Int32
+
+pub fn sqlite_finalize(Sqlite3Stmt) -> Unit
+
+pub fn sqlite_get_autocommit(Sqlite3) -> Int32
+
+pub fn sqlite_interrupt(Sqlite3) -> Unit
+
+pub fn sqlite_last_insert_rowid(Sqlite3) -> Int64
+
+pub fn sqlite_limit(Sqlite3, Int32, Int32) -> Int32
+
+pub fn sqlite_open_v2(Bytes, Int32, Bytes) -> Sqlite3
+
+pub fn sqlite_prepare(Sqlite3, Bytes) -> Sqlite3Stmt
+
+pub fn sqlite_sql(Sqlite3Stmt) -> Bytes
+
+pub fn sqlite_step(Sqlite3Stmt) -> Int32
+
+pub fn sqlite_stmt_is_null(Sqlite3Stmt) -> Int32
+
+pub fn sqlite_stmt_readonly(Sqlite3Stmt) -> Int32
+
+pub fn sqlite_total_changes(Sqlite3) -> Int32
+
+// Errors
+
+// Types and methods
+pub struct Database {
+  // private fields
+}
+pub fn Database::begin(Self) -> Bool
+pub fn Database::begin_exclusive(Self) -> Bool
+pub fn Database::begin_immediate(Self) -> Bool
+pub fn Database::busy_timeout(Self, Int32) -> Bool
+pub fn Database::changes(Self) -> Int32
+pub fn Database::close(Self) -> Unit
+pub fn Database::commit(Self) -> Bool
+pub fn Database::errcode(Self) -> Int32
+pub fn Database::errmsg(Self) -> Bytes
+pub fn Database::exec(Self, String) -> Bool
+pub fn Database::extended_errcode(Self) -> Int32
+pub fn Database::get_autocommit(Self) -> Bool
+pub fn Database::last_insert_rowid(Self) -> Int64
+pub fn Database::open(String) -> Self?
+pub fn Database::prepare(Self, String) -> Statement?
+pub fn Database::query(Self, String) -> Statement?
+pub fn Database::release(Self, String) -> Bool
+pub fn Database::rollback(Self) -> Bool
+pub fn Database::rollback_to(Self, String) -> Bool
+pub fn Database::savepoint(Self, String) -> Bool
+pub fn Database::total_changes(Self) -> Int32
+
+pub(all) enum SqlValue {
+  Null
+  Int(Int32)
+  Int64(Int64)
+  Double(Double)
+  Text(Bytes)
+  Blob(Bytes)
+}
+
+type Sqlite3
+
+type Sqlite3Stmt
+
+pub struct Statement {
+  // private fields
+}
+pub fn Statement::bind(Self, Int32, SqlValue) -> Bool
+pub fn Statement::bind_all(Self, Array[SqlValue]) -> Bool
+pub fn Statement::column(Self, Int32) -> SqlValue
+pub fn Statement::column_count(Self) -> Int32
+pub fn Statement::column_int(Self, Int32) -> Int32
+pub fn Statement::column_name(Self, Int32) -> String
+pub fn Statement::column_text(Self, Int32) -> Bytes
+pub fn Statement::execute(Self) -> Bool
+pub fn Statement::finalize(Self) -> Unit
+pub fn Statement::iter(Self) -> Iter[Self]
+pub fn Statement::reset(Self) -> Unit
+pub fn Statement::step(Self) -> Bool
+
+// Type aliases
+
+// Traits

@@ -118,16 +118,8 @@ fn unutf8(b : Bytes) -> String {
 }
 
 ///|
-let retained_statements : Array[@sqlite.Statement] = []
-
-///|
-// Work around daqing/sqlite native opaque-pointer ownership: dropping the
-// Statement wrapper makes MoonBit treat the sqlite3_stmt allocation as a
-// MoonBit object. Retain wrappers after explicit finalization until the
-// dependency is fixed/vendored.
 fn finalize_stmt(stmt : @sqlite.Statement) -> Unit {
   stmt.finalize()
-  retained_statements.push(stmt)
 }
 
 ///|

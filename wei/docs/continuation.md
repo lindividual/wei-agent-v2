@@ -278,3 +278,9 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 ### 2026-12-05 durable task restart recovery
 
 - Startup now requeues persisted Running tasks (clearing stale started/finished timestamps) and immediately pumps the task board. This matches checkpoint execution semantics: an interrupted task gets a new execution attempt rather than pretending the old process or HTTP round survived.
+
+### 2026-12-05 SQLite native FFI ownership fix
+
+- Root-caused the intermittent native memory corruption: `daqing/sqlite` declared raw `sqlite3`/`sqlite3_stmt` pointers as abstract MoonBit types instead of `#external` foreign handles. MoonBit therefore treated C allocations as MoonBit-managed objects; slow/large live responses merely made the corrupted heap visible.
+- Vendored `daqing/sqlite` 0.4.0 into `vendor/daqing-sqlite`, added `#external`, and removed the statement/database retention workaround. Three consecutive full kernel runs with a real DeepSeek brief-agent smoke passed 66/66.
+- The live smoke is opt-in through `WEI_LIVE_API_KEY` and never stores or prints the key.

@@ -1,4 +1,5 @@
 members = [
   "deng",
   "wei",
+  "vendor/daqing-sqlite",
 ]
