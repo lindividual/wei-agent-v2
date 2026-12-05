@@ -12,6 +12,8 @@ pub fn a2ui_path_binding(@json.Json) -> String?
 
 pub fn a2ui_path_value(@json.Json, String) -> @json.Json?
 
+pub fn apply_a2ui_message(A2uiSurface, A2uiMessage) -> (A2uiSurface?, Array[String])
+
 pub fn brief_a2ui_create_surface_json(BriefSurface) -> @json.Json
 
 pub fn brief_a2ui_surface_text(BriefSurface) -> String

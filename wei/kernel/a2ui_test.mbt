@@ -77,3 +77,28 @@ test "a2ui rejects unsupported actions and recursive templates" {
     @kernel.parse_a2ui_message_text(recursive_template).errors.length() > 0,
   )
 }
+
+///|
+test "a2ui lifecycle application updates components, data, and deletion" {
+  let parsed = @kernel.parse_a2ui_message_text(valid_surface_text())
+  guard parsed.message is Some(@kernel.A2uiMessage::CreateSurface(surface)) else {
+    fail("surface")
+  }
+  let update = @kernel.A2uiMessage::UpdateDataModel(
+    surface_id="brief",
+    path="/title",
+    value=Json::string("新标题"),
+  )
+  let (updated, errors) = @kernel.apply_a2ui_message(surface, update)
+  assert_eq(errors, [])
+  assert_eq(
+    @kernel.a2ui_path_value(updated.unwrap().data_model, "/title"),
+    Some(Json::string("新标题")),
+  )
+  let deleted = @kernel.apply_a2ui_message(
+    updated.unwrap(),
+    @kernel.A2uiMessage::DeleteSurface(surface_id="brief"),
+  )
+  assert_eq(deleted.1, [])
+  assert_true(deleted.0 is None)
+}
