@@ -8,18 +8,11 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
   let port = server.addr().port()
   group.spawn_bg(no_wait=true, () => {
     defer server.close()
-    for round = 1; round <= 3; round = round + 1 {
+    for ;; {
       let (conn, _addr) = server.accept()
       ignore(conn.read_request())
       let body = conn.read_all().text()
-      if round == 1 {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "text/event-stream",
-        })
-        conn.write(
-          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
-        )
-      } else if body.contains("workspace_read") {
+      if body.contains("workspace_read") {
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "application/json",
         })
@@ -46,12 +39,19 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
             ]),
           }).stringify(),
         )
-      } else {
+      } else if body.contains("call_dispatch") {
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "text/event-stream",
         })
         conn.write(
           "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+        )
+      } else {
+        conn.send_response(200, "OK", extra_headers={
+          "Content-Type": "text/event-stream",
+        })
+        conn.write(
+          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
         )
       }
       conn.end_response()
@@ -64,8 +64,10 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
 ///|
 async test "runtime foreground dispatch tool queues and pumps task" {
   let root = "/tmp/wei-runtime-task-tools"
-  ignore(@fs.remove_file(root + "/stream.db")) catch {
-    _ => ()
+  for suffix in ["", "-wal", "-shm"] {
+    ignore(@fs.remove_file(root + "/stream.db" + suffix)) catch {
+      _ => ()
+    }
   }
   ignore(@fs.create_dir(root)) catch {
     _ => ()
