@@ -305,3 +305,11 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 - Prompt assembly is topic-scoped: current-topic detail is retained, other annotated topics are reduced to title/summary indexes and their exact recent-message previews are excluded from tool context, and untopiced traffic is limited to a recent global suffix. The exact stream remains available through SQLite/search.
 - Long-context compression is summary-gated and pressure-gated: after 8000 characters, summarized topic ranges older than the recent 12-item suffix are replaced by durable summary lines. Empty summaries never cause compression.
 - Validation: kernel 81/81, app 29/29, `wei/shellmain` native check, `moon info && moon fmt`, `git diff --check`.
+
+### 2026-12-05 native click effect routing regression fix
+
+- Root-caused the acceptance failure where output/topic details stayed at 「正在读取…」 and refine appeared dead: `CanvasApp::tap` applied click messages directly to the canvas model, bypassing `WeiApp.dispatch`; pure state changed, but every click-owned effect was skipped. Keyboard submit/streaming worked because those paths already used `WeiApp.dispatch`.
+- `CanvasApp::tap_hit` now exposes hit resolution without mutation, and `WeiShellApp.tap` routes the hit message through effect-aware dispatch. The original `CanvasApp::tap` remains for simple framework consumers/tests.
+- Operational notices now render globally above the composer instead of only inside the chat scroll, so long-running actions such as topic refinement show immediate progress on every view.
+- Real X11 regression at `48274a3` passed: output detail rendered `RESULT.md`, topic detail loaded annotated messages, refine showed 「正在精炼话题…」 then persisted the refined title/summary, search input stayed in `global-search` with `draft_len=0`, and rename input stayed in `rename-topic`.
+- Validation: deng/core 16/16, app 31/31, kernel 81/81, `wei/shellmain` native check, `moon info && moon fmt`, `git diff --check`.
