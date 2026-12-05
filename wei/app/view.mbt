@@ -824,6 +824,40 @@ fn search_hit_row(hit : @kernel.SearchHit) -> @core.Node[Msg] {
 }
 
 ///|
+
+///|
+/// Scroll position is ephemeral per page identity, not global. Search may keep
+/// its position while a detail opens, but the detail itself must start at top.
+fn page_scroll_key(model : AppModel) -> String {
+  if model.search_active {
+    return "search"
+  }
+  match (model.selected_workspace_task, model.selected_workspace_path) {
+    (Some(task_id), Some(path)) => return "workspace:" + task_id + ":" + path
+    _ => ()
+  }
+  if model.active_view is Tasks {
+    match model.selected_task {
+      Some(id) => return "task:" + id
+      None => return "tasks"
+    }
+  }
+  if model.active_view is Topics {
+    match model.selected_topic {
+      Some(id) => return "topic:" + id
+      None => return "topics"
+    }
+  }
+  if model.active_view is Outputs {
+    match model.selected_output {
+      Some(id) => return "output:" + id
+      None => return "outputs"
+    }
+  }
+  "brief"
+}
+
+///|
 fn page_layer(model : AppModel) -> @core.Node[Msg] {
   let active = model.active_view
   let fixed_content : Array[@core.Node[Msg]] = []
@@ -992,7 +1026,7 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
           @core.Prop::Gap(8.0),
           @core.Prop::Padding(8.0),
         ]),
-        key="page-content",
+        key=page_scroll_key(model),
         props=[
           @core.Prop::Width(@core.Size::Fill),
           @core.Prop::Height(@core.Size::Fill),

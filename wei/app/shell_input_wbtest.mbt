@@ -55,3 +55,20 @@ test "shell tap routes click messages through effect-aware dispatch" {
   @shell.ShellApp::tap(shell, x + 1.0, y + 1.0)
   assert_eq(app.get_model().notice, "话题精炼运行时尚未配置。")
 }
+
+///|
+test "page scroll key isolates search from detail pages" {
+  let base = AppModel::new()
+  assert_eq(page_scroll_key(base), "brief")
+  let searching = { ..base, search_active: true, }
+  assert_eq(page_scroll_key(searching), "search")
+  let detail = {
+    ..searching,
+    search_active: false,
+    active_view: AppView::Tasks,
+    selected_task: Some("t1"),
+    selected_workspace_task: Some("t1"),
+    selected_workspace_path: Some("RESULT.md"),
+  }
+  assert_eq(page_scroll_key(detail), "workspace:t1:RESULT.md")
+}
