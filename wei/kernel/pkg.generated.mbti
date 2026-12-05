@@ -482,6 +482,7 @@ pub fn TopicBoard::add_range(Self, String, start_item_id~ : String, end_item_id~
 pub fn TopicBoard::add_recent_messages(Self, String, Int32) -> TopicRange raise
 pub fn TopicBoard::create(Self, title~ : String, summary? : String, last_n? : Int32, start_item_id? : String, end_item_id? : String) -> Topic raise
 pub fn TopicBoard::get(Self, String) -> Topic? raise
+pub fn TopicBoard::items(Self, String) -> Array[Item] raise
 pub fn TopicBoard::list(Self) -> Array[Topic] raise
 pub fn TopicBoard::new(Storage, clock~ : () -> Int64) -> Self
 pub fn TopicBoard::rename(Self, String, String) -> Topic raise
