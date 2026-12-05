@@ -1,4 +1,4 @@
-import { start, dispatch_event } from '../_build/js/debug/build/web/web.js';
+import { start, dispatch_event } from '../../_build/js/debug/build/wei/deng/web/web.js';
 
 // id → DOM node mirror. This file is the framework's visual debugger:
 // it applies the real op protocol, so what you see is what the
