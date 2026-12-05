@@ -31,6 +31,7 @@ fn fake_frame(submitted : Bool) -> @core.Frame {
       ),
     ],
     input: None,
+    motions: [],
   }
 }
 
