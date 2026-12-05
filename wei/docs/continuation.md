@@ -313,3 +313,12 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 - Operational notices now render globally above the composer instead of only inside the chat scroll, so long-running actions such as topic refinement show immediate progress on every view.
 - Real X11 regression at `48274a3` passed: output detail rendered `RESULT.md`, topic detail loaded annotated messages, refine showed 「正在精炼话题…」 then persisted the refined title/summary, search input stayed in `global-search` with `draft_len=0`, and rename input stayed in `rename-topic`.
 - Validation: deng/core 16/16, app 31/31, kernel 81/81, `wei/shellmain` native check, `moon info && moon fmt`, `git diff --check`.
+
+### 2026-12-05 search scrolling, task truthfulness, and real XIM input
+
+- Main page content now lives in a keyed scroll container, while the global search input remains fixed outside it. Scroll keys are page-identity-specific (`search`, topic/task/output/workspace detail), so deep search results can be reached without detail pages inheriting a negative offset.
+- Task execution snapshots refresh immediately after `start_ready` persists Running. Runner completion notices now inspect the final durable task row: cancelled tasks report 「任务已取消」 rather than a false 「任务完成」.
+- Focused X11 regression passed on `3d358bc`: long search results scrolled with real wheel input, a workspace hit opened with its detail top visible, running status appeared promptly, steer wrote only `task_steps`, and cancellation stayed truthful in UI/SQLite/notice.
+- X11 XIM attachment was fixed by initializing locale modifiers (`setlocale` + `XSetLocaleModifiers`) and calling `XFilterEvent` before application key handling. Without those two pieces XIM could appear configured while every key bypassed the input method.
+- Real IBus/libpinyin validation passed on `bbb1695`: `nihao` was consumed by IBus, the IBus candidate window appeared, and Space committed 「你好」 into the composer through real X11 keystrokes. This is not debug-bridge injection.
+- Remaining input gap: in-app preedit/candidate UI (`XIMPreeditNothing|XIMStatusNothing` currently delegates presentation to IBus), Fcitx validation, and end-to-end submit-after-IME coverage.
