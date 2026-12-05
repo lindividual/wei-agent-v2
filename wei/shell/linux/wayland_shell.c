@@ -56,9 +56,10 @@ typedef struct {
   char input_text[INPUT_CAP];
   int input_active;
   double pointer_x, pointer_y;
+  int wake_pipe[2];
 } Shell;
 
-static Shell sh = {0};
+static Shell sh = { .wake_pipe = {-1, -1} };
 
 #include "linux_shell_common_impl.h"
 
@@ -442,34 +443,16 @@ int32_t wei_shell_init(void) {
   xdg_toplevel_set_title(sh.toplevel, "Wei Wayland");
   wl_surface_commit(sh.surface);
   wl_display_roundtrip(sh.display);
+  if (pipe(sh.wake_pipe) == 0) {
+    fcntl(sh.wake_pipe[0], F_SETFL, O_NONBLOCK);
+    fcntl(sh.wake_pipe[1], F_SETFL, O_NONBLOCK);
+  }
   for (int i = 0; i < BUFFER_COUNT; i++) create_buffer(&sh.buffers[i]);
   wl_display_roundtrip(sh.display);
   return 0;
 }
 
-int32_t wei_shell_poll(int32_t timeout_ms) {
-  if (!sh.open) return 1;
-  int capped = timeout_ms >= 0 && timeout_ms < 20 ? timeout_ms : 20;
-  long long deadline = monotonic_ms() + capped;
-  int fd = wl_display_get_fd(sh.display);
-  while (monotonic_ms() < deadline) {
-    wl_display_dispatch_pending(sh.display);
-    wl_display_flush(sh.display);
-    if (!sh.open) return 1;
-    long long remain = deadline - monotonic_ms();
-    if (remain <= 0) break;
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(fd, &rfds);
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = remain > 2 ? 2000 : (suseconds_t)remain * 1000;
-    int ready = select(fd + 1, &rfds, NULL, NULL, &tv);
-    if (ready > 0) {
-      if (wl_display_dispatch(sh.display) < 0) return 1;
-    }
-  }
-  wl_display_dispatch_pending(sh.display);
+static void draw_if_ready(void) {
   if (sh.redraw_needed) {
     perf_draw_begin();
     if (draw_frame(1)) {
@@ -477,7 +460,7 @@ int32_t wei_shell_poll(int32_t timeout_ms) {
       sh.redraw_needed = 0;
     } else {
       perf.redraw_waits++;
-      return 0;
+      return;
     }
   }
   if (deng_dirty()) {
@@ -492,12 +475,54 @@ int32_t wei_shell_poll(int32_t timeout_ms) {
       perf_draw_success(0);
     }
   }
+}
+
+int32_t wei_shell_poll(int32_t timeout_ms) {
+  if (!sh.open) return 1;
+  int capped = timeout_ms >= 0 && timeout_ms < 20 ? timeout_ms : 20;
+  long long deadline = monotonic_ms() + capped;
+  int fd = wl_display_get_fd(sh.display);
+  while (monotonic_ms() < deadline) {
+    wl_display_dispatch_pending(sh.display);
+    wl_display_flush(sh.display);
+    if (!sh.open) return 1;
+    draw_if_ready();
+    long long remain = deadline - monotonic_ms();
+    if (remain <= 0) break;
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(fd, &rfds);
+    int maxfd = fd;
+    if (sh.wake_pipe[0] >= 0) {
+      FD_SET(sh.wake_pipe[0], &rfds);
+      if (sh.wake_pipe[0] > maxfd) maxfd = sh.wake_pipe[0];
+    }
+    struct timeval tv;
+    tv.tv_sec = 0;
+    tv.tv_usec = remain > 2 ? 2000 : (suseconds_t)remain * 1000;
+    int ready = select(maxfd + 1, &rfds, NULL, NULL, &tv);
+    if (ready > 0) {
+      if (sh.wake_pipe[0] >= 0 && FD_ISSET(sh.wake_pipe[0], &rfds)) {
+        char wake_buf[64];
+        while (read(sh.wake_pipe[0], wake_buf, sizeof(wake_buf)) > 0) {}
+        // Let the async runtime execute the work that requested the wakeup;
+        // otherwise non-Wayland input can sit behind the 20ms poll cap.
+        break;
+      }
+      if (FD_ISSET(fd, &rfds) && wl_display_dispatch(sh.display) < 0) return 1;
+    }
+  }
+  wl_display_dispatch_pending(sh.display);
+  draw_if_ready();
   return 0;
 }
 
 void wei_shell_wakeup(void) {
-  // Poll is capped at 20 ms, same as the X11 spike. Production should use
-  // eventfd/pipe integration so streaming updates do not wait for the cap.
+  if (sh.wake_pipe[1] >= 0) {
+    char byte = 1;
+    ssize_t ignored = write(sh.wake_pipe[1], &byte, 1);
+    (void)ignored;
+  }
 }
 
 void wei_shell_terminate(void) {

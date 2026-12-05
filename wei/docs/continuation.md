@@ -350,3 +350,7 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 - The remaining fps ceiling was not rendering: the X11 shell checked `deng_dirty` only after a poll slice capped at 20ms, so even sub-millisecond rasterization committed at roughly 50fps. The no-op wakeup path also left non-X11 async work (debug bridge, sockets, timers) queued until that cap.
 - `wei-x11` now draws dirty frames inside the poll loop and uses a nonblocking wakeup pipe. When the async runtime signals readiness, the shell returns control immediately so the runtime can execute that work before the next frame pull.
 - Focused validation: 180 persistent-debug-bridge wheel events at 59.998Hz produced 180/180 drawn frames, 0 skipped, 180 motion frames. Frame timestamp deltas over the run were mean 16.666ms, p50 16.692ms, p90 16.910ms, max 17.697ms; final-frame costs were `pullMs≈0.528`, `drawMs≈0.241`, `raster≈0.177`, `present≈0.063`, `ackLatency≈0.769`. The internal fps EMA was 59.825.
+
+### 2026-12-05 Wayland event-loop wakeup parity
+
+- `wei-wayland` now has the same nonblocking wakeup-pipe scheduling shape as X11 and draws dirty/retry frames inside the poll loop rather than only after the 20ms cap. This is build-validated only; Wayland motion-aware partial rendering remains unimplemented because its rotating wl_buffers do not preserve the previous frame in a single reusable back buffer.
