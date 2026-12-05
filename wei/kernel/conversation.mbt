@@ -121,10 +121,24 @@ fn assemble_messages(
   if system_prompt != "" {
     msgs.push(Json::object({ "role": "system", "content": system_prompt }))
   }
-  match task_tools {
-    Some(tools) =>
+  let compression = match task_tools {
+    Some(tools) => {
       msgs.push(Json::object({ "role": "system", "content": tools.context() }))
-    None => ()
+      match tools.topics {
+        Some(board) => board.compression_projection(items)
+        None => { item_ids: [], lines: [], }
+      }
+    }
+    None => { item_ids: [], lines: [], }
+  }
+  if compression.lines.length() > 0 {
+    msgs.push(
+      Json::object({
+        "role": "system",
+        "content": "早期话题已按精炼摘要压缩；原文仍在 SQLite 与 search 工具中，不要假装记得未列出的细节。\n" +
+        compression.lines.join("\n"),
+      }),
+    )
   }
   for item in items {
     let role = match item.kind {
@@ -133,6 +147,9 @@ fn assemble_messages(
     }
     // a failed or empty assistant turn contributes nothing but noise
     if item.text.trim(chars=" \t\r\n") == "" {
+      continue
+    }
+    if compression.item_ids.iter().any(fn(id) { id == item.id }) {
       continue
     }
     msgs.push(

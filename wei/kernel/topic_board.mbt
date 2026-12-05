@@ -280,6 +280,71 @@ pub fn TopicBoard::items(
 }
 
 ///|
+#derive(Show, Debug)
+pub(all) struct TopicCompression {
+  item_ids : Array[String]
+  lines : Array[String]
+}
+
+///|
+/// Select older stream items whose exact text may be replaced by durable
+/// topic summaries. The stream itself is never rewritten; this is only a
+/// prompt projection. Compression activates only under character pressure,
+/// keeps a contiguous recent suffix verbatim, and never invents a summary
+/// for a topic whose summary is empty.
+pub fn TopicBoard::compression_projection(
+  self : TopicBoard,
+  items : Array[Item],
+  keep_recent~ : Int32 = 12,
+  min_chars~ : Int32 = 8000,
+) -> TopicCompression noraise {
+  let empty = { item_ids: [], lines: [], }
+  let mut total_chars = 0
+  for item in items {
+    total_chars = total_chars + item.text.length()
+  }
+  if total_chars < min_chars || items.length() <= keep_recent {
+    return empty
+  }
+  let topics = self.list() catch { _ => return empty }
+  let cutoff = items.length() - keep_recent
+  let compressed : Array[String] = []
+  let lines : Array[String] = []
+  for topic in topics {
+    let summary = topic.summary.trim(chars=" \t\r\n").to_string()
+    if summary == "" {
+      continue
+    }
+    let ranges = self.storage.topic_ranges(topic.id) catch { _ => [] }
+    let mut used = false
+    for range in ranges {
+      match
+        (
+          item_position(items, range.start_item_id),
+          item_position(items, range.end_item_id),
+        ) {
+        (Some(start), Some(end_)) =>
+          if start <= end_ {
+            for index, item in items {
+              if index >= start && index <= end_ && index < cutoff {
+                if !compressed.iter().any(fn(id) { id == item.id }) {
+                  compressed.push(item.id)
+                  used = true
+                }
+              }
+            }
+          }
+        _ => ()
+      }
+    }
+    if used {
+      lines.push("- " + topic.title + "：" + summary)
+    }
+  }
+  { item_ids: compressed, lines, }
+}
+
+///|
 pub fn TopicBoard::rename(
   self : TopicBoard,
   topic_id : String,

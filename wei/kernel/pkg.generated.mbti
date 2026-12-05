@@ -494,6 +494,7 @@ pub(all) struct TopicBoard {
 }
 pub fn TopicBoard::add_range(Self, String, start_item_id~ : String, end_item_id~ : String) -> TopicRange raise
 pub fn TopicBoard::add_recent_messages(Self, String, Int32) -> TopicRange raise
+pub fn TopicBoard::compression_projection(Self, Array[Item], keep_recent? : Int32, min_chars? : Int32) -> TopicCompression
 pub fn TopicBoard::create(Self, title~ : String, summary? : String, last_n? : Int32, start_item_id? : String, end_item_id? : String) -> Topic raise
 pub fn TopicBoard::get(Self, String) -> Topic? raise
 pub fn TopicBoard::items(Self, String) -> Array[Item] raise
@@ -502,6 +503,12 @@ pub fn TopicBoard::merge(Self, String, String) -> Topic raise
 pub fn TopicBoard::new(Storage, clock~ : () -> Int64) -> Self
 pub fn TopicBoard::rename(Self, String, String) -> Topic raise
 pub fn TopicBoard::set_status(Self, String, TopicStatus) -> Topic raise
+
+#derive(Show, @debug.Debug)
+pub(all) struct TopicCompression {
+  item_ids : Array[String]
+  lines : Array[String]
+}
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct TopicRange {

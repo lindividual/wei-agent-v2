@@ -142,3 +142,46 @@ test "topic merge moves ranges and tasks then removes the source topic" {
   assert_eq(detail[2].id, items[3].id)
   assert_eq(storage.get_task(task.id).unwrap().topic_id, Some(target.id))
 }
+
+///|
+test "topic compression selects only older summarized range items" {
+  let storage = @kernel.Storage::open(":memory:")
+  let topics = @kernel.TopicBoard::new(storage, clock=fn() { 1000L })
+  let items : Array[@kernel.Item] = []
+  for i = 1; i <= 14; i = i + 1 {
+    let item = @kernel.Item::new(
+      id="i" + i.to_string(),
+      kind=if i % 2 == 1 {
+        @kernel.ItemKind::User
+      } else {
+        @kernel.ItemKind::Assistant
+      },
+      text="消息" + i.to_string(),
+      created_at_ms=i.to_int64(),
+    )
+    items.push(item)
+    storage.insert(item)
+  }
+  let topic = topics.create(
+    title="合同审查",
+    summary="已确认三处付款风险",
+  )
+  ignore(topics.add_range(topic.id, start_item_id="i1", end_item_id="i4"))
+  let compression = topics.compression_projection(
+    items,
+    keep_recent=4,
+    min_chars=1,
+  )
+  assert_eq(compression.item_ids.length(), 4)
+  assert_true(compression.item_ids.iter().any(fn(id) { id == "i1" }))
+  assert_true(compression.item_ids.iter().any(fn(id) { id == "i4" }))
+  assert_false(compression.item_ids.iter().any(fn(id) { id == "i5" }))
+  assert_eq(compression.lines.length(), 1)
+  assert_true(compression.lines[0].contains("已确认三处付款风险"))
+  let small = topics.compression_projection(
+    items,
+    keep_recent=4,
+    min_chars=8000,
+  )
+  assert_eq(small.item_ids.length(), 0)
+}
