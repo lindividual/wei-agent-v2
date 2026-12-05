@@ -149,4 +149,4 @@ repaint 证据必须分级，不能把后一层 claim 建立在前一层上：
 
 当前 v2 **没有 Linux 生产 shell 后端**；Linux/headless 契约通过不等于 Linux 用户可用。不要把 macOS 当唯一验证路径，也不要用浏览器 shell 偷换目标（仓库既有架构文档明确排斥浏览器 HTML 渲染作为产品前端）。
 
-正确方向是把 v2 display-list shell 接到 **BUI Linux/X11/Wayland 后端**：旧 `wei-agent/bui` prototype 已验证过所有权分层（MoonBit 拥有 UI/agent，BUI 只拥有 pixels/input）；BUI 的 `canvas`/`custom` node 能承载 rect/text/roundrect display list，窗口 host 支持 Linux。下一 slice 应实现 in-process BUI shell、接 `draw_ack`，再用 X11/Wayland 截图做 L3 验证。
+正确方向是 **Linux 原生 shell**：与 macOS 一样，shell 只拥有窗口、事件泵、文本/绘制和输入，MoonBit 继续拥有语义、hit testing 与 display-list/repaint 契约。Linux 没有单一“系统 toolkit”，具体可在 X11/Wayland + Cairo/Pango 或 GTK/Qt 之间评估，但不应把 BUI 当产品后端；旧 `wei-agent/bui` prototype 只能作为所有权分层参考。下一 slice 应先做 Linux native shell 技术选型与最小 spike、接 `draw_ack`，再用 X11/Wayland 截图做 L3 验证。
