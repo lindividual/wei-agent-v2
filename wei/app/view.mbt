@@ -214,12 +214,41 @@ fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
 }
 
 ///|
+fn output_row(output : @kernel.Output) -> @core.Node[Msg] {
+  @core.column(
+    [
+      @core.text(output.title, props=[
+        @core.Prop::FontSize(15.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink),
+      ]),
+      @core.text(output.kind + " · " + output.path, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed(output.id)
+}
+
+///|
 fn page_layer(model : AppModel) -> @core.Node[Msg] {
   let active = model.active_view
   let content : Array[@core.Node[Msg]] = []
   if active == Tasks && model.tasks.length() > 0 {
     for task in model.tasks {
       content.push(task_row(task))
+    }
+  } else if active == Outputs && model.outputs.length() > 0 {
+    for output in model.outputs {
+      content.push(output_row(output))
     }
   } else {
     content.push(

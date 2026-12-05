@@ -164,4 +164,16 @@ test "task submission consumes draft and task snapshots populate model" {
   app.dispatch(@app.Msg::TasksLoaded([task]))
   assert_eq(app.get_model().tasks.length(), 1)
   assert_eq(app.get_model().tasks[0].title, "整理一份周报")
+  let output : @kernel.Output = {
+    id: "o1",
+    task_id: "t1",
+    topic_id: None,
+    title: "周报结果",
+    path: "desk/tasks/t1/RESULT.md",
+    kind: "markdown",
+    created_at_ms: 2L,
+  }
+  app.dispatch(@app.Msg::OutputsLoaded([output]))
+  assert_eq(app.get_model().outputs.length(), 1)
+  assert_eq(app.get_model().outputs[0].path, "desk/tasks/t1/RESULT.md")
 }

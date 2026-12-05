@@ -33,6 +33,7 @@ pub(all) enum AppView {
 pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
+  outputs : Array[@kernel.Output]
   draft : String
   active_view : AppView
   dock_active : Bool
@@ -47,6 +48,7 @@ pub fn AppModel::new() -> AppModel {
   {
     items: [],
     tasks: [],
+    outputs: [],
     draft: "",
     active_view: Brief,
     dock_active: false,
@@ -68,6 +70,7 @@ pub(all) enum Msg {
   SubmitComposer
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
+  OutputsLoaded(Array[@kernel.Output])
   ActivateDock
   /// escape key, the ✕ button and mask taps all mean the same thing —
   /// one message, because the state machine must not care which
@@ -115,6 +118,7 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
         { ..model, draft: "", }
       }
     TasksLoaded(tasks) => { ..model, tasks, }
+    OutputsLoaded(outputs) => { ..model, outputs, }
     ItemAppended(id~, is_user~, text~) => {
       let items = model.items.copy()
       items.push({

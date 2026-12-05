@@ -59,6 +59,10 @@ fn refresh_task_snapshot(app : WeiApp, runner : @kernel.TaskRunner) -> Unit {
     Some(tasks) => app.canvas.dispatch(Msg::TasksLoaded(tasks))
     None => app.canvas.dispatch(Msg::NoticeMsg("任务列表读取失败。"))
   }
+  match (Some(runner.board.storage.list_outputs()) catch { _ => None }) {
+    Some(outputs) => app.canvas.dispatch(Msg::OutputsLoaded(outputs))
+    None => app.canvas.dispatch(Msg::NoticeMsg("产出列表读取失败。"))
+  }
 }
 
 ///|
@@ -155,7 +159,9 @@ pub fn compose(root : String) -> WeiApp raise {
       let conv = @kernel.Conversation::open(root + "/stream.db", config, clock~)
       let board = @kernel.TaskBoard::new(conv.storage, clock~)
       let runner = @kernel.TaskRunner::new(board, config, root~, clock~)
-      WeiApp::new(Some(conv), tasks=Some(runner))
+      let app = WeiApp::new(Some(conv), tasks=Some(runner))
+      refresh_task_snapshot(app, runner)
+      app
     }
     None => WeiApp::new(None) // unconfigured: the setup flow is a later slice
   }
