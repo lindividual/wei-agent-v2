@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/select.h>
+#include <locale.h>
 
 #include "linux_shell_common.h"
 
@@ -141,6 +142,9 @@ static void receive_paste(XSelectionEvent *ev) {
 }
 
 static void process_event(XEvent *ev) {
+  // Input methods own the key stream before the application does. Without
+  // filtering here XIM connects but every key bypasses the composer.
+  if (XFilterEvent(ev, None)) return;
   switch (ev->type) {
     case Expose:
       (void)draw_frame(0);
@@ -250,11 +254,18 @@ int32_t wei_shell_init(void) {
   sh.paste_prop = XInternAtom(sh.dpy, "WEI_PASTE", False);
   sh.wm_delete = XInternAtom(sh.dpy, "WM_DELETE_WINDOW", False);
   XSetWMProtocols(sh.dpy, sh.win, &sh.wm_delete, 1);
+  // XIM discovery is locale-dependent. Without these two calls XOpenIM
+  // ignores XMODIFIERS on a stock Xlib client and input methods never attach.
+  setlocale(LC_ALL, "");
+  XSetLocaleModifiers("");
   sh.im = XOpenIM(sh.dpy, NULL, NULL, NULL);
   if (sh.im) {
     sh.ic = XCreateIC(sh.im, XNInputStyle,
                       XIMPreeditNothing | XIMStatusNothing, XNClientWindow,
                       sh.win, XNFocusWindow, sh.win, NULL);
+  }
+  if (getenv("WEI_DEBUG_INPUT")) {
+    fprintf(stderr, "input-method im=%p ic=%p\n", (void *)sh.im, (void *)sh.ic);
   }
   XMapWindow(sh.dpy, sh.win);
   sh.surface = cairo_xlib_surface_create(sh.dpy, sh.win, DefaultVisual(sh.dpy, sh.screen), sh.width, sh.height);
