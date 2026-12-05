@@ -111,3 +111,42 @@
 2. 仍可改进但非本次根因：submit 语义上依赖异步任务启动后才 append user item，`items:1` 外部不可观测；如要极致及时/语义清晰，可考虑 submit 同步乐观插入用户 item。
 3. 输入/IME 吞字仍是独立问题。已做合理加固：`applyFrame` 只在 rect 变化时重设 `input.frame`，避免每帧扰动 field editor。System Events 快速键入在中文输入源下结果受 IME 组合态影响，不能据此单独定性；下一步需要专门做 IME 组合态事件级实验。
 4. 测试基线：`moon test --target native` 53/53 绿；macOS shell build 现在编译失败会真实失败，不再假阳性。
+
+## 2026-12-05 上午：跨平台 repaint 契约仪表（Linux 可测，像素证据分级）
+
+### 契约分层
+
+repaint 证据必须分级，不能把后一层 claim 建立在前一层上：
+
+1. **L0 语义状态**：submit 已处理；model 已包含 user/assistant item。跨平台。
+2. **L1 框架重绘契约**：事件进入 shell、dirty 标记、frame pull begin/end、frame seq。跨平台。
+3. **L2 后端绘制执行**：真实后端执行完某一帧 display list 后回调 `deng_draw_ack(frame_seq)`。这层证明“后端绘制代码跑了”，跨平台契约相同，但每个后端必须真的接 hook。
+4. **L3 合成器/屏幕像素**：操作系统 compositor 把窗口像素呈现给用户。平台相关；只能由 macOS 截图、Linux X11/Wayland 截图或等价像素证据验证。
+
+`draw_ack` 不是 L3；`frame` debug 查询也不是重绘（它是 observation，不清 dirty）。
+
+### 已实现
+
+- `deng/shell/paint_probe.mbt`：单调事件序列、毫秒时间戳、frame seq、invalidation/dirty/frame/draw counters；`paint_report` / `reset_paint_probe` 经 debug bridge 暴露。
+- `wei/app` 对 `ItemAppended` 打语义标记：`model_item_appended:user` / `assistant`。
+- macOS shell 解析 frame `seq`，`draw(_:)` 末尾回调 `deng_draw_ack`。
+- `submit_burst.mbtx` 输出统一 `PAINT_EVENT kind=... t=... frame=...` 时间轴。
+
+### Linux/headless 验证结果
+
+- `moon test --target native deng/shell`：1/1 通过。测试用 fake shell backend 验证顺序：`shell_enter → dirty → shell_exit → frame_pull_begin → frame_pull_end → draw_ack`，并验证重复 invalidate 只产生一次 dirty transition。
+- `moon test --target native wei/app`：6/6 通过，包含 user/assistant semantic paint marks。
+- `moon check --target native wei/shellmain`：0 errors。
+- macOS `wei/shell/macos/build.sh`：构建通过。
+
+### macOS 实证现场（部分有效）
+
+`/tmp/wei-paintprobe-102158` 运行中 probe 本身工作：submit/dirty/frame pull 同在 `t=472ms`，frame pull end `t=473ms`，`draw_ack frame=1` `t=474ms`。这证明 AppKit 后端 hook 真实被调用。
+
+该运行**不能**作为用户气泡语义/像素结论：`WEI_HOME` 是空隔离目录，state 一直 `items:0`；窗口级 `screencapture -l<wid>` 全部失败（全屏截图可成功，窗口在 CGWindowList 中也确实 onscreen）。因此它只证明 L1/L2 仪表链路，不证明 L3。
+
+### Linux 真实像素缺口与正确方向
+
+当前 v2 **没有 Linux 生产 shell 后端**；Linux/headless 契约通过不等于 Linux 用户可用。不要把 macOS 当唯一验证路径，也不要用浏览器 shell 偷换目标（仓库既有架构文档明确排斥浏览器 HTML 渲染作为产品前端）。
+
+正确方向是把 v2 display-list shell 接到 **BUI Linux/X11/Wayland 后端**：旧 `wei-agent/bui` prototype 已验证过所有权分层（MoonBit 拥有 UI/agent，BUI 只拥有 pixels/input）；BUI 的 `canvas`/`custom` node 能承载 rect/text/roundrect display list，窗口 host 支持 Linux。下一 slice 应实现 in-process BUI shell、接 `draw_ack`，再用 X11/Wayland 截图做 L3 验证。
