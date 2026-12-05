@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <sys/select.h>
 #include <locale.h>
+#include <fcntl.h>
 
 #include "linux_shell_common.h"
 
@@ -36,9 +37,10 @@ typedef struct {
   int paste_pending;
   XIM im;
   XIC ic;
+  int wake_pipe[2];
 } Shell;
 
-static Shell sh = {0};
+static Shell sh = { .wake_pipe = {-1, -1} };
 
 #include "linux_shell_common_impl.h"
 
@@ -399,10 +401,24 @@ int32_t wei_shell_init(void) {
     fprintf(stderr, "input-method im=%p ic=%p\n", (void *)sh.im, (void *)sh.ic);
   }
   XMapWindow(sh.dpy, sh.win);
+  if (pipe(sh.wake_pipe) == 0) {
+    fcntl(sh.wake_pipe[0], F_SETFL, O_NONBLOCK);
+    fcntl(sh.wake_pipe[1], F_SETFL, O_NONBLOCK);
+  }
   sh.surface = cairo_xlib_surface_create(sh.dpy, sh.win, DefaultVisual(sh.dpy, sh.screen), sh.width, sh.height);
   ensure_back_buffer();
   XFlush(sh.dpy);
   return 0;
+}
+
+static void draw_if_dirty(void) {
+  if (!deng_dirty()) return;
+  perf_pull_begin();
+  pull_frame();
+  perf_pull_end(sh.width, sh.height, sh.ncmds);
+  perf_draw_begin();
+  if (draw_frame(1)) perf_draw_success(0);
+  else perf_draw_skip();
 }
 
 int32_t wei_shell_poll(int32_t timeout_ms) {
@@ -417,30 +433,47 @@ int32_t wei_shell_poll(int32_t timeout_ms) {
       process_event(&ev);
     }
     if (!sh.open) return 1;
+    // Draw inside the event-loop slice rather than only after poll returns.
+    // Checking only at the end imposed the 20ms poll cap on every frame and
+    // made even a sub-millisecond renderer commit at roughly 50fps.
+    draw_if_dirty();
     long long remain = deadline - monotonic_ms();
     if (remain <= 0) break;
     fd_set rfds;
     FD_ZERO(&rfds);
     FD_SET(fd, &rfds);
+    int maxfd = fd;
+    if (sh.wake_pipe[0] >= 0) {
+      FD_SET(sh.wake_pipe[0], &rfds);
+      if (sh.wake_pipe[0] > maxfd) maxfd = sh.wake_pipe[0];
+    }
     struct timeval tv;
     tv.tv_sec = 0;
     tv.tv_usec = remain > 2 ? 2000 : (suseconds_t)remain * 1000;
-    select(fd + 1, &rfds, NULL, NULL, &tv);
+    select(maxfd + 1, &rfds, NULL, NULL, &tv);
+    if (sh.wake_pipe[0] >= 0 && FD_ISSET(sh.wake_pipe[0], &rfds)) {
+      char wake_buf[64];
+      while (read(sh.wake_pipe[0], wake_buf, sizeof(wake_buf)) > 0) {}
+      // Return control to the async runtime so it can run the socket/timer
+      // work that requested the wakeup. Merely waking Xlib's select and then
+      // continuing to the original deadline still leaves input queued for up
+      // to 20ms because the runtime never gets a chance to execute it.
+      break;
+    }
   }
-  if (deng_dirty()) {
-    perf_pull_begin();
-    pull_frame();
-    perf_pull_end(sh.width, sh.height, sh.ncmds);
-    perf_draw_begin();
-    if (draw_frame(1)) perf_draw_success(0);
-    else perf_draw_skip();
-  }
+  draw_if_dirty();
   return 0;
 }
 
 void wei_shell_wakeup(void) {
-  // Poll is capped at 20 ms, as on macOS. A pipe/runloop-source wakeup is the
-  // production refinement; this spike keeps wakeup effect-free and nonblocking.
+  // The async runtime calls this from its waiting thread when non-X11 work
+  // (timers, streaming sockets, debug bridge input) becomes runnable. Wake
+  // the select immediately; otherwise input can wait for the 20ms poll cap.
+  if (sh.wake_pipe[1] >= 0) {
+    char byte = 1;
+    ssize_t ignored = write(sh.wake_pipe[1], &byte, 1);
+    (void)ignored;
+  }
 }
 
 void wei_shell_terminate(void) {

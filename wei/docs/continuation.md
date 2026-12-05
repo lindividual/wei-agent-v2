@@ -344,3 +344,9 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 - Perf metrics now split raster versus present and expose `motionFrames`. Same-machine long-search workload (150 wheel events over about 6.9s): `198/198` frames drawn, 0 skipped, 153 motion frames, `pullMs≈0.545`, `drawMs≈0.407` (`raster≈0.186`, `present≈0.074` in the final frame), `ackLatencyMs≈0.952`; the prior post-layout-cache baseline was `drawMs≈8.37`, `ackLatencyMs≈8.91` for the comparable workload.
 - Pixel validation compared an integer-scroll motion frame with a fractional-scroll forced-full-redraw frame at the same final offset; the X11 window images were pixel-identical after fixing the upward-copy direction and repainting the fixed scrollbar strip.
 - Wayland parses the new field through shared code but still ignores motion/damage and performs full redraws; porting the optimization there is a separate backend task.
+
+### 2026-12-05 X11 60fps event-loop wakeup fix
+
+- The remaining fps ceiling was not rendering: the X11 shell checked `deng_dirty` only after a poll slice capped at 20ms, so even sub-millisecond rasterization committed at roughly 50fps. The no-op wakeup path also left non-X11 async work (debug bridge, sockets, timers) queued until that cap.
+- `wei-x11` now draws dirty frames inside the poll loop and uses a nonblocking wakeup pipe. When the async runtime signals readiness, the shell returns control immediately so the runtime can execute that work before the next frame pull.
+- Focused validation: 180 persistent-debug-bridge wheel events at 59.998Hz produced 180/180 drawn frames, 0 skipped, 180 motion frames. Frame timestamp deltas over the run were mean 16.666ms, p50 16.692ms, p90 16.910ms, max 17.697ms; final-frame costs were `pullMs≈0.528`, `drawMs≈0.241`, `raster≈0.177`, `present≈0.063`, `ackLatency≈0.769`. The internal fps EMA was 59.825.
