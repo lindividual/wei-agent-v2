@@ -625,6 +625,25 @@ pub fn Storage::update_task_status(
 }
 
 ///|
+pub fn Storage::requeue_task(
+  self : Storage,
+  id : String,
+) -> Unit raise StorageError {
+  guard self.db.prepare(
+      "UPDATE tasks SET status='queued', started_at_ms=NULL, finished_at_ms=NULL WHERE id=?",
+    )
+    is Some(stmt) else {
+    raise ExecFailed("prepare requeue task")
+  }
+  ignore(stmt.bind(1, @sqlite.SqlValue::Text(utf8(id))))
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed("requeue task " + id)
+  }
+}
+
+///|
 pub fn Storage::get_task(
   self : Storage,
   id : String,

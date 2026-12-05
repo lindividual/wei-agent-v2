@@ -348,6 +348,7 @@ pub fn compose(root : String) -> WeiApp raise {
       let clock = fn() { @sysposix.now_ms() }
       let storage = @kernel.Storage::open(root + "/stream.db")
       let board = @kernel.TaskBoard::new(storage, clock~)
+      ignore(board.requeue_interrupted())
       let topics = @kernel.TopicBoard::new(storage, clock~)
       let conv = @kernel.Conversation::new(
         storage,
@@ -373,6 +374,7 @@ pub fn compose(root : String) -> WeiApp raise {
           app.canvas.dispatch(Msg::NoticeMsg("对话历史读取失败。"))
       }
       refresh_task_snapshot(app, runner)
+      ignore(pump_tasks(runner, app))
       app
     }
     None => WeiApp::new(None) // unconfigured: the setup flow is a later slice

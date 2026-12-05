@@ -105,6 +105,24 @@ pub fn TaskBoard::start_ready(
 }
 
 ///|
+/// Requeue tasks whose process died while they were marked Running. Execution
+/// is checkpoint-based, so an interrupted task honestly starts a new execution
+/// attempt instead of pretending the old in-flight model round survived.
+pub fn TaskBoard::requeue_interrupted(
+  self : TaskBoard,
+) -> Int32 raise StorageError {
+  let tasks = self.storage.list_tasks()
+  let mut count = 0
+  for task in tasks {
+    if task.status is Running {
+      self.storage.requeue_task(task.id)
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
 pub fn TaskBoard::finish(
   self : TaskBoard,
   id : String,

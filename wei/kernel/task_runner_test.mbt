@@ -293,3 +293,20 @@ async test "task runner cancellation during in-flight round prevents completion"
   }
   assert_true(marker.contains("取消"))
 }
+
+///|
+test "interrupted running tasks requeue for restart recovery" {
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="恢复", goal="重启后继续")
+  storage.update_task_status(
+    task.id,
+    @kernel.TaskStatus::Running,
+    Some(1001L),
+    None,
+  )
+  assert_eq(board.requeue_interrupted(), 1)
+  let saved = storage.get_task(task.id).unwrap()
+  assert_eq(saved.status, @kernel.TaskStatus::Queued)
+  assert_eq(saved.started_at_ms, None)
+}

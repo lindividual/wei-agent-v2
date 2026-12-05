@@ -274,3 +274,7 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 ### 2026-12-05 durable history restore
 
 - App startup now loads the authoritative SQLite conversation stream into the visible history projection. Previously a restart preserved the database but the UI only showed newly streamed items.
+
+### 2026-12-05 durable task restart recovery
+
+- Startup now requeues persisted Running tasks (clearing stale started/finished timestamps) and immediately pumps the task board. This matches checkpoint execution semantics: an interrupted task gets a new execution attempt rather than pretending the old process or HTTP round survived.

@@ -353,6 +353,7 @@ pub fn Storage::list_task_steps(Self, String) -> Array[TaskStep] raise StorageEr
 pub fn Storage::list_tasks(Self) -> Array[Task] raise StorageError
 pub fn Storage::list_topics(Self) -> Array[Topic] raise StorageError
 pub fn Storage::open(String) -> Self raise StorageError
+pub fn Storage::requeue_task(Self, String) -> Unit raise StorageError
 pub fn Storage::search(Self, String, Int32) -> Array[SearchHit] raise StorageError
 pub fn Storage::set_metadata(Self, String, String) -> Unit raise StorageError
 pub fn Storage::topic_ranges(Self, String) -> Array[TopicRange] raise StorageError
@@ -414,6 +415,7 @@ pub fn TaskBoard::fail(Self, String) -> Unit raise StorageError
 pub fn TaskBoard::finish(Self, String) -> Unit raise StorageError
 pub fn TaskBoard::list(Self) -> Array[Task] raise StorageError
 pub fn TaskBoard::new(Storage, clock~ : () -> Int64) -> Self
+pub fn TaskBoard::requeue_interrupted(Self) -> Int32 raise StorageError
 pub fn TaskBoard::start_ready(Self, max_concurrent? : Int32) -> Task? raise StorageError
 pub fn TaskBoard::steer(Self, String, String) -> Unit raise StorageError
 
