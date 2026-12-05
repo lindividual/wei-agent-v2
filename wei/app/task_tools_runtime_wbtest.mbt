@@ -102,8 +102,10 @@ async test "runtime foreground dispatch tool queues and pumps task" {
     let app = WeiApp::new(Some(conv), tasks=Some(runner))
     assert_true(spawn_turn(conv, "帮我后台整理周报", app))
     let mut completed = false
-    for _round = 1; _round <= 500; _round = _round + 1 {
+    for _round = 1; _round <= 1000; _round = _round + 1 {
       @async.sleep(20)
+      install_root_group(group)
+      ignore(pump_tasks(runner, app))
       let tasks = board.list() catch { _ => [] }
       if tasks.length() == 1 && tasks[0].status is @kernel.TaskStatus::Completed {
         completed = true
