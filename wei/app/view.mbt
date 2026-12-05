@@ -963,8 +963,59 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
 }
 
 ///|
+fn composer_context_label(model : AppModel) -> String {
+  match model.steer_target {
+    Some(id) => {
+      let task = model.tasks.iter().find_first(fn(t) { t.id == id })
+      match task {
+        Some(task) => return "插话任务：" + task.title
+        None => return "插话任务"
+      }
+    }
+    None => ()
+  }
+  if model.active_view is Topics {
+    match model.selected_topic {
+      Some(id) => {
+        let topic = model.topics.iter().find_first(fn(t) { t.id == id })
+        match topic {
+          Some(topic) => return "在话题：" + topic.title
+          None => return "在话题中"
+        }
+      }
+      None => ()
+    }
+  }
+  if model.active_view is Tasks {
+    match model.selected_task {
+      Some(id) => {
+        let task = model.tasks.iter().find_first(fn(t) { t.id == id })
+        match task {
+          Some(task) => return "在任务：" + task.title
+          None => return "在任务中"
+        }
+      }
+      None => ()
+    }
+  }
+  if model.active_view is Outputs {
+    match model.selected_output {
+      Some(id) => {
+        let output = model.outputs.iter().find_first(fn(o) { o.id == id })
+        match output {
+          Some(output) => return "在产出：" + output.title
+          None => return "在产出中"
+        }
+      }
+      None => ()
+    }
+  }
+  ""
+}
+
+///|
 fn composer(model : AppModel) -> @core.Node[Msg] {
-  @core.row(
+  let input_row = @core.row(
     [
       @core.text_input(
         model.draft,
@@ -986,9 +1037,29 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
       @core.button("派任务", Msg::SubmitTask),
       @core.button("发送", Msg::SubmitComposer),
     ],
+    props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+  )
+  let label = composer_context_label(model)
+  if label == "" {
+    return @core.column([input_row], props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Padding(8.0),
+    ])
+  }
+  @core.column(
+    [
+      @core.text(label, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+        @core.Prop::Background(@core.rgb(238, 238, 242)),
+        @core.Prop::CornerRadius(8.0),
+        @core.Prop::Padding(5.0),
+      ]),
+      input_row,
+    ],
     props=[
       @core.Prop::Width(@core.Size::Fill),
-      @core.Prop::Gap(8.0),
+      @core.Prop::Gap(5.0),
       @core.Prop::Padding(8.0),
     ],
   )

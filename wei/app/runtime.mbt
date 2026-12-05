@@ -40,6 +40,10 @@ pub fn composer_context_metadata(model : AppModel) -> String {
     Some(id) => fields["topic_id"] = Json::string(id)
     None => ()
   }
+  match model.selected_task {
+    Some(id) => fields["task_id"] = Json::string(id)
+    None => ()
+  }
   match model.selected_output {
     Some(id) => fields["output_id"] = Json::string(id)
     None => ()

@@ -430,6 +430,59 @@ test "composer context metadata records stable view and selected object ids" {
   let output_metadata = @app.composer_context_metadata(output_model)
   assert_true(output_metadata.contains("\"view\":\"outputs\""))
   assert_true(output_metadata.contains("\"output_id\":\"out-1\""))
+  let task_model = {
+    ..@app.AppModel::new(),
+    active_view: @app.AppView::Tasks,
+    selected_task: Some("task-1"),
+  }
+  assert_true(
+    @app.composer_context_metadata(task_model).contains(
+      "\"task_id\":\"task-1\"",
+    ),
+  )
+}
+
+///|
+test "composer shows the selected object context chip" {
+  let task : @kernel.Task = {
+    id: "task-1",
+    topic_id: None,
+    parent_task_id: None,
+    title: "整理周报",
+    goal: "整理本周产出",
+    status: @kernel.TaskStatus::Running,
+    workspace_path: "desk/tasks/task-1",
+    created_at_ms: 1L,
+    started_at_ms: Some(2L),
+    finished_at_ms: None,
+  }
+  fn measure(
+    text : String,
+    size : Double,
+    _b : Bool,
+    _w : Double,
+  ) -> (Double, Double) {
+    (text.length().to_double() * size * 0.5, size * 1.4)
+  }
+  let canvas : @core.CanvasApp[@app.AppModel, @app.Msg] = @core.CanvasApp::new(
+    {
+      ..@app.AppModel::new(),
+      active_view: @app.AppView::Tasks,
+      tasks: [task],
+      selected_task: Some("task-1"),
+    },
+    @app.update,
+    @app.view,
+  )
+  let frame = canvas.render(420.0, measure, height=700.0)
+  let mut found = false
+  for cmd in frame.commands {
+    if cmd is @core.DrawCmd::TextCmd(text~, ..) &&
+      text == "在任务：整理周报" {
+      found = true
+    }
+  }
+  assert_true(found)
 }
 
 ///|
