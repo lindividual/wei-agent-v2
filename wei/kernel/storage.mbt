@@ -518,14 +518,142 @@ pub fn Storage::topic_ranges(
       topic_id: col_text(stmt, 1),
       start_item_id: col_text(stmt, 2),
       end_item_id: col_text(stmt, 3),
-      position: match stmt.column(4) {
-        @sqlite.SqlValue::Int(n) => n
-        _ => 0
-      },
+      position: col_int64(stmt, 4).to_int(),
     })
   }
   finalize_stmt(stmt)
   out
+}
+
+///|
+fn exec_bound(
+  db : @sqlite.Database,
+  sql : String,
+  binds : Array[(Int32, @sqlite.SqlValue)],
+  label : String,
+) -> Unit raise StorageError {
+  guard db.prepare(sql) is Some(stmt) else {
+    raise ExecFailed("prepare " + label)
+  }
+  for pair in binds {
+    ignore(stmt.bind(pair.0, pair.1))
+  }
+  let ok = stmt.execute()
+  finalize_stmt(stmt)
+  if !ok {
+    raise ExecFailed(label)
+  }
+}
+
+///|
+fn storage_item_position(items : Array[Item], id : String) -> Int32 {
+  for i, item in items {
+    if item.id == id {
+      return i
+    }
+  }
+  -1
+}
+
+///|
+/// Merge one topic into another as storage facts: ranges, tasks, outputs and
+/// search rows move to the surviving topic, then the source row disappears.
+/// The caller owns semantic validation and reindexing the surviving topic.
+pub fn Storage::merge_topic(
+  self : Storage,
+  source_id : String,
+  target_id : String,
+  updated_at_ms : Int64,
+) -> Unit raise StorageError {
+  if !self.db.exec("BEGIN IMMEDIATE") {
+    raise ExecFailed("begin merge topic")
+  }
+  try {
+    exec_bound(
+      self.db,
+      "UPDATE topic_ranges SET topic_id=? WHERE topic_id=?",
+      [
+        (1, @sqlite.SqlValue::Text(utf8(target_id))),
+        (2, @sqlite.SqlValue::Text(utf8(source_id))),
+      ],
+      "move topic ranges",
+    )
+    exec_bound(
+      self.db,
+      "UPDATE tasks SET topic_id=? WHERE topic_id=?",
+      [
+        (1, @sqlite.SqlValue::Text(utf8(target_id))),
+        (2, @sqlite.SqlValue::Text(utf8(source_id))),
+      ],
+      "move topic tasks",
+    )
+    exec_bound(
+      self.db,
+      "UPDATE outputs SET topic_id=? WHERE topic_id=?",
+      [
+        (1, @sqlite.SqlValue::Text(utf8(target_id))),
+        (2, @sqlite.SqlValue::Text(utf8(source_id))),
+      ],
+      "move topic outputs",
+    )
+    exec_bound(
+      self.db,
+      "UPDATE search_document SET topic_id=? WHERE topic_id=?",
+      [
+        (1, @sqlite.SqlValue::Text(utf8(target_id))),
+        (2, @sqlite.SqlValue::Text(utf8(source_id))),
+      ],
+      "move topic search rows",
+    )
+    exec_bound(
+      self.db,
+      "DELETE FROM search_document WHERE type='topic' AND ref_id=?",
+      [(1, @sqlite.SqlValue::Text(utf8(source_id)))],
+      "delete source topic search row",
+    )
+    exec_bound(
+      self.db,
+      "DELETE FROM topics WHERE id=?",
+      [(1, @sqlite.SqlValue::Text(utf8(source_id)))],
+      "delete source topic",
+    )
+    exec_bound(
+      self.db,
+      "UPDATE topics SET updated_at_ms=? WHERE id=?",
+      [
+        (1, @sqlite.SqlValue::Int64(updated_at_ms)),
+        (2, @sqlite.SqlValue::Text(utf8(target_id))),
+      ],
+      "touch target topic",
+    )
+    // Range positions are per-topic ordinals. After moving two sets together,
+    // rewrite them in stream order so detail projection remains chronological.
+    let ranges = self.topic_ranges(target_id)
+    let items = self.all_items()
+    ranges.sort_by(fn(a, b) {
+      storage_item_position(items, a.start_item_id) -
+      storage_item_position(items, b.start_item_id)
+    })
+    for index, range in ranges {
+      exec_bound(
+        self.db,
+        "UPDATE topic_ranges SET position=? WHERE id=?",
+        [
+          (1, @sqlite.SqlValue::Int(index)),
+          (2, @sqlite.SqlValue::Text(utf8(range.id))),
+        ],
+        "rewrite topic range position",
+      )
+    }
+    if !self.db.exec("COMMIT") {
+      raise ExecFailed("commit merge topic")
+    }
+  } catch {
+    e => {
+      ignore(self.db.exec("ROLLBACK"))
+      raise e
+    }
+  }
 }
 
 ///|

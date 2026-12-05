@@ -140,6 +140,21 @@ pub fn task_tool_schemas() -> Array[Json] {
     Json::object({
       "type": "function",
       "function": Json::object({
+        "name": "merge_topic",
+        "description": "Merge one source topic into a surviving target topic using exact topic ids. Ranges, tasks, and outputs move; the source topic is removed.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({
+            "source_topic_id": string_schema("Exact topic id to merge away"),
+            "target_topic_id": string_schema("Exact surviving topic id"),
+          }),
+          "required": Json::array(["source_topic_id", "target_topic_id"]),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
         "name": "search",
         "description": "Search durable messages, topics, tasks, outputs, and task workspace files. Use this to recall exact ids or prior facts before answering.",
         "parameters": Json::object({
@@ -204,7 +219,8 @@ fn execute_topic_tool(
   let is_topic_tool = name == "create_topic" ||
     name == "rename_topic" ||
     name == "archive_topic" ||
-    name == "add_messages_to_topic"
+    name == "add_messages_to_topic" ||
+    name == "merge_topic"
   if !is_topic_tool {
     return None
   }
@@ -258,6 +274,18 @@ fn execute_topic_tool(
           topic_id=topic.id,
           status="archived",
           message="topic archived",
+        )
+      }
+      "merge_topic" => {
+        let source_id = tool_json_string(args, "source_topic_id")
+        let target_id = tool_json_string(args, "target_topic_id")
+        let topic = board.merge(source_id, target_id)
+        tool_result(
+          ok=true,
+          action=name,
+          topic_id=topic.id,
+          status=topic.status.to_text(),
+          message="topic merged",
         )
       }
       "add_messages_to_topic" => {

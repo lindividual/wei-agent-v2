@@ -98,3 +98,47 @@ test "topic detail returns annotated stream items in order" {
   assert_eq(detail[0].id, items[0].id)
   assert_eq(detail[1].id, items[1].id)
 }
+
+///|
+test "topic merge moves ranges and tasks then removes the source topic" {
+  let storage = @kernel.Storage::open(":memory:")
+  let topics = @kernel.TopicBoard::new(storage, clock=fn() { 1000L })
+  let tasks = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let items = seed_items(storage)
+  let target = topics.create(title="主话题")
+  ignore(
+    topics.add_range(
+      target.id,
+      start_item_id=items[0].id,
+      end_item_id=items[0].id,
+    ),
+  )
+  let source = topics.create(title="被合并")
+  ignore(
+    topics.add_range(
+      source.id,
+      start_item_id=items[2].id,
+      end_item_id=items[3].id,
+    ),
+  )
+  let task = tasks.create(
+    title="整理合同",
+    goal="汇总风险",
+    topic_id=Some(source.id),
+  )
+  let merged = topics.merge(source.id, target.id)
+  assert_eq(merged.id, target.id)
+  assert_true(topics.get(source.id) is None)
+  let ranges = storage.topic_ranges(target.id)
+  assert_eq(ranges.length(), 2)
+  assert_eq(ranges[0].start_item_id, items[0].id)
+  assert_eq(ranges[0].position, 0)
+  assert_eq(ranges[1].start_item_id, items[2].id)
+  assert_eq(ranges[1].position, 1)
+  let detail = topics.items(target.id)
+  assert_eq(detail.length(), 3)
+  assert_eq(detail[0].id, items[0].id)
+  assert_eq(detail[1].id, items[2].id)
+  assert_eq(detail[2].id, items[3].id)
+  assert_eq(storage.get_task(task.id).unwrap().topic_id, Some(target.id))
+}

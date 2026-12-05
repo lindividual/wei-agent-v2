@@ -9,7 +9,7 @@ fn toolset_with_task() -> (@kernel.TaskToolset, @kernel.Task) raise {
 ///|
 test "foreground schemas expose task and topic actions" {
   let schemas = @kernel.task_tool_schemas()
-  assert_eq(schemas.length(), 8)
+  assert_eq(schemas.length(), 9)
   let text = Json::array(schemas).stringify()
   assert_true(text.contains("dispatch_task"))
   assert_true(text.contains("cancel_task"))
@@ -17,6 +17,7 @@ test "foreground schemas expose task and topic actions" {
   assert_true(text.contains("create_topic"))
   assert_true(text.contains("add_messages_to_topic"))
   assert_true(text.contains("search"))
+  assert_true(text.contains("merge_topic"))
 }
 
 ///|
@@ -147,4 +148,26 @@ test "dispatch_task accepts an exact existing topic id" {
     arguments: "{\"title\":\"整理合同\",\"goal\":\"汇总风险\",\"topic_id\":\"missing\"}",
   })
   assert_true(missing.contains("topic not found"))
+}
+
+///|
+test "merge_topic tool merges exact source into target" {
+  let storage = @kernel.Storage::open(":memory:")
+  let tasks = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let topics = @kernel.TopicBoard::new(storage, clock=fn() { 1000L })
+  let source = topics.create(title="旧话题")
+  let target = topics.create(title="主话题")
+  let tools = @kernel.TaskToolset::new(tasks, topics=Some(topics))
+  let result = tools.execute({
+    id: "call1",
+    name: "merge_topic",
+    arguments: "{\"source_topic_id\":\"" +
+    source.id +
+    "\",\"target_topic_id\":\"" +
+    target.id +
+    "\"}",
+  })
+  assert_true(result.contains("\"ok\":true"))
+  assert_true(topics.get(source.id) is None)
+  assert_true(topics.get(target.id) is Some(_))
 }

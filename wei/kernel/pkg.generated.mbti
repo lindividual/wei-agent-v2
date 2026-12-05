@@ -104,6 +104,7 @@ pub(all) suberror TopicError {
   EmptyTitle
   TopicNotFound(String)
   InvalidRange(String)
+  InvalidMerge(String)
 }
 
 // Types and methods
@@ -352,6 +353,7 @@ pub fn Storage::list_outputs(Self) -> Array[Output] raise StorageError
 pub fn Storage::list_task_steps(Self, String) -> Array[TaskStep] raise StorageError
 pub fn Storage::list_tasks(Self) -> Array[Task] raise StorageError
 pub fn Storage::list_topics(Self) -> Array[Topic] raise StorageError
+pub fn Storage::merge_topic(Self, String, String, Int64) -> Unit raise StorageError
 pub fn Storage::open(String) -> Self raise StorageError
 pub fn Storage::requeue_task(Self, String) -> Unit raise StorageError
 pub fn Storage::search(Self, String, Int32) -> Array[SearchHit] raise StorageError
@@ -485,6 +487,7 @@ pub fn TopicBoard::create(Self, title~ : String, summary? : String, last_n? : In
 pub fn TopicBoard::get(Self, String) -> Topic? raise
 pub fn TopicBoard::items(Self, String) -> Array[Item] raise
 pub fn TopicBoard::list(Self) -> Array[Topic] raise
+pub fn TopicBoard::merge(Self, String, String) -> Topic raise
 pub fn TopicBoard::new(Storage, clock~ : () -> Int64) -> Self
 pub fn TopicBoard::rename(Self, String, String) -> Topic raise
 pub fn TopicBoard::set_status(Self, String, TopicStatus) -> Topic raise

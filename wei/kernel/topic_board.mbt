@@ -15,6 +15,7 @@ pub(all) suberror TopicError {
   EmptyTitle
   TopicNotFound(String)
   InvalidRange(String)
+  InvalidMerge(String)
 }
 
 ///|
@@ -217,6 +218,32 @@ pub fn TopicBoard::add_recent_messages(
   }
   let (start_item_id, end_item_id) = recent_range_bounds(self.storage, count)
   self.add_range(topic_id, start_item_id~, end_item_id~)
+}
+
+///|
+/// Merge `source_id` into `target_id`. The target keeps its title/summary;
+/// ranges, tasks and outputs move atomically, and the source topic disappears.
+/// Message rows themselves are never touched.
+pub fn TopicBoard::merge(
+  self : TopicBoard,
+  source_id : String,
+  target_id : String,
+) -> Topic raise {
+  if source_id == target_id {
+    raise TopicError::InvalidMerge("cannot merge a topic into itself")
+  }
+  guard self.get(source_id) is Some(_) else {
+    raise TopicError::TopicNotFound(source_id)
+  }
+  guard self.get(target_id) is Some(_) else {
+    raise TopicError::TopicNotFound(target_id)
+  }
+  self.storage.merge_topic(source_id, target_id, (self.clock)())
+  guard self.get(target_id) is Some(target) else {
+    raise TopicError::TopicNotFound(target_id)
+  }
+  index_topic(self.storage, target)
+  target
 }
 
 ///|
