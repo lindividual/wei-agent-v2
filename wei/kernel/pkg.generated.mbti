@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn brief_surface_json(BriefSurface) -> @json.Json
+
 pub async fn chat_completion(ProviderConfig, Array[@json.Json], Array[@json.Json], jitter_ms? : Int32) -> ChatCompletion raise ProviderError
 
 pub fn encode_request(ProviderConfig, Array[ChatMessage], stream~ : Bool) -> @json.Json
@@ -65,11 +67,41 @@ pub(all) suberror StorageError {
 type AgentOutcome
 
 #derive(Eq, Show, @debug.Debug)
+pub(all) struct BriefEntry {
+  id : String
+  kind : String
+  ref_id : String
+  title : String
+  body : String
+  status : String
+}
+
+pub(all) struct BriefProjector {
+  storage : Storage
+  clock : () -> Int64
+}
+pub fn BriefProjector::build(Self) -> BriefSurface raise StorageError
+pub fn BriefProjector::new(Storage, clock~ : () -> Int64) -> Self
+pub fn BriefProjector::refresh(Self) -> (BriefSurface, Bool) raise StorageError
+
+#derive(Eq, Show, @debug.Debug)
 pub(all) struct BriefRevision {
   id : String
   surface_json : String
   fingerprint : String
   created_at_ms : Int64
+}
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct BriefSection {
+  id : String
+  title : String
+  entries : Array[BriefEntry]
+}
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct BriefSurface {
+  sections : Array[BriefSection]
 }
 
 #derive(Eq, Show, @debug.Debug)
@@ -149,6 +181,13 @@ pub(all) struct ProviderConfig {
 pub fn ProviderConfig::new(endpoint~ : String, api_key~ : String, model~ : String, temperature? : Double) -> Self
 
 #derive(Eq, Show, @debug.Debug)
+pub(all) struct SearchGroup {
+  type_ : String
+  title : String
+  hits : Array[SearchHit]
+}
+
+#derive(Eq, Show, @debug.Debug)
 pub(all) struct SearchHit {
   type_ : String
   ref_id : String
@@ -158,6 +197,20 @@ pub(all) struct SearchHit {
   task_id : String?
   created_at_ms : Int64
 }
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct SearchResults {
+  query : String
+  groups : Array[SearchGroup]
+  total : Int32
+}
+
+pub(all) struct SearchService {
+  storage : Storage
+}
+pub fn SearchService::index_topic(Self, Topic) -> Unit raise StorageError
+pub fn SearchService::new(Storage) -> Self
+pub fn SearchService::query(Self, String, per_group? : Int32) -> SearchResults raise StorageError
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct Settings {
