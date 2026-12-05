@@ -322,6 +322,120 @@ fn task_step_row(step : @kernel.TaskStep) -> @core.Node[Msg] {
 }
 
 ///|
+/// Small structural Markdown subset for durable output previews. This is a
+/// renderer, not a parser for arbitrary CommonMark: headings, bullets,
+/// fenced code, blank lines, and paragraphs are enough for task deliverables.
+fn markdown_nodes(markdown : String) -> Array[@core.Node[Msg]] {
+  let out : Array[@core.Node[Msg]] = []
+  let paragraph : Array[String] = []
+  let code_lines : Array[String] = []
+  let mut in_code = false
+  fn flush_paragraph() -> Unit {
+    if paragraph.length() > 0 {
+      out.push(
+        @core.text(paragraph.join("\n"), props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::FontSize(14.0),
+          @core.Prop::Color(ink),
+        ]),
+      )
+      paragraph.clear()
+    }
+  }
+  fn flush_code() -> Unit {
+    if code_lines.length() > 0 {
+      out.push(
+        @core.text(code_lines.join("\n"), props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::FontSize(13.0),
+          @core.Prop::Color(ink),
+          @core.Prop::Background(@core.rgb(238, 238, 242)),
+          @core.Prop::CornerRadius(8.0),
+          @core.Prop::Padding(10.0),
+        ]),
+      )
+      code_lines.clear()
+    }
+  }
+  for line_view in markdown.split("\n") {
+    let line = line_view.to_string()
+    let trimmed = line.trim(chars=" \t\r").to_string()
+    if trimmed.has_prefix("```") {
+      if in_code {
+        flush_code()
+        in_code = false
+      } else {
+        flush_paragraph()
+        in_code = true
+      }
+      continue
+    }
+    if in_code {
+      code_lines.push(line)
+      continue
+    }
+    if trimmed == "" {
+      flush_paragraph()
+      continue
+    }
+    let mut heading_level = 0
+    if trimmed.has_prefix("### ") {
+      heading_level = 3
+    } else if trimmed.has_prefix("## ") {
+      heading_level = 2
+    } else if trimmed.has_prefix("# ") {
+      heading_level = 1
+    }
+    if heading_level > 0 {
+      flush_paragraph()
+      let start = heading_level + 1
+      let size = if heading_level == 1 {
+        20.0
+      } else if heading_level == 2 {
+        17.0
+      } else {
+        15.0
+      }
+      out.push(
+        @core.text(trimmed.substring(start~, end=trimmed.length()), props=[
+          @core.Prop::Width(@core.Size::Fill),
+          @core.Prop::FontSize(size),
+          @core.Prop::Bold(true),
+          @core.Prop::Color(ink),
+        ]),
+      )
+      continue
+    }
+    if trimmed.has_prefix("- ") || trimmed.has_prefix("* ") {
+      flush_paragraph()
+      out.push(
+        @core.row(
+          [
+            @core.text("•", props=[
+              @core.Prop::FontSize(14.0),
+              @core.Prop::Color(ink_dim),
+            ]),
+            @core.text(trimmed.substring(start=2, end=trimmed.length()), props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::FontSize(14.0),
+              @core.Prop::Color(ink),
+            ]),
+          ],
+          props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(6.0)],
+        ),
+      )
+      continue
+    }
+    paragraph.push(line)
+  }
+  if in_code {
+    flush_code()
+  }
+  flush_paragraph()
+  out
+}
+
+///|
 fn workspace_detail_node(model : AppModel) -> @core.Node[Msg]? {
   match model.selected_workspace_path {
     Some(path) => {
@@ -347,16 +461,9 @@ fn workspace_detail_node(model : AppModel) -> @core.Node[Msg]? {
           ]),
         )
       } else {
-        rows.push(
-          @core.text(model.workspace_detail, props=[
-            @core.Prop::Width(@core.Size::Fill),
-            @core.Prop::FontSize(13.0),
-            @core.Prop::Color(ink),
-            @core.Prop::Background(@core.rgb(246, 246, 248)),
-            @core.Prop::CornerRadius(10.0),
-            @core.Prop::Padding(10.0),
-          ]),
-        )
+        for node in markdown_nodes(model.workspace_detail) {
+          rows.push(node)
+        }
       }
       Some(
         @core.column(rows, props=[
@@ -613,39 +720,43 @@ fn output_detail_node(model : AppModel) -> @core.Node[Msg]? {
           } else {
             model.output_detail
           }
-          Some(
-            @core.column(
+          let rows : Array[@core.Node[Msg]] = [
+            @core.row(
               [
-                @core.row(
-                  [
-                    @core.button("返回", Msg::CloseOutput),
-                    @core.text(output.title, props=[
-                      @core.Prop::Width(@core.Size::Fill),
-                      @core.Prop::FontSize(18.0),
-                      @core.Prop::Bold(true),
-                      @core.Prop::Color(ink),
-                    ]),
-                  ],
-                  props=[
-                    @core.Prop::Width(@core.Size::Fill),
-                    @core.Prop::Gap(8.0),
-                  ],
-                ),
-                @core.text(output.kind + " · " + output.path, props=[
-                  @core.Prop::FontSize(12.0),
-                  @core.Prop::Color(ink_dim),
-                ]),
-                @core.text(body, props=[
+                @core.button("返回", Msg::CloseOutput),
+                @core.text(output.title, props=[
                   @core.Prop::Width(@core.Size::Fill),
-                  @core.Prop::FontSize(14.0),
+                  @core.Prop::FontSize(18.0),
+                  @core.Prop::Bold(true),
                   @core.Prop::Color(ink),
-                  @core.Prop::Background(@core.rgb(246, 246, 248)),
-                  @core.Prop::CornerRadius(10.0),
-                  @core.Prop::Padding(12.0),
                 ]),
               ],
               props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+            ),
+            @core.text(output.kind + " · " + output.path, props=[
+              @core.Prop::FontSize(12.0),
+              @core.Prop::Color(ink_dim),
+            ]),
+          ]
+          if model.output_detail_loading ||
+            model.output_detail.trim(chars=" \t\r\n") == "" {
+            rows.push(
+              @core.text(body, props=[
+                @core.Prop::Width(@core.Size::Fill),
+                @core.Prop::FontSize(14.0),
+                @core.Prop::Color(ink_dim),
+              ]),
             )
+          } else {
+            for node in markdown_nodes(model.output_detail) {
+              rows.push(node)
+            }
+          }
+          Some(
+            @core.column(rows, props=[
+              @core.Prop::Width(@core.Size::Fill),
+              @core.Prop::Gap(8.0),
+            ])
             |> @core.Node::keyed("output-detail-" + id),
           )
         }

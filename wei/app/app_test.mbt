@@ -301,6 +301,51 @@ test "output detail opens, loads, and closes as model state" {
 }
 
 ///|
+test "output detail renders markdown as structured blocks" {
+  let output : @kernel.Output = {
+    id: "out-md",
+    task_id: "task1",
+    topic_id: None,
+    title: "RESULT.md",
+    path: "desk/tasks/task1/RESULT.md",
+    kind: "markdown",
+    created_at_ms: 1L,
+  }
+  fn measure(
+    text : String,
+    size : Double,
+    _b : Bool,
+    _w : Double,
+  ) -> (Double, Double) {
+    (text.length().to_double() * size * 0.5, size * 1.4)
+  }
+  let canvas : @core.CanvasApp[@app.AppModel, @app.Msg] = @core.CanvasApp::new(
+    {
+      ..@app.AppModel::new(),
+      active_view: @app.AppView::Outputs,
+      outputs: [output],
+      selected_output: Some("out-md"),
+      output_detail: "# 结果标题\n\n第一段\n- 要点\n```\ncode line\n```",
+    },
+    @app.update,
+    @app.view,
+  )
+  let frame = canvas.render(420.0, measure, height=700.0)
+  let texts : Array[String] = []
+  for cmd in frame.commands {
+    if cmd is @core.DrawCmd::TextCmd(text~, ..) {
+      texts.push(text)
+    }
+  }
+  let joined = texts.join("\n")
+  assert_true(joined.contains("结果标题"))
+  assert_false(joined.contains("# 结果标题"))
+  assert_true(joined.contains("要点"))
+  assert_false(joined.contains("- 要点"))
+  assert_true(joined.contains("code line"))
+}
+
+///|
 test "topics load as projection state" {
   let app = make_app()
   let topic : @kernel.Topic = {
