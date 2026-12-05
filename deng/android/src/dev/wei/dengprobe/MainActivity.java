@@ -7,6 +7,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
   private WebView webView;
@@ -33,7 +34,18 @@ public class MainActivity extends Activity {
       url += "#bench";
     }
     webView.loadUrl(url);
-    setContentView(webView);
+    FrameLayout content = new FrameLayout(this);
+    content.setFitsSystemWindows(true);
+    content.setOnApplyWindowInsetsListener((view, insets) -> {
+      view.setPadding(
+          insets.getSystemWindowInsetLeft(),
+          insets.getSystemWindowInsetTop(),
+          insets.getSystemWindowInsetRight(),
+          insets.getSystemWindowInsetBottom());
+      return insets.consumeSystemWindowInsets();
+    });
+    content.addView(webView);
+    setContentView(content);
   }
 
   @Override
