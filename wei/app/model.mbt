@@ -85,6 +85,7 @@ pub fn AppModel::new() -> AppModel {
 pub(all) enum Msg {
   // view intentions
   SelectView(AppView)
+  ItemsLoaded(Array[@kernel.Item])
   // composer intentions
   EditDraft(String)
   SubmitComposer
@@ -131,6 +132,19 @@ fn find_item(items : Array[ItemView], id : String) -> Int32? {
 pub fn update(msg : Msg, model : AppModel) -> AppModel {
   match msg {
     SelectView(view) => { ..model, active_view: view, dock_active: false, }
+    ItemsLoaded(items) => {
+      let views = items.map(fn(item) {
+        {
+          id: item.id,
+          is_user: item.kind is @kernel.ItemKind::User,
+          text: item.text,
+          reasoning: "",
+          streaming: false,
+          error: "",
+        }
+      })
+      { ..model, items: views, }
+    }
     EditDraft(text) => { ..model, draft: text, }
     ActivateDock => { ..model, dock_active: true, }
     CloseDock => { ..model, dock_active: false, }

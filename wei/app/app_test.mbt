@@ -315,3 +315,28 @@ test "topics load as projection state" {
   assert_eq(app.get_model().topics.length(), 1)
   assert_eq(app.get_model().topics[0].title, "合同审查")
 }
+
+///|
+test "durable stream items load into history view state" {
+  let app = make_app()
+  app.dispatch(
+    @app.Msg::ItemsLoaded([
+      @kernel.Item::new(
+        id="u1",
+        kind=@kernel.ItemKind::User,
+        text="你好",
+        created_at_ms=1L,
+      ),
+      @kernel.Item::new(
+        id="a1",
+        kind=@kernel.ItemKind::Assistant,
+        text="在",
+        created_at_ms=2L,
+      ),
+    ]),
+  )
+  assert_eq(app.get_model().items.length(), 2)
+  assert_true(app.get_model().items[0].is_user)
+  assert_false(app.get_model().items[0].streaming)
+  assert_eq(app.get_model().items[1].text, "在")
+}

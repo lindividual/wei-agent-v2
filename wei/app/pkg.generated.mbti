@@ -74,6 +74,7 @@ pub(all) struct ItemView {
 #derive(Show, @debug.Debug)
 pub(all) enum Msg {
   SelectView(AppView)
+  ItemsLoaded(Array[@kernel.Item])
   EditDraft(String)
   SubmitComposer
   SubmitTask

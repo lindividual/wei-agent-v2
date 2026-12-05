@@ -367,6 +367,11 @@ pub fn compose(root : String) -> WeiApp raise {
         brief_agent=Some(brief_agent),
         search=Some(search),
       )
+      match (Some(storage.all_items()) catch { _ => None }) {
+        Some(items) => app.canvas.dispatch(Msg::ItemsLoaded(items))
+        None =>
+          app.canvas.dispatch(Msg::NoticeMsg("对话历史读取失败。"))
+      }
       refresh_task_snapshot(app, runner)
       app
     }
