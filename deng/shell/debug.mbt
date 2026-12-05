@@ -20,6 +20,8 @@
 ///   {"cmd":"key","key":"escape"} {"cmd":"tap","x":1,"y":2}
 ///   {"cmd":"wheel","x":1,"y":2,"dy":-10}
 ///   {"cmd":"input_focused"}      {"cmd":"frame"}    {"cmd":"ping"}
+///   {"cmd":"frame_pull","width":520,"height":680}
+///   {"cmd":"dirty"}              {"cmd":"draw_ack","seq":1}
 ///   {"cmd":"paint"}              {"cmd":"paint_reset"}
 async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
   for ;; {
@@ -103,6 +105,21 @@ fn dispatch_debug(line : String) -> String {
       // splice the frame in as a nested object: it is already JSON,
       // re-encoding it as a string would double-escape a large payload
       "{\"ok\":true,\"frame\":" + render_frame_cached() + "}"
+    "frame_pull" =>
+      match (json_num(obj, "width"), json_num(obj, "height")) {
+        (Some(width), Some(height)) =>
+          "{\"ok\":true,\"frame\":" + handle_frame(width, height) + "}"
+        _ => "{\"ok\":false,\"error\":\"missing width/height\"}"
+      }
+    "dirty" => "{\"ok\":true,\"dirty\":" + is_dirty().to_string() + "}"
+    "draw_ack" =>
+      match json_num(obj, "seq") {
+        Some(seq) => {
+          draw_ack(seq.to_int64())
+          "{\"ok\":true}"
+        }
+        None => "{\"ok\":false,\"error\":\"missing seq\"}"
+      }
     "paint" => "{\"ok\":true,\"paint\":" + paint_report() + "}"
     "paint_reset" => {
       reset_paint_probe()

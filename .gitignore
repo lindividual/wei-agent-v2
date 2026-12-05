@@ -18,3 +18,4 @@ wei/shell/macos/WeiShell/
 # Python virtualenvs and external source checkouts used by spikes
 .venv/
 spike/moonbit-bui/vendor/
+wei/shell/linux/bin/
