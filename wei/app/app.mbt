@@ -272,12 +272,14 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
       }
     RefineTopic(id) =>
       match (self.topics, self.provider_config) {
-        (Some(board), Some(config)) =>
+        (Some(board), Some(config)) => {
+          self.canvas.dispatch(Msg::NoticeMsg("正在精炼话题…"))
           if !spawn_topic_refine(board, config, id, self) {
             self.canvas.dispatch(
               Msg::NoticeMsg("运行时未就绪，无法精炼话题。"),
             )
           }
+        }
         _ =>
           self.canvas.dispatch(
             Msg::NoticeMsg("话题精炼运行时尚未配置。"),

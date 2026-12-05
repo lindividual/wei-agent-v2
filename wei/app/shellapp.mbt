@@ -13,8 +13,12 @@ pub fn WeiShellApp::new(app : WeiApp) -> WeiShellApp {
 
 ///|
 pub impl @shell.ShellApp for WeiShellApp with fn tap(self, x, y) {
-  if self.app.canvas.tap(x, y) {
-    @shell.invalidate()
+  match self.app.canvas.tap_hit(x, y) {
+    Some(msg) => {
+      self.app.dispatch(msg)
+      @shell.invalidate()
+    }
+    None => ()
   }
 }
 

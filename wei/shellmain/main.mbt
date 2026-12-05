@@ -74,7 +74,13 @@ fn compose_and_register() -> Unit {
     let m = app.get_model()
     let items = m.items.length()
     let draft_len = m.draft.length()
-    "{\"dock_active\":\{m.dock_active},\"search_active\":\{m.search_active},\"sending\":\{m.sending},\"draft_len\":\{draft_len},\"items\":\{items}}"
+    let outputs = m.outputs.length()
+    let selected_output = match m.selected_output {
+      Some(id) => "\"" + id + "\""
+      None => "null"
+    }
+    let output_len = m.output_detail.length()
+    "{\"dock_active\":\{m.dock_active},\"search_active\":\{m.search_active},\"sending\":\{m.sending},\"draft_len\":\{draft_len},\"items\":\{items},\"outputs\":\{outputs},\"selected_output\":\{selected_output},\"output_loading\":\{m.output_detail_loading},\"output_len\":\{output_len}}"
   })
 }
 

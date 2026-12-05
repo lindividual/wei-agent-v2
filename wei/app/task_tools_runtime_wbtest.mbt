@@ -111,5 +111,16 @@ async test "runtime foreground dispatch tool queues and pumps task" {
     assert_true(app.get_model().items.length() >= 2)
     let last = app.get_model().items[app.get_model().items.length() - 1]
     assert_eq(last.text, "已派出任务。")
+    app.dispatch(Msg::OpenOutput(outputs[0].id))
+    let mut loaded = false
+    for _round = 1; _round <= 100; _round = _round + 1 {
+      @async.sleep(20)
+      if !app.get_model().output_detail_loading {
+        loaded = true
+        break
+      }
+    }
+    assert_true(loaded)
+    assert_true(app.get_model().output_detail.contains("完成"))
   })
 }

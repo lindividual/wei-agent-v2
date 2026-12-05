@@ -20,3 +20,38 @@ test "active input key follows search and rename intent before frame pull" {
   app.canvas.dispatch(Msg::BeginRenameTopic)
   assert_eq(active_input_key(app), "rename-topic")
 }
+
+///|
+test "shell tap routes click messages through effect-aware dispatch" {
+  let app = WeiApp::new(None)
+  let topic : @kernel.Topic = {
+    id: "t1",
+    title: "合同",
+    summary: "",
+    status: @kernel.TopicStatus::Active,
+    created_at_ms: 1L,
+    updated_at_ms: 1L,
+  }
+  app.canvas.dispatch(Msg::TopicsLoaded([topic]))
+  app.canvas.dispatch(Msg::SelectView(AppView::Topics))
+  app.canvas.dispatch(Msg::OpenTopic("t1"))
+  fn measure(
+    text : String,
+    size : Double,
+    _b : Bool,
+    _w : Double,
+  ) -> (Double, Double) {
+    (text.length().to_double() * size * 0.5, size * 1.4)
+  }
+  let frame = app.canvas.render(520.0, measure, height=680.0)
+  let mut hit : (Double, Double)? = None
+  for cmd in frame.commands {
+    if cmd is @core.DrawCmd::TextCmd(text="精炼", x~, y~, ..) {
+      hit = Some((x, y))
+    }
+  }
+  guard hit is Some((x, y)) else { fail("missing refine button") }
+  let shell = WeiShellApp::new(app)
+  @shell.ShellApp::tap(shell, x + 1.0, y + 1.0)
+  assert_eq(app.get_model().notice, "话题精炼运行时尚未配置。")
+}

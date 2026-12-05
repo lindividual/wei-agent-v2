@@ -79,15 +79,6 @@ fn chat_list(model : AppModel) -> @core.Node[Msg] {
   for item in model.items {
     rows.push(bubble(item) |> @core.Node::keyed(item.id))
   }
-  if model.notice != "" {
-    rows.push(
-      @core.text(model.notice, props=[
-        @core.Prop::FontSize(12.0),
-        @core.Prop::Color(@core.rgb(255, 255, 255)),
-        @core.Prop::Padding(4.0),
-      ]),
-    )
-  }
   @core.scroll(
     @core.column(rows, props=[@core.Prop::Gap(8.0), @core.Prop::Padding(8.0)]),
     key="chat",
@@ -1080,15 +1071,21 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
     ],
     props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
   )
-  let label = composer_context_label(model)
-  if label == "" {
-    return @core.column([input_row], props=[
-      @core.Prop::Width(@core.Size::Fill),
-      @core.Prop::Padding(8.0),
-    ])
+  let children : Array[@core.Node[Msg]] = []
+  if model.notice != "" {
+    children.push(
+      @core.text(model.notice, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+        @core.Prop::Background(@core.rgb(238, 238, 242)),
+        @core.Prop::CornerRadius(8.0),
+        @core.Prop::Padding(5.0),
+      ]),
+    )
   }
-  @core.column(
-    [
+  let label = composer_context_label(model)
+  if label != "" {
+    children.push(
       @core.text(label, props=[
         @core.Prop::FontSize(12.0),
         @core.Prop::Color(ink_dim),
@@ -1096,14 +1093,14 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
         @core.Prop::CornerRadius(8.0),
         @core.Prop::Padding(5.0),
       ]),
-      input_row,
-    ],
-    props=[
-      @core.Prop::Width(@core.Size::Fill),
-      @core.Prop::Gap(5.0),
-      @core.Prop::Padding(8.0),
-    ],
-  )
+    )
+  }
+  children.push(input_row)
+  @core.column(children, props=[
+    @core.Prop::Width(@core.Size::Fill),
+    @core.Prop::Gap(5.0),
+    @core.Prop::Padding(8.0),
+  ])
 }
 
 ///|

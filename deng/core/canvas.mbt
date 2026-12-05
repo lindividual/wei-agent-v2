@@ -152,26 +152,38 @@ fn[Msg] find_click_clipped(
 }
 
 ///|
+/// Return the message hit at one point without applying it. Shell app
+/// wrappers need this separation so clicks pass through their effect-aware
+/// dispatch path instead of mutating the canvas directly.
+pub fn[Model, Msg] CanvasApp::tap_hit(
+  self : CanvasApp[Model, Msg],
+  x : Double,
+  y : Double,
+) -> Msg? {
+  for i = self.boxes.length() - 1; i >= 0; i = i - 1 {
+    match find_click(self.boxes[i], x, y) {
+      Some(Handler::Simple(msg)) => return Some(msg)
+      Some(Handler::Text(f)) => return Some(f(""))
+      None => ()
+    }
+  }
+  None
+}
+
+///|
 /// Hit test and dispatch. Returns true when a handler consumed the tap.
 pub fn[Model, Msg] CanvasApp::tap(
   self : CanvasApp[Model, Msg],
   x : Double,
   y : Double,
 ) -> Bool {
-  for i = self.boxes.length() - 1; i >= 0; i = i - 1 {
-    match find_click(self.boxes[i], x, y) {
-      Some(Handler::Simple(msg)) => {
-        self.model = (self.update)(msg, self.model)
-        return true
-      }
-      Some(Handler::Text(f)) => {
-        self.model = (self.update)(f(""), self.model)
-        return true
-      }
-      None => ()
+  match self.tap_hit(x, y) {
+    Some(msg) => {
+      self.model = (self.update)(msg, self.model)
+      true
     }
+    None => false
   }
-  false
 }
 
 ///|
