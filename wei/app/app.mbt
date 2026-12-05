@@ -18,6 +18,7 @@ pub(all) struct WeiApp {
   brief_generation : Ref[Int32]
   brief_latest_semantic : Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
+  provider_config : @kernel.ProviderConfig?
 }
 
 ///|
@@ -28,6 +29,7 @@ pub fn WeiApp::new(
   briefs~ : @kernel.BriefProjector? = None,
   brief_agent~ : @kernel.BriefAgent? = None,
   search~ : @kernel.SearchService? = None,
+  provider_config~ : @kernel.ProviderConfig? = None,
 ) -> WeiApp {
   {
     canvas: @core.CanvasApp::new(AppModel::new(), update, view),
@@ -41,6 +43,7 @@ pub fn WeiApp::new(
     brief_generation: { val: 0, },
     brief_latest_semantic: { val: None, },
     search,
+    provider_config,
   }
 }
 
@@ -244,6 +247,19 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           ignore(spawn_task_detail_load(runner, task_id, self))
         }
         None => ()
+      }
+    RefineTopic(id) =>
+      match (self.topics, self.provider_config) {
+        (Some(board), Some(config)) =>
+          if !spawn_topic_refine(board, config, id, self) {
+            self.canvas.dispatch(
+              Msg::NoticeMsg("运行时未就绪，无法精炼话题。"),
+            )
+          }
+        _ =>
+          self.canvas.dispatch(
+            Msg::NoticeMsg("话题精炼运行时尚未配置。"),
+          )
       }
     ArchiveTopic(id) =>
       match self.topics {

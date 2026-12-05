@@ -386,6 +386,45 @@ fn spawn_topic_load(
 }
 
 ///|
+/// Run the same validated refinement path exposed to the foreground agent,
+/// then refresh the topic projection. The exact original messages remain
+/// untouched; only the durable title/summary projection changes.
+fn spawn_topic_refine(
+  topics : @kernel.TopicBoard,
+  config : @kernel.ProviderConfig,
+  topic_id : String,
+  app : WeiApp,
+) -> Bool {
+  match root_group.val {
+    Some(group) => {
+      group.spawn_bg(no_wait=true, () => {
+        let result = @kernel.refine_topic_tool_result(
+          Some(topics),
+          Some(config),
+          topic_id,
+        )
+        if result.contains("\"ok\":true") {
+          match (Some(topics.list()) catch { _ => None }) {
+            Some(list) => app.canvas.dispatch(Msg::TopicsLoaded(list))
+            None => ()
+          }
+          ignore(spawn_topic_load(topics, topic_id, app))
+          app.canvas.dispatch(Msg::NoticeMsg("话题已精炼。"))
+          refresh_brief_snapshot(app)
+        } else {
+          app.canvas.dispatch(
+            Msg::NoticeMsg("话题精炼失败，原有摘要未变。"),
+          )
+        }
+        @shell.invalidate()
+      })
+      true
+    }
+    None => false
+  }
+}
+
+///|
 /// Fill available execution slots. The board is authoritative for capacity:
 /// it counts persisted Running rows, so a crashed/restarted app cannot
 /// exceed the max merely because an in-memory counter was lost.
@@ -505,6 +544,7 @@ pub fn compose(root : String) -> WeiApp raise {
         brief_agent=Some(brief_agent),
         search=Some(search),
         topics=Some(topics),
+        provider_config=Some(config),
       )
       match (Some(storage.all_items()) catch { _ => None }) {
         Some(items) => app.canvas.dispatch(Msg::ItemsLoaded(items))

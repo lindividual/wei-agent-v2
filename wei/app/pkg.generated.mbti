@@ -101,6 +101,7 @@ pub(all) enum Msg {
   TopicsLoaded(Array[@kernel.Topic])
   OpenTopic(String)
   ArchiveTopic(String)
+  RefineTopic(String)
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
   CloseTopic
   OutputsLoaded(Array[@kernel.Output])
@@ -140,10 +141,11 @@ pub(all) struct WeiApp {
   brief_generation : @ref.Ref[Int32]
   brief_latest_semantic : @ref.Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
+  provider_config : @kernel.ProviderConfig?
 }
 pub fn WeiApp::dispatch(Self, Msg) -> Unit
 pub fn WeiApp::get_model(Self) -> AppModel
-pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, topics? : @kernel.TopicBoard?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?) -> Self
+pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, topics? : @kernel.TopicBoard?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?, provider_config? : @kernel.ProviderConfig?) -> Self
 pub fn WeiApp::on_conv_event(Self, @kernel.ConvEvent) -> Unit
 
 pub(all) struct WeiShellApp {
