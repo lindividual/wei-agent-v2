@@ -45,12 +45,16 @@ test "composer refuses empty and concurrent sends" {
 
 ///|
 test "stream events mirror into the item list in order" {
+  @shell.reset_paint_probe()
   let app = make_app()
   app.dispatch(@app.Msg::ItemAppended(id="u1", is_user=true, text="你好"))
   app.dispatch(@app.Msg::ItemAppended(id="a1", is_user=false, text=""))
   let m1 = app.get_model()
   assert_eq(m1.items.length(), 2)
   assert_true(m1.items[1].streaming)
+  let paint = @shell.paint_report()
+  assert_true(paint.contains("model_item_appended:user"))
+  assert_true(paint.contains("model_item_appended:assistant"))
   // deltas accumulate
   app.dispatch(@app.Msg::Delta(id="a1", text="你"))
   app.dispatch(@app.Msg::Delta(id="a1", text="好"))

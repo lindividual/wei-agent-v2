@@ -54,7 +54,9 @@ pub fn register(app : &ShellApp) -> Unit {
 /// replies, timers) mutate the model without any shell-visible entry —
 /// the shell's only correct design is pulling when dirty.
 pub fn invalidate() -> Unit {
+  let was_dirty = dirty.val
   dirty.val = true
+  note_invalidate(was_dirty)
 }
 
 ///|
@@ -113,7 +115,7 @@ fn cmd_json(cmd : @core.DrawCmd) -> Json {
 }
 
 ///|
-fn frame_json(frame : @core.Frame) -> String {
+fn frame_json(frame : @core.Frame, seq~ : Int64) -> String {
   let input_json : Json = match frame.input {
     Some(o) =>
       {
@@ -128,20 +130,26 @@ fn frame_json(frame : @core.Frame) -> String {
     None => Json::null()
   }
   Json::object({
+    "seq": seq.to_double(),
     "commands": Json::array(frame.commands.map(cmd_json)),
     "input": input_json,
   }).stringify()
 }
 
 ///|
-fn with_app(f : (&ShellApp) -> Unit) -> Unit {
+fn with_app(name : String, f : (&ShellApp) -> Unit) -> Unit {
+  note_shell_enter(name)
   match current.val {
     Some(app) => {
       f(app)
-      dirty.val = true
+      // Every shell-visible event is a potential mutation. Route through
+      // invalidate rather than assigning the flag directly so the probe
+      // sees the same dirty-transition contract as async invalidations.
+      invalidate()
     }
     None => ()
   }
+  note_shell_exit(name)
 }
 
 ///|
@@ -154,11 +162,14 @@ let last_size : Ref[(Double, Double)] = { val: (520.0, 680.0), }
 pub fn handle_frame(width : Double, height : Double) -> String {
   match current.val {
     Some(app) => {
+      let seq = note_frame_pull_begin()
       dirty.val = false
       last_size.val = (width, height)
-      frame_json(app.render(width, height, measure))
+      let json = frame_json(app.render(width, height, measure), seq~)
+      note_frame_pull_end(seq)
+      json
     }
-    None => "{\"commands\":[],\"input\":null}"
+    None => "{\"seq\":0,\"commands\":[],\"input\":null}"
   }
 }
 
@@ -169,8 +180,8 @@ pub fn handle_frame(width : Double, height : Double) -> String {
 pub fn render_frame_cached() -> String {
   let (w, h) = last_size.val
   match current.val {
-    Some(app) => frame_json(app.render(w, h, measure))
-    None => "{\"commands\":[],\"input\":null}"
+    Some(app) => frame_json(app.render(w, h, measure), seq=0L)
+    None => "{\"seq\":0,\"commands\":[],\"input\":null}"
   }
 }
 
@@ -188,30 +199,30 @@ pub fn is_dirty() -> Int32 {
 
 ///|
 pub fn handle_tap(x : Double, y : Double) -> Unit {
-  with_app(fn(app) { app.tap(x, y) })
+  with_app("tap", fn(app) { app.tap(x, y) })
 }
 
 ///|
 pub fn handle_wheel(x : Double, y : Double, delta_y : Double) -> Unit {
-  with_app(fn(app) { app.wheel(x, y, delta_y) })
+  with_app("wheel", fn(app) { app.wheel(x, y, delta_y) })
 }
 
 ///|
 pub fn handle_input(text : String) -> Unit {
-  with_app(fn(app) { app.input(text) })
+  with_app("input", fn(app) { app.input(text) })
 }
 
 ///|
 pub fn handle_submit() -> Unit {
-  with_app(fn(app) { app.submit() })
+  with_app("submit", fn(app) { app.submit() })
 }
 
 ///|
 pub fn handle_key(name : String) -> Unit {
-  with_app(fn(app) { app.key(name) })
+  with_app("key", fn(app) { app.key(name) })
 }
 
 ///|
 pub fn handle_input_focused() -> Unit {
-  with_app(fn(app) { app.input_focused() })
+  with_app("input_focused", fn(app) { app.input_focused() })
 }

@@ -47,11 +47,11 @@ struct OverlaySpec {
   let focused: Bool
 }
 
-func parseFrame(_ json: String) -> ([DrawCmd], OverlaySpec?) {
+func parseFrame(_ json: String) -> (Int64, [DrawCmd], OverlaySpec?) {
   guard let data = json.data(using: .utf8),
         let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
         let cmds = root["commands"] as? [[String: Any]] else {
-    return ([], nil)
+    return (0, [], nil)
   }
   func d(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? 0 }
   func s(_ v: Any?) -> String { (v as? String) ?? "" }
@@ -75,7 +75,7 @@ func parseFrame(_ json: String) -> ([DrawCmd], OverlaySpec?) {
       focused: (o["focused"] as? NSNumber)?.boolValue ?? false
     )
   }
-  return (parsed, overlay)
+  return ((root["seq"] as? NSNumber)?.int64Value ?? 0, parsed, overlay)
 }
 
 // Colors are ARGB. The bits arrive as a signed int32; the alpha byte
@@ -107,6 +107,7 @@ final class WeiInputField: NSTextField {
 
 final class WeiView: NSView, NSTextFieldDelegate {
   var commands: [DrawCmd] = []
+  var frameSeq: Int64 = 0
   let input = WeiInputField()
   var overlayFocused = false
 
@@ -134,7 +135,8 @@ final class WeiView: NSView, NSTextFieldDelegate {
   }
 
   func applyFrame(_ json: String) {
-    let (cmds, overlay) = parseFrame(json)
+    let (seq, cmds, overlay) = parseFrame(json)
+    frameSeq = seq
     commands = cmds
     if let o = overlay {
       input.isHidden = false
@@ -275,6 +277,9 @@ final class WeiView: NSView, NSTextFieldDelegate {
     while clipDepth > 0 {
       NSGraphicsContext.restoreGraphicsState()
       clipDepth -= 1
+    }
+    if frameSeq > 0 {
+      deng_draw_ack(frameSeq)
     }
   }
 }

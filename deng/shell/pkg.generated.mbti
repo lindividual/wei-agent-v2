@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn draw_ack(Int64) -> Unit
+
 pub fn handle_frame(Double, Double) -> String
 
 pub fn handle_input(String) -> Unit
@@ -24,9 +26,17 @@ pub fn invalidate() -> Unit
 
 pub fn is_dirty() -> Int32
 
+pub fn paint_mark(String) -> Unit
+
+pub fn paint_report() -> String
+
 pub fn register(&ShellApp) -> Unit
 
+pub fn register_state_provider(() -> String) -> Unit
+
 pub fn render_frame_cached() -> String
+
+pub fn reset_paint_probe() -> Unit
 
 pub async fn serve_debug(Int32) -> Unit
 

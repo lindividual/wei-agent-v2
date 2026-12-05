@@ -148,6 +148,12 @@ pub fn exp_dirty() -> Int32 {
 }
 
 ///|
+#export_name("deng_draw_ack")
+pub fn exp_draw_ack(frame_seq : Int64) -> Unit {
+  @shell.draw_ack(frame_seq)
+}
+
+///|
 #export_name("deng_tap")
 pub fn exp_tap(x : Double, y : Double) -> Unit {
   @shell.handle_tap(x, y)

@@ -23,6 +23,7 @@ int32_t wei_init(void);
 // streaming can dirty the model with no shell-visible cause.
 const uint16_t *deng_frame(double width, double height);
 int32_t deng_dirty(void);
+void deng_draw_ack(int64_t frame_seq);
 void deng_tap(double x, double y);
 void deng_wheel(double x, double y, double delta_y);
 void deng_input(const uint16_t *text);

@@ -28,6 +28,76 @@ async fn bridge_cmd(conn : @socket.Tcp, json : String) -> String {
   }
 }
 
+
+///|
+/// First occurrence of an event kind in the probe report. The probe was
+/// reset immediately before submit, so first occurrence is the latency
+/// boundary we measure; duplicates after it expose extra redraw work but
+/// are not the first-paint boundary.
+fn paint_event_time(report : String, kind : String) -> Int64 {
+  let needle = "\"kind\":\"" + kind + "\""
+  match report.find(needle) {
+    None => -1L
+    Some(kind_pos) => {
+      let before = report[:kind_pos].to_owned()
+      match before.rev_find("\"t\":") {
+        None => -1L
+        Some(t_pos) => {
+          let rest = before[t_pos + 4:].to_owned()
+          match rest.find(",") {
+            None => -1L
+            Some(end_pos) =>
+              @string.parse_int64(rest[:end_pos]) catch {
+                _ => -1L
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+fn paint_event_frame(report : String, kind : String) -> Int64 {
+  let needle = "\"kind\":\"" + kind + "\""
+  match report.find(needle) {
+    None => -1L
+    Some(kind_pos) => {
+      let after = report[kind_pos:].to_owned()
+      match after.find("\"frame\":") {
+        None => -1L
+        Some(frame_pos) => {
+          let rest = after[frame_pos + 8:].to_owned()
+          let end_pos = match rest.find("}") {
+            Some(i) => i
+            None => rest.length()
+          }
+          @string.parse_int64(rest[:end_pos]) catch {
+            _ => -1L
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+async fn print_paint_report(conn : @socket.Tcp, start : Int64) -> Unit {
+  let report = bridge_cmd(conn, "{\"cmd\":\"paint\"}")
+  println("PAINT_REPORT " + report)
+  let kinds = [
+    "shell_enter:submit", "dirty", "shell_exit:submit",
+    "mark:model_item_appended:user", "mark:model_item_appended:assistant",
+    "frame_pull_begin", "frame_pull_end", "draw_ack",
+  ]
+  for kind in kinds {
+    let at = paint_event_time(report, kind)
+    let rel = if at >= 0L { at - start } else { -1L }
+    let frame = paint_event_frame(report, kind)
+    println("PAINT_EVENT kind=\{kind} t=\{rel} frame=\{frame}")
+  }
+}
+
 ///|
 async fn capture_loop(
   wid : String,
@@ -89,6 +159,7 @@ async fn observe_state(
   println(
     "OBSERVE_DONE items1=\{first_items1} items2=\{first_items2} frame_text=\{first_frame_text}",
   )
+  print_paint_report(conn, start)
 }
 
 ///|
@@ -114,6 +185,7 @@ async fn main {
   if wid == "" {
     fail("Wei window id not found")
   }
+  ignore(bridge_cmd(conn, "{\"cmd\":\"paint_reset\"}"))
   let start = @async.now()
   @async.with_task_group(group => {
     group.spawn_bg(() => capture_loop(wid, outdir, start, 45))

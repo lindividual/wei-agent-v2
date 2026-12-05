@@ -7,7 +7,11 @@ import {
 
 options(
   "native-stub": [ "measure_stub.c" ],
-  targets: { "shell.mbt": [ "native" ], "debug.mbt": [ "native" ] },
+  targets: {
+    "shell.mbt": [ "native" ],
+    "debug.mbt": [ "native" ],
+    "paint_probe.mbt": [ "native" ],
+  },
 )
 
 pkgtype(kind: "library")

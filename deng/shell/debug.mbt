@@ -20,6 +20,7 @@
 ///   {"cmd":"key","key":"escape"} {"cmd":"tap","x":1,"y":2}
 ///   {"cmd":"wheel","x":1,"y":2,"dy":-10}
 ///   {"cmd":"input_focused"}      {"cmd":"frame"}    {"cmd":"ping"}
+///   {"cmd":"paint"}              {"cmd":"paint_reset"}
 async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
   for ;; {
     let line = match conn.read_until("\n") {
@@ -102,6 +103,11 @@ fn dispatch_debug(line : String) -> String {
       // splice the frame in as a nested object: it is already JSON,
       // re-encoding it as a string would double-escape a large payload
       "{\"ok\":true,\"frame\":" + render_frame_cached() + "}"
+    "paint" => "{\"ok\":true,\"paint\":" + paint_report() + "}"
+    "paint_reset" => {
+      reset_paint_probe()
+      "{\"ok\":true}"
+    }
     _ => "{\"ok\":false,\"error\":\"unknown cmd\"}"
   }
 }
@@ -119,7 +125,7 @@ pub async fn serve_debug(port : Int32) -> Unit {
 /// Apps register a state introspection hook: the TEA model is a plain
 /// value, so dumping it is the framework's cheapest truthful answer
 /// to "what does the app think is happening right now".
-let state_provider : Ref[(() -> String)?] = { val: None }
+let state_provider : Ref[(() -> String)?] = { val: None, }
 
 ///|
 pub fn register_state_provider(f : () -> String) -> Unit {

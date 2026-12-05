@@ -22,6 +22,22 @@ pub fn WeiApp::get_model(self : WeiApp) -> AppModel {
 }
 
 ///|
+/// App-owned semantic facts in the framework-owned repaint timeline.
+/// The framework cannot know what an item means; it can only guarantee
+/// that this marker is ordered exactly after the model transition.
+fn mark_model_transition(msg : Msg) -> Unit {
+  match msg {
+    ItemAppended(is_user~, ..) =>
+      if is_user {
+        @shell.paint_mark("model_item_appended:user")
+      } else {
+        @shell.paint_mark("model_item_appended:assistant")
+      }
+    _ => ()
+  }
+}
+
+///|
 /// Mirror one kernel event into the state machine. Same thread,
 /// synchronous — the single-threaded architecture makes the
 /// streaming-into-UI path exactly as boring as it should be.
@@ -43,6 +59,7 @@ pub fn WeiApp::on_conv_event(self : WeiApp, ev : @kernel.ConvEvent) -> Unit {
     @kernel.ConvEvent::Usage(..) => return // v1: cost lands in a later slice
   }
   self.canvas.dispatch(msg)
+  mark_model_transition(msg)
   // this path has no shell-visible cause (it is async), so nothing
   // else will ever mark the frame stale — without this, streamed
   // content is invisible until the user happens to touch the window
@@ -72,6 +89,7 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
     _ => None
   }
   self.canvas.dispatch(msg)
+  mark_model_transition(msg)
   match (send_text, self.conv) {
     (Some(text), Some(conv)) =>
       // spawning requires the ambient task group — wired at startup
