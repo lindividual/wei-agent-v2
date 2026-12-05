@@ -30,6 +30,8 @@ typedef struct {
   Atom utf8_string;
   Atom paste_prop;
   int paste_pending;
+  XIM im;
+  XIC ic;
 } Shell;
 
 static Shell sh = {0};
@@ -168,7 +170,15 @@ static void process_event(XEvent *ev) {
     case KeyPress: {
       char buf[32] = {0};
       KeySym ks = 0;
-      int n = XLookupString(&ev->xkey, buf, sizeof(buf), &ks, NULL);
+      int n = 0;
+      if (sh.ic) {
+        Status lookup_status = 0;
+        n = Xutf8LookupString(sh.ic, &ev->xkey, buf, sizeof(buf) - 1, &ks,
+                              &lookup_status);
+        if (lookup_status == XLookupKeySym) n = 0;
+      } else {
+        n = XLookupString(&ev->xkey, buf, sizeof(buf), &ks, NULL);
+      }
       if ((ev->xkey.state & ControlMask) && (ks == XK_v || ks == XK_V)) {
         request_paste();
       } else if ((ev->xkey.state & ShiftMask) && ks == XK_Insert) {
@@ -206,6 +216,12 @@ static void process_event(XEvent *ev) {
         receive_paste(&ev->xselection);
       }
       break;
+    case FocusIn:
+      if (sh.ic) XSetICFocus(sh.ic);
+      break;
+    case FocusOut:
+      if (sh.ic) XUnsetICFocus(sh.ic);
+      break;
     case ClientMessage:
       if ((Atom)ev->xclient.data.l[0] == sh.wm_delete) sh.open = 0;
       break;
@@ -232,6 +248,12 @@ int32_t wei_shell_init(void) {
   sh.paste_prop = XInternAtom(sh.dpy, "WEI_PASTE", False);
   sh.wm_delete = XInternAtom(sh.dpy, "WM_DELETE_WINDOW", False);
   XSetWMProtocols(sh.dpy, sh.win, &sh.wm_delete, 1);
+  sh.im = XOpenIM(sh.dpy, NULL, NULL, NULL);
+  if (sh.im) {
+    sh.ic = XCreateIC(sh.im, XNInputStyle,
+                      XIMPreeditNothing | XIMStatusNothing, XNClientWindow,
+                      sh.win, XNFocusWindow, sh.win, NULL);
+  }
   XMapWindow(sh.dpy, sh.win);
   sh.surface = cairo_xlib_surface_create(sh.dpy, sh.win, DefaultVisual(sh.dpy, sh.screen), sh.width, sh.height);
   XFlush(sh.dpy);

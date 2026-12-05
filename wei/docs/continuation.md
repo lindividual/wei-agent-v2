@@ -249,3 +249,8 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 
 - `wei-x11` now handles Ctrl+V and Shift+Insert through the X11 `CLIPBOARD` selection using `UTF8_STRING`; pasted text enters the same composer editing path as typed text, including CJK.
 - `scripts/test-x11-paste.sh` is a real X11 regression test: it starts Xvfb, a synthetic clipboard selection owner, presses Ctrl+V through xdotool, and verifies the debug state receives the pasted Unicode text. This is clipboard paste validation, not IME validation.
+
+### 2026-12-05 X11 input-method context
+
+- `wei-x11` now opens an XIM input-method context when an input method server is available and uses `Xutf8LookupString`, falling back to direct `XLookupString`/Unicode keysyms otherwise. Direct synthetic Unicode input and clipboard paste still pass on Xvfb.
+- This is foundational XIM support only. It has not yet been validated against a real IBus/Fcitx session, and there is no in-app preedit window; preedit/status rendering and real IME end-to-end validation remain open.
