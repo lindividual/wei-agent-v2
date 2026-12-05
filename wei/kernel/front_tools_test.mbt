@@ -122,3 +122,29 @@ test "search tool returns grouped durable hits" {
   assert_true(result.contains("续签域名"))
   assert_true(result.contains("m1"))
 }
+
+///|
+test "dispatch_task accepts an exact existing topic id" {
+  let storage = @kernel.Storage::open(":memory:")
+  let tasks = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let topics = @kernel.TopicBoard::new(storage, clock=fn() { 1000L })
+  let topic = topics.create(title="合同审查")
+  let tools = @kernel.TaskToolset::new(tasks, topics=Some(topics))
+  let result = tools.execute({
+    id: "call1",
+    name: "dispatch_task",
+    arguments: "{\"title\":\"整理合同\",\"goal\":\"汇总风险\",\"topic_id\":\"" +
+    topic.id +
+    "\"}",
+  })
+  assert_true(result.contains("\"ok\":true"))
+  let created = tasks.list()
+  assert_eq(created.length(), 1)
+  assert_eq(created[0].topic_id, Some(topic.id))
+  let missing = tools.execute({
+    id: "call2",
+    name: "dispatch_task",
+    arguments: "{\"title\":\"整理合同\",\"goal\":\"汇总风险\",\"topic_id\":\"missing\"}",
+  })
+  assert_true(missing.contains("topic not found"))
+}

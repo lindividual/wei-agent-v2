@@ -135,9 +135,55 @@ fn assemble_messages(
     if item.text.trim(chars=" \t\r\n") == "" {
       continue
     }
-    msgs.push(Json::object({ "role": role, "content": item.text }))
+    msgs.push(
+      Json::object({
+        "role": role,
+        "content": item.text + composer_context_suffix(item.metadata),
+      }),
+    )
   }
   msgs
+}
+
+///|
+fn metadata_text(json : Json, key : String) -> String {
+  if json is Object(obj) {
+    match obj.get(key) {
+      Some(String(value)) => value
+      _ => ""
+    }
+  } else {
+    ""
+  }
+}
+
+///|
+/// Explain durable composer context to the model without forking history.
+/// The metadata remains machine-readable in SQLite; this suffix is only the
+/// prompt projection of that same fact.
+fn composer_context_suffix(metadata : String) -> String {
+  if metadata == "" || metadata == "{}" {
+    return ""
+  }
+  let parsed = @json.parse(metadata) catch { _ => Json::object({}) }
+  let view = metadata_text(parsed, "view")
+  if view == "" {
+    return ""
+  }
+  let mut out = "\n\n[composer_context view=" + view
+  let topic_id = metadata_text(parsed, "topic_id")
+  if topic_id != "" {
+    out = out + " topic_id=" + topic_id
+  }
+  let output_id = metadata_text(parsed, "output_id")
+  if output_id != "" {
+    out = out + " output_id=" + output_id
+  }
+  let task_id = metadata_text(parsed, "task_id")
+  if task_id != "" {
+    out = out + " task_id=" + task_id
+  }
+  out + "]"
 }
 
 ///|

@@ -36,6 +36,9 @@ pub fn task_tool_schemas() -> Array[Json] {
           "properties": Json::object({
             "title": string_schema("Short task title"),
             "goal": string_schema("Complete task instruction"),
+            "topic_id": string_schema(
+              "Optional exact topic id this task belongs to",
+            ),
           }),
           "required": Json::array(["title", "goal"]),
         }),
@@ -381,12 +384,38 @@ pub fn TaskToolset::execute(
           message="title and goal are required",
         )
       }
+      let topic_text = tool_json_string(args, "topic_id")
+        .trim(chars=" \t\r\n")
+        .to_string()
+      let topic_id = if topic_text == "" { None } else { Some(topic_text) }
+      match (topic_id, self.topics) {
+        (Some(id), Some(topics)) =>
+          match (Some(topics.get(id)) catch { _ => None }) {
+            Some(Some(_)) => ()
+            _ =>
+              return tool_result(
+                ok=false,
+                action="dispatch_task",
+                topic_id=id,
+                message="topic not found",
+              )
+          }
+        (Some(id), None) =>
+          return tool_result(
+            ok=false,
+            action="dispatch_task",
+            topic_id=id,
+            message="topic tools are not configured",
+          )
+        (None, _) => ()
+      }
       try {
-        let task = self.board.create(title~, goal~)
+        let task = self.board.create(title~, goal~, topic_id~)
         tool_result(
           ok=true,
           action="dispatch_task",
           task_id=task.id,
+          topic_id=task.topic_id.unwrap_or(""),
           status=task.status.to_text(),
           message="task queued",
         )
