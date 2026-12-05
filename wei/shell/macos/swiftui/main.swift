@@ -188,12 +188,18 @@ func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
   }
   if let bg = node.colorProp("background"), colorAlpha(bg) > 0 {
     let radius = CGFloat(node.numberProp("corner-radius"))
-    view = AnyView(
-      view.background(
-        colorValue(bg),
-        in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    var background = AnyView(shape.fill(colorValue(bg)))
+    if node.kind != "button", let handler = node.on["click"] {
+      // Container clicks (notably the dock mask) live behind the children:
+      // controls and selectable content above them win, empty mask closes.
+      background = AnyView(
+        background
+          .contentShape(shape)
+          .onTapGesture { sendUIEvent(handler, "") }
       )
-    )
+    }
+    view = AnyView(view.background(background))
   }
 
   var width: CGFloat? = nil
@@ -232,6 +238,7 @@ struct MirrorChildren: View {
 
 struct SemanticTextField: View {
   let node: MirrorNode
+  let revision: Int
   @State private var text = ""
   @FocusState private var focused: Bool
 
@@ -253,9 +260,10 @@ struct SemanticTextField: View {
           sendUIEvent(handler, value)
         }
       }
-      .onChange(of: node.text) { value in
-        // Preserve newer local keystrokes when an older model snapshot is
-        // still being applied, but accept authoritative clears (submit).
+      .onChange(of: revision) { _ in
+        // node.text is mutable class state, so keying onChange directly to it
+        // is unreliable. Each applied op batch is the authoritative sync point.
+        let value = node.text
         if value != text && (value.isEmpty || !text.hasPrefix(value)) {
           text = value
         }
@@ -324,7 +332,7 @@ struct MirrorNodeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
       )
     case "text-input":
-      return AnyView(SemanticTextField(node: node))
+      return AnyView(SemanticTextField(node: node, revision: revision))
     case "spacer":
       return AnyView(Spacer())
     case "image":
@@ -357,6 +365,13 @@ struct SemanticRootView: View {
     .onKeyPress(.escape) {
       sendKey("escape")
       return .handled
+    }
+    .onKeyPress(phases: .down) { press in
+      if press.key == KeyEquivalent("k") && press.modifiers.contains(.command) {
+        sendKey("cmd+k")
+        return .handled
+      }
+      return .ignored
     }
   }
 }
@@ -400,7 +415,7 @@ public func wei_shell_init() -> Int32 {
       backing: .buffered,
       defer: false
     )
-    window.title = "Wei SwiftUI"
+    window.title = "Wei"
     let hosting = NSHostingView(rootView: SemanticRootView(store: shell.store))
     hosting.autoresizingMask = [.width, .height]
     hosting.frame = window.contentView!.bounds
@@ -423,6 +438,19 @@ public func wei_shell_poll(_ timeoutMs: Int32) -> Int32 {
     while true {
       let event = NSApp.nextEvent(matching: .any, until: eventWait, inMode: .default, dequeue: true)
       guard let event else { break }
+      if event.type == .keyDown {
+        if event.keyCode == 53 {
+          sendKey("escape")
+          eventWait = .distantPast
+          continue
+        }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command) && event.charactersIgnoringModifiers?.lowercased() == "k" {
+          sendKey("cmd+k")
+          eventWait = .distantPast
+          continue
+        }
+      }
       NSApp.sendEvent(event)
       eventWait = .distantPast
       if Date() >= deadline { break }

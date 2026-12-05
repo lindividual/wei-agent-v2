@@ -1,7 +1,8 @@
 #!/bin/bash
-# Build Wei.app: MoonBit objects + Swift shell, production bundle layout.
+# Build Wei.app: MoonBit objects + SwiftUI semantic shell, production bundle layout.
 # The shell links MoonBit as a library — process entry is Swift main,
-# control transfers to wei_run() and never comes back.
+# control transfers to wei_run() and never comes back. The AppKit
+# display-list fallback remains available via build-appkit.sh.
 set -e
 set -o pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -24,7 +25,7 @@ cp wei/shell/macos/Info.plist "$OUT/Contents/Info.plist"
 
 echo "== swiftc link =="
 swiftc -O \
-  wei/shell/macos/main.swift wei/shell/macos/measure.swift \
+  wei/shell/macos/swiftui/main.swift wei/shell/macos/measure.swift \
   -import-objc-header wei/shell/macos/bridge.h \
   "$SHELLMAIN_A" "$HOME/.moon/lib/libbacktrace.a" \
   -lm -lsqlite3 \
