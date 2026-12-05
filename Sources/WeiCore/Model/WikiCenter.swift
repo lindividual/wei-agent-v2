@@ -157,7 +157,7 @@ final class WikiCenter {
     do {
       provider = try deps.provider()
     } catch {
-      if !silent { self.error = String(describing: error) }
+      if !silent { self.error = ErrorCopy.userFacing(error) }
       return
     }
 
@@ -186,7 +186,7 @@ final class WikiCenter {
         }
       } catch {
         await MainActor.run {
-          if !silent { self.error = String(describing: error) }
+          if !silent { self.error = ErrorCopy.userFacing(error) }
           self.busy = false
         }
       }

@@ -157,7 +157,8 @@ final class Conversation {
     do {
       provider = try deps.chatProvider(ForegroundTools.schemas, job.text)
     } catch {
-      finishChat(job.itemID, error: String(describing: error))
+      log.error("chat provider setup failed: \(String(describing: error), privacy: .public)")
+      finishChat(job.itemID, error: ErrorCopy.userFacing(error))
       return
     }
 
@@ -233,7 +234,8 @@ final class Conversation {
 
     if let failure {
       await MainActor.run {
-        self.finishChat(job.itemID, context: itemContext, error: String(describing: failure))
+        self.log.error("chat failed: \(String(describing: failure), privacy: .public)")
+        self.finishChat(job.itemID, context: itemContext, error: ErrorCopy.userFacing(failure))
       }
     } else {
       await MainActor.run {

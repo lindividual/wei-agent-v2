@@ -41,4 +41,16 @@ final class WeiCoreSmokeTests: XCTestCase {
     XCTAssertThrowsError(try desk.write(taskID: "t1", path: "../escape.txt", content: "x"))
     XCTAssertThrowsError(try desk.write(taskID: "t1", path: "/etc/passwd", content: "x"))
   }
+
+  func testNetworkErrorCopyIsActionableAndHidesNSError() {
+    let url = URL(string: "https://api.deepseek.com/chat/completions")!
+    let error = NSError(domain: NSURLErrorDomain,
+                        code: NSURLErrorSecureConnectionFailed,
+                        userInfo: ["NSErrorFailingURLKey": url])
+    let copy = ErrorCopy.userFacing(error)
+    XCTAssertTrue(copy.contains("api.deepseek.com"), "实际: \(copy)")
+    XCTAssertTrue(copy.contains("检查代理、VPN 或网络后重试"), "实际: \(copy)")
+    XCTAssertFalse(copy.contains("NSURLErrorDomain"), "不能把系统错误对象直接给用户看: \(copy)")
+    XCTAssertFalse(copy.contains("-1200"), "错误码不是用户可执行的下一步: \(copy)")
+  }
 }

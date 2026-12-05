@@ -263,7 +263,7 @@ final class TaskRunner: @unchecked Sendable {
       }
     } catch {
       // 保留已经流出的正文：跑了几步的中间结果比一片空白有用。
-      store.appendTaskEvent(taskID: taskID, kind: "error", payload: describe(error))
+      store.appendTaskEvent(taskID: taskID, kind: "error", payload: String(describing: error))
       onUpdate(.finished(text: fullText.trimmingCharacters(in: .whitespacesAndNewlines),
                          outcome: .failed(describe(error))))
     }
@@ -393,9 +393,6 @@ final class TaskRunner: @unchecked Sendable {
   }
 
   private func describe(_ error: Error) -> String {
-    if let providerError = error as? ProviderError {
-      return providerError.description
-    }
-    return String(describing: error)
+    ErrorCopy.userFacing(error)
   }
 }

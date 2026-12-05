@@ -166,7 +166,7 @@ final class TaskBoard {
       provider = try deps.taskProvider(task)
     } catch {
       tasks[index].status = .failed
-      tasks[index].error = String(describing: error)
+      tasks[index].error = ErrorCopy.userFacing(error)
       tasks[index].finishedAt = Date()
       deps.persist("保存任务") { try store.updateTask(tasks[index]) }
       return

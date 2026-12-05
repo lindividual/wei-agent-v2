@@ -117,7 +117,7 @@ final class BriefCenter {
     do {
       provider = try deps.provider()
     } catch {
-      self.error = String(describing: error)
+      self.error = ErrorCopy.userFacing(error)
       busy = false
       return
     }
@@ -139,7 +139,7 @@ final class BriefCenter {
         }
       } catch {
         Task { @MainActor in
-          self.error = String(describing: error)
+          self.error = ErrorCopy.userFacing(error)
           self.busy = false
         }
       }

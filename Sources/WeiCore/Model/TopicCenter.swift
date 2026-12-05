@@ -65,7 +65,7 @@ final class TopicCenter {
     do {
       provider = try deps.provider()
     } catch {
-      if !silent { self.error = String(describing: error) }
+      if !silent { self.error = ErrorCopy.userFacing(error) }
       busy = false
       return
     }
@@ -152,7 +152,7 @@ final class TopicCenter {
         }
       } catch {
         Task { @MainActor in
-          if !silent { self.error = String(describing: error) }
+          if !silent { self.error = ErrorCopy.userFacing(error) }
           self.busy = false
         }
       }
@@ -306,7 +306,7 @@ final class TopicCenter {
     do {
       provider = try deps.provider()
     } catch {
-      self.error = String(describing: error)
+      self.error = ErrorCopy.userFacing(error)
       busy = false
       return
     }
@@ -331,7 +331,7 @@ final class TopicCenter {
         }
       } catch {
         Task { @MainActor in
-          self.error = String(describing: error)
+          self.error = ErrorCopy.userFacing(error)
           self.busy = false
         }
       }

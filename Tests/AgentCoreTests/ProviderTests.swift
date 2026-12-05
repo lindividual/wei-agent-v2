@@ -7,6 +7,8 @@ final class ProviderTests: XCTestCase {
     XCTAssertTrue(RetryPolicy.isRetryable(ProviderError.badStatus(code: 429, body: "")))
     XCTAssertTrue(RetryPolicy.isRetryable(ProviderError.badStatus(code: 503, body: "")))
     XCTAssertTrue(RetryPolicy.isRetryable(ProviderError.badStatus(code: 408, body: "")))
+    XCTAssertTrue(RetryPolicy.isRetryable(NSError(domain: NSURLErrorDomain,
+                                                  code: NSURLErrorSecureConnectionFailed)))
     // 鉴权/路由错误重试再多次也没用，只会浪费用户的钱和时间
     XCTAssertFalse(RetryPolicy.isRetryable(ProviderError.badStatus(code: 401, body: "")))
     XCTAssertFalse(RetryPolicy.isRetryable(ProviderError.badStatus(code: 404, body: "")))

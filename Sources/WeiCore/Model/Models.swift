@@ -138,3 +138,32 @@ enum WeiError: Error, CustomStringConvertible {
     }
   }
 }
+
+enum ErrorCopy {
+  static func userFacing(_ error: Error) -> String {
+    if let providerError = error as? ProviderError {
+      return providerError.description
+    }
+    let nsError = error as NSError
+    guard nsError.domain == NSURLErrorDomain else { return String(describing: error) }
+
+    let host = (nsError.userInfo["NSErrorFailingURLKey"] as? URL)?.host
+      ?? (nsError.userInfo["NSErrorFailingURLStringKey"] as? String).flatMap { URL(string: $0)?.host }
+    let service = host.map { "模型服务（\($0)）" } ?? "模型服务"
+
+    switch nsError.code {
+    case NSURLErrorSecureConnectionFailed:
+      return service + "的安全连接被中断。检查代理、VPN 或网络后重试。"
+    case NSURLErrorTimedOut:
+      return "连接" + service + "超时。检查网络后重试。"
+    case NSURLErrorNotConnectedToInternet:
+      return "网络已断开。恢复网络后重试。"
+    case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
+      return "找不到" + service + "。检查服务地址和网络后重试。"
+    case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost:
+      return "连接" + service + "中断。检查代理、VPN 或网络后重试。"
+    default:
+      return "连不上" + service + "。检查网络后重试。"
+    }
+  }
+}
