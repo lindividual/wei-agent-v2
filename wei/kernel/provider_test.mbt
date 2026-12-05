@@ -86,3 +86,15 @@ test "empty delta chunk parses to empty" {
   assert_eq(d.text, "")
   assert_eq(d.reasoning, "")
 }
+
+///|
+test "parse streamed tool call fragments and finish reason" {
+  let d = @kernel.parse_chunk(
+    "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\"\"}}]}}]}",
+  ).unwrap()
+  assert_eq(d.finish_reason, "tool_calls")
+  assert_eq(d.tool_calls.length(), 1)
+  assert_eq(d.tool_calls[0].id, "call_1")
+  assert_eq(d.tool_calls[0].name, "dispatch_task")
+  assert_eq(d.tool_calls[0].arguments, "{\"title\"")
+}

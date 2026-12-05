@@ -142,3 +142,89 @@ async test "say: provider failure is recorded as data, conversation survives" {
   assert_true(failed)
   assert_false(ended)
 }
+
+///|
+async fn serve_tool_then_text(group : @async.TaskGroup[Unit]) -> Int32 {
+  let server = @http.Server::new(@socket.Addr::parse("127.0.0.1:0"))
+  let port = server.addr().port()
+  group.spawn_bg(no_wait=true, () => {
+    defer server.close()
+    for round = 1; round <= 2; round = round + 1 {
+      let (conn, _addr) = server.accept()
+      ignore(conn.drop(100000))
+      conn.send_response(200, "OK", extra_headers={
+        "Content-Type": "text/event-stream",
+      })
+      let payload = if round == 1 {
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n"
+      } else {
+        "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n"
+      }
+      conn.write(payload)
+      conn.flush()
+      conn.end_response()
+      conn.close()
+    }
+  })
+  port
+}
+
+///|
+async test "say: streamed task tool executes then final answer streams" {
+  let events : Array[@kernel.ConvEvent] = []
+  let db_path = fresh_db_path("tools")
+  @async.with_task_group(group => {
+    let port = serve_tool_then_text(group)
+    let conv = @kernel.Conversation::open(
+      db_path,
+      test_config(port),
+      clock=test_clock(),
+    ) catch {
+      e => {
+        fail("open failed")
+        return
+      }
+    }
+    let board = @kernel.TaskBoard::new(conv.storage, clock=test_clock())
+    let with_tools = @kernel.Conversation::new(
+      conv.storage,
+      test_config(port),
+      clock=test_clock(),
+      task_tools=Some(@kernel.TaskToolset::new(board)),
+    )
+    with_tools.say("帮我后台整理周报", ev => events.push(ev)) catch {
+      e => fail("say raised: " + Show::to_string(e))
+    }
+    let tasks = board.list() catch {
+      e => {
+        fail("tasks failed")
+        return
+      }
+    }
+    assert_eq(tasks.length(), 1)
+    assert_eq(tasks[0].title, "整理周报")
+    assert_eq(tasks[0].status, @kernel.TaskStatus::Queued)
+    conv.close()
+  })
+  let storage = @kernel.Storage::open(db_path) catch {
+    _ => {
+      fail("reopen failed")
+      return
+    }
+  }
+  let items = storage.all_items() catch {
+    _ => {
+      fail("items failed")
+      return
+    }
+  }
+  assert_eq(items[1].text, "已派出任务。")
+  storage.close()
+  let mut ended = false
+  for ev in events {
+    if ev is TurnEnded(_) {
+      ended = true
+    }
+  }
+  assert_true(ended)
+}

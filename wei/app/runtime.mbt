@@ -18,6 +18,12 @@ pub fn install_root_group(group : @async.TaskGroup[Unit]) -> Unit {
 }
 
 ///|
+/// The foreground assistant may create/cancel/steer durable tasks, but only
+/// through the validated tool surface. The prompt intentionally keeps ordinary
+/// questions out of the task board.
+let foreground_system_prompt = "你是 Wei 的前台助手。普通问答直接回答。只有用户明确要求后台、长期、多步骤或并行执行工作时，才调用 dispatch_task；调用后说明任务已排队，不要假装任务已经完成。用户要求取消或插话时，必须使用任务板中精确的 task_id 调用 cancel_task 或 steer_task；不能确定 id 时说明无法确定。工具返回是唯一事实来源。"
+
+///|
 /// Spawn a provider turn. Returns false when no async context has been
 /// installed — a startup-order bug, surfaced loudly rather than dropped.
 pub fn spawn_turn(
@@ -35,6 +41,13 @@ pub fn spawn_turn(
             app.on_conv_event(
               @kernel.ConvEvent::Notice("存储错误：" + Show::to_string(e)),
             )
+        }
+        match app.tasks {
+          Some(runner) => {
+            refresh_task_snapshot(app, runner)
+            ignore(pump_tasks(runner, app))
+          }
+          None => ()
         }
       })
       true
@@ -298,8 +311,15 @@ pub fn compose(root : String) -> WeiApp raise {
     Some(key) => {
       let config = @kernel.provider_config(settings, key)
       let clock = fn() { @sysposix.now_ms() }
-      let conv = @kernel.Conversation::open(root + "/stream.db", config, clock~)
-      let board = @kernel.TaskBoard::new(conv.storage, clock~)
+      let storage = @kernel.Storage::open(root + "/stream.db")
+      let board = @kernel.TaskBoard::new(storage, clock~)
+      let conv = @kernel.Conversation::new(
+        storage,
+        config,
+        clock~,
+        system_prompt=foreground_system_prompt,
+        task_tools=Some(@kernel.TaskToolset::new(board)),
+      )
       let runner = @kernel.TaskRunner::new(board, config, root~, clock~)
       let briefs = @kernel.BriefProjector::new(conv.storage, clock~)
       let brief_agent = @kernel.BriefAgent::new(config)

@@ -69,6 +69,42 @@ pub fn encode_request(
 }
 
 ///|
+/// Encode already-protocol-shaped messages. Tool rounds need assistant
+/// `tool_calls` and role=tool messages, which ChatMessage cannot represent.
+pub fn encode_json_request(
+  config : ProviderConfig,
+  messages : Array[Json],
+  stream~ : Bool,
+  tools~ : Array[Json] = [],
+) -> Json {
+  let body : Map[String, Json] = {
+    "model": config.model,
+    "temperature": config.temperature,
+    "messages": Json::array(messages),
+  }
+  if stream {
+    body["stream"] = Json::boolean(true)
+    body["stream_options"] = Json::object({ "include_usage": true })
+  }
+  if tools.length() > 0 {
+    body["tools"] = Json::array(tools)
+    body["tool_choice"] = "auto"
+  }
+  Json::object(body)
+}
+
+///|
+/// One streamed fragment of a tool call. `arguments` is a fragment, not a
+/// complete JSON string; callers concatenate fragments by `index`.
+#derive(Eq, Show, Debug)
+pub(all) struct StreamToolCallDelta {
+  index : Int32
+  id : String
+  name : String
+  arguments : String
+}
+
+///|
 /// What one stream chunk can carry. Reasoning is display-only and never
 /// enters the context; usage arrives in the final chunk.
 #derive(Eq, Show, Debug)
@@ -77,11 +113,20 @@ pub(all) struct StreamDelta {
   reasoning : String
   input_tokens : Int32
   output_tokens : Int32
+  tool_calls : Array[StreamToolCallDelta]
+  finish_reason : String
 }
 
 ///|
 pub fn StreamDelta::empty() -> StreamDelta {
-  { text: "", reasoning: "", input_tokens: 0, output_tokens: 0, }
+  {
+    text: "",
+    reasoning: "",
+    input_tokens: 0,
+    output_tokens: 0,
+    tool_calls: [],
+    finish_reason: "",
+  }
 }
 
 ///|
@@ -101,11 +146,43 @@ pub fn parse_chunk(payload : String) -> StreamDelta? {
   let mut reasoning = ""
   let mut input_tokens = 0
   let mut output_tokens = 0
+  let mut finish_reason = ""
+  let tool_calls : Array[StreamToolCallDelta] = []
   if json is { "choices": Array(choices), .. } {
     for choice in choices {
+      if choice is Object(choice_obj) {
+        match choice_obj.get("finish_reason") {
+          Some(String(reason)) => finish_reason = reason
+          _ => ()
+        }
+      }
       if choice is { "delta": Object(delta), .. } {
         text = text + json_string_field(delta, "content")
         reasoning = reasoning + json_string_field(delta, "reasoning_content")
+        match delta.get("tool_calls") {
+          Some(Array(calls)) =>
+            for fallback_index, call in calls {
+              if call is Object(call_obj) {
+                let mut index = fallback_index
+                match call_obj.get("index") {
+                  Some(Number(n, ..)) => index = n.to_int()
+                  _ => ()
+                }
+                let id = json_string_field(call_obj, "id")
+                let mut name = ""
+                let mut arguments = ""
+                match call_obj.get("function") {
+                  Some(Object(function)) => {
+                    name = json_string_field(function, "name")
+                    arguments = json_string_field(function, "arguments")
+                  }
+                  _ => ()
+                }
+                tool_calls.push({ index, id, name, arguments, })
+              }
+            }
+          _ => ()
+        }
       }
     }
   }
@@ -117,7 +194,14 @@ pub fn parse_chunk(payload : String) -> StreamDelta? {
       output_tokens = n.to_int()
     }
   }
-  Some({ text, reasoning, input_tokens, output_tokens, })
+  Some({
+    text,
+    reasoning,
+    input_tokens,
+    output_tokens,
+    tool_calls,
+    finish_reason,
+  })
 }
 
 ///|

@@ -18,6 +18,7 @@ pub(all) struct Conversation {
   config : ProviderConfig
   clock : () -> Int64
   system_prompt : String
+  task_tools : TaskToolset?
 }
 
 ///|
@@ -49,8 +50,9 @@ pub fn Conversation::new(
   config : ProviderConfig,
   clock~ : () -> Int64,
   system_prompt~ : String = "",
+  task_tools~ : TaskToolset? = None,
 ) -> Conversation {
-  { storage, config, clock, system_prompt, }
+  { storage, config, clock, system_prompt, task_tools, }
 }
 
 ///|
@@ -60,8 +62,9 @@ pub fn Conversation::open(
   config : ProviderConfig,
   clock~ : () -> Int64,
   system_prompt~ : String = "",
+  task_tools~ : TaskToolset? = None,
 ) -> Conversation raise {
-  { storage: Storage::open(path), config, clock, system_prompt, }
+  { storage: Storage::open(path), config, clock, system_prompt, task_tools, }
 }
 
 ///|
@@ -112,10 +115,16 @@ pub fn Conversation::gen_id(self : Conversation) -> String raise {
 fn assemble_messages(
   items : Array[Item],
   system_prompt : String,
-) -> Array[ChatMessage] {
-  let msgs : Array[ChatMessage] = []
+  task_tools : TaskToolset?,
+) -> Array[Json] {
+  let msgs : Array[Json] = []
   if system_prompt != "" {
-    msgs.push({ role: "system", content: system_prompt, })
+    msgs.push(Json::object({ "role": "system", "content": system_prompt }))
+  }
+  match task_tools {
+    Some(tools) =>
+      msgs.push(Json::object({ "role": "system", "content": tools.context() }))
+    None => ()
   }
   for item in items {
     let role = match item.kind {
@@ -126,7 +135,7 @@ fn assemble_messages(
     if item.text.trim(chars=" \t\r\n") == "" {
       continue
     }
-    msgs.push({ role, content: item.text, })
+    msgs.push(Json::object({ "role": role, "content": item.text }))
   }
   msgs
 }
@@ -134,6 +143,49 @@ fn assemble_messages(
 ///|
 fn error_metadata(message : String) -> String {
   Json::object({ "error": message }).stringify()
+}
+
+///|
+fn merge_tool_delta(
+  calls : Array[ToolCall],
+  delta : StreamToolCallDelta,
+) -> Unit {
+  while calls.length() <= delta.index {
+    calls.push({ id: "", name: "", arguments: "", })
+  }
+  let old = calls[delta.index]
+  calls[delta.index] = {
+    id: old.id + delta.id,
+    name: old.name + delta.name,
+    arguments: old.arguments + delta.arguments,
+  }
+}
+
+///|
+fn assistant_tool_calls_message(
+  content : String,
+  calls : Array[ToolCall],
+) -> Json {
+  let encoded = calls.map(fn(call) {
+    Json::object({
+      "id": call.id,
+      "type": "function",
+      "function": Json::object({
+        "name": call.name,
+        "arguments": call.arguments,
+      }),
+    })
+  })
+  Json::object({
+    "role": "assistant",
+    "content": content,
+    "tool_calls": Json::array(encoded),
+  })
+}
+
+///|
+fn tool_result_message(call : ToolCall, result : String) -> Json {
+  Json::object({ "role": "tool", "tool_call_id": call.id, "content": result })
 }
 
 ///|
@@ -169,29 +221,59 @@ pub async fn Conversation::say(
   )
   self.storage.insert(reply_item)
   emit(ItemAppended(reply_item))
-  let messages = assemble_messages(self.storage.all_items(), self.system_prompt)
-  let mut accumulated = ""
-  let sink = StreamSink::new(
-    on_text=delta => {
-      accumulated = accumulated + delta
-      self.storage.update_text(reply_id, accumulated) catch {
-        _ => ()
-      }
-      emit(TextDelta(id=reply_id, delta~))
-    },
-    on_reasoning=delta => emit(ReasoningDelta(id=reply_id, delta~)),
-    on_usage=(input, output) => emit(Usage(id=reply_id, input~, output~)),
-    on_notice=n => emit(Notice(n)),
+  let messages = assemble_messages(
+    self.storage.all_items(),
+    self.system_prompt,
+    self.task_tools,
   )
-  stream_chat(self.config, messages, sink) catch {
-    e => {
-      let message = Show::to_string(e)
-      self.storage.set_metadata(reply_id, error_metadata(message)) catch {
-        _ => ()
+  let tools = match self.task_tools {
+    Some(_) => task_tool_schemas()
+    None => []
+  }
+  let mut accumulated = ""
+  for round = 1; round <= 3; round = round + 1 {
+    let round_calls : Array[ToolCall] = []
+    let finish_reason : Ref[String] = { val: "", }
+    let mut round_text = ""
+    let sink = StreamSink::new(
+      on_text=delta => {
+        accumulated = accumulated + delta
+        round_text = round_text + delta
+        self.storage.update_text(reply_id, accumulated) catch {
+          _ => ()
+        }
+        emit(TextDelta(id=reply_id, delta~))
+      },
+      on_reasoning=delta => emit(ReasoningDelta(id=reply_id, delta~)),
+      on_usage=(input, output) => emit(Usage(id=reply_id, input~, output~)),
+      on_notice=n => emit(Notice(n)),
+      on_tool_call=delta => merge_tool_delta(round_calls, delta),
+      on_finish=reason => finish_reason.val = reason,
+    )
+    stream_chat_json(self.config, messages, sink, tools~) catch {
+      e => {
+        let message = Show::to_string(e)
+        self.storage.set_metadata(reply_id, error_metadata(message)) catch {
+          _ => ()
+        }
+        index_item_text(self.storage, reply_item, accumulated)
+        emit(TurnFailed(id=reply_id, message~))
+        return
       }
-      index_item_text(self.storage, reply_item, accumulated)
-      emit(TurnFailed(id=reply_id, message~))
-      return
+    }
+    if finish_reason.val == "tool_calls" && round_calls.length() > 0 {
+      match self.task_tools {
+        Some(task_tools) => {
+          messages.push(assistant_tool_calls_message(round_text, round_calls))
+          for call in round_calls {
+            let result = task_tools.execute(call)
+            messages.push(tool_result_message(call, result))
+          }
+        }
+        None => break
+      }
+    } else {
+      break
     }
   }
   index_item_text(self.storage, reply_item, accumulated)

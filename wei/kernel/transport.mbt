@@ -47,6 +47,8 @@ pub(all) struct StreamSink {
   on_reasoning : (String) -> Unit
   on_usage : (Int32, Int32) -> Unit
   on_notice : (String) -> Unit
+  on_tool_call : (StreamToolCallDelta) -> Unit
+  on_finish : (String) -> Unit
 }
 
 ///|
@@ -55,8 +57,10 @@ pub fn StreamSink::new(
   on_reasoning~ : (String) -> Unit = fn(_s) { () },
   on_usage~ : (Int32, Int32) -> Unit = fn(_i, _o) { () },
   on_notice~ : (String) -> Unit = fn(_s) { () },
+  on_tool_call~ : (StreamToolCallDelta) -> Unit = fn(_c) { () },
+  on_finish~ : (String) -> Unit = fn(_r) { () },
 ) -> StreamSink {
-  { on_text, on_reasoning, on_usage, on_notice, }
+  { on_text, on_reasoning, on_usage, on_notice, on_tool_call, on_finish, }
 }
 
 ///|
@@ -69,21 +73,50 @@ fn decode_utf8_lossy(b : Bytes) -> String {
 }
 
 ///|
+fn emit_stream_delta(
+  delta : StreamDelta,
+  sink : StreamSink,
+  emitted : Ref[Bool],
+) -> Unit {
+  if delta.text != "" {
+    emitted.val = true
+    (sink.on_text)(delta.text)
+  }
+  if delta.reasoning != "" {
+    emitted.val = true
+    (sink.on_reasoning)(delta.reasoning)
+  }
+  for call in delta.tool_calls {
+    // A retry cannot deduplicate tool argument fragments already handed
+    // to the caller, so partial tool output disables retry just like text.
+    emitted.val = true
+    (sink.on_tool_call)(call)
+  }
+  if delta.finish_reason != "" {
+    (sink.on_finish)(delta.finish_reason)
+  }
+  if delta.input_tokens > 0 || delta.output_tokens > 0 {
+    (sink.on_usage)(delta.input_tokens, delta.output_tokens)
+  }
+}
+
+///|
 /// One attempt: open the stream, read to completion.
 /// Returns the number of bytes of output emitted (for the retry rule),
 /// or raises ProviderError.
 async fn attempt_stream(
   config : ProviderConfig,
-  messages : Array[ChatMessage],
+  messages : Array[Json],
   sink : StreamSink,
   emitted : Ref[Bool],
+  tools~ : Array[Json],
 ) -> Unit raise ProviderError {
   let url = join_endpoint(config.endpoint)
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Content-Type": "application/json",
     "Authorization": "Bearer " + config.api_key,
   }
-  let body_json = encode_request(config, messages, stream=true).stringify()
+  let body_json = encode_json_request(config, messages, stream=true, tools~).stringify()
   let body_bytes = @encoding.encode(UTF8, body_json)
   let client = @http.post_stream(url, headers~) catch {
     e => raise Transport(e.to_string())
@@ -116,19 +149,7 @@ async fn attempt_stream(
             break
           }
           match parse_chunk(ev.data) {
-            Some(delta) => {
-              if delta.text != "" {
-                emitted.val = true
-                (sink.on_text)(delta.text)
-              }
-              if delta.reasoning != "" {
-                emitted.val = true
-                (sink.on_reasoning)(delta.reasoning)
-              }
-              if delta.input_tokens > 0 || delta.output_tokens > 0 {
-                (sink.on_usage)(delta.input_tokens, delta.output_tokens)
-              }
-            }
+            Some(delta) => emit_stream_delta(delta, sink, emitted)
             None => ()
           }
         }
@@ -140,15 +161,7 @@ async fn attempt_stream(
   for ev in parser.finish() {
     if !is_done_sentinel(ev.data) {
       match parse_chunk(ev.data) {
-        Some(delta) => {
-          if delta.text != "" {
-            emitted.val = true
-            (sink.on_text)(delta.text)
-          }
-          if delta.input_tokens > 0 || delta.output_tokens > 0 {
-            (sink.on_usage)(delta.input_tokens, delta.output_tokens)
-          }
-        }
+        Some(delta) => emit_stream_delta(delta, sink, emitted)
         None => ()
       }
     }
@@ -205,10 +218,11 @@ pub async fn post_chat_json(
 ///|
 /// Stream one chat completion with retries.
 /// `jitter` is injectable so tests can run deterministic and fast.
-pub async fn stream_chat(
+pub async fn stream_chat_json(
   config : ProviderConfig,
-  messages : Array[ChatMessage],
+  messages : Array[Json],
   sink : StreamSink,
+  tools~ : Array[Json] = [],
   jitter_ms~ : Int32 = 0,
 ) -> Unit raise ProviderError {
   let max_attempts = 3
@@ -216,7 +230,7 @@ pub async fn stream_chat(
   let mut last_error : ProviderError = Transport("no attempt was made")
   for attempt = 1; attempt <= max_attempts; attempt = attempt + 1 {
     try {
-      attempt_stream(config, messages, sink, emitted)
+      attempt_stream(config, messages, sink, emitted, tools~)
       return
     } catch {
       e => {
@@ -241,4 +255,18 @@ pub async fn stream_chat(
     }
   }
   raise last_error
+}
+
+///|
+/// Compatibility wrapper for plain text conversation messages.
+pub async fn stream_chat(
+  config : ProviderConfig,
+  messages : Array[ChatMessage],
+  sink : StreamSink,
+  jitter_ms~ : Int32 = 0,
+) -> Unit raise ProviderError {
+  let encoded = messages.map(fn(message) {
+    Json::object({ "role": message.role, "content": message.content })
+  })
+  stream_chat_json(config, encoded, sink, jitter_ms~)
 }

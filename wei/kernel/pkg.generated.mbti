@@ -30,6 +30,8 @@ pub fn brief_surface_json(BriefSurface) -> @json.Json
 
 pub async fn chat_completion(ProviderConfig, Array[@json.Json], Array[@json.Json], jitter_ms? : Int32) -> ChatCompletion raise ProviderError
 
+pub fn encode_json_request(ProviderConfig, Array[@json.Json], stream~ : Bool, tools? : Array[@json.Json]) -> @json.Json
+
 pub fn encode_request(ProviderConfig, Array[ChatMessage], stream~ : Bool) -> @json.Json
 
 pub fn encode_tool_request(ProviderConfig, Array[@json.Json], Array[@json.Json]) -> @json.Json
@@ -69,6 +71,10 @@ pub fn save_api_key(String, String) -> Unit raise SettingsError
 pub fn save_settings(String, Settings) -> Unit raise SettingsError
 
 pub async fn stream_chat(ProviderConfig, Array[ChatMessage], StreamSink, jitter_ms? : Int32) -> Unit raise ProviderError
+
+pub async fn stream_chat_json(ProviderConfig, Array[@json.Json], StreamSink, tools? : Array[@json.Json], jitter_ms? : Int32) -> Unit raise ProviderError
+
+pub fn task_tool_schemas() -> Array[@json.Json]
 
 pub let wei_a2ui_catalog_id : String
 
@@ -215,12 +221,13 @@ pub(all) struct Conversation {
   config : ProviderConfig
   clock : () -> Int64
   system_prompt : String
+  task_tools : TaskToolset?
 }
 pub fn Conversation::close(Self) -> Unit
 pub fn Conversation::gen_id(Self) -> String raise
 pub fn Conversation::items(Self) -> Array[Item] raise
-pub fn Conversation::new(Storage, ProviderConfig, clock~ : () -> Int64, system_prompt? : String) -> Self
-pub fn Conversation::open(String, ProviderConfig, clock~ : () -> Int64, system_prompt? : String) -> Self raise
+pub fn Conversation::new(Storage, ProviderConfig, clock~ : () -> Int64, system_prompt? : String, task_tools? : TaskToolset?) -> Self
+pub fn Conversation::open(String, ProviderConfig, clock~ : () -> Int64, system_prompt? : String, task_tools? : TaskToolset?) -> Self raise
 pub async fn Conversation::say(Self, String, (ConvEvent) -> Unit) -> Unit
 
 #derive(Eq, Show, @debug.Debug)
@@ -352,6 +359,8 @@ pub(all) struct StreamDelta {
   reasoning : String
   input_tokens : Int32
   output_tokens : Int32
+  tool_calls : Array[StreamToolCallDelta]
+  finish_reason : String
 }
 pub fn StreamDelta::empty() -> Self
 
@@ -360,8 +369,18 @@ pub(all) struct StreamSink {
   on_reasoning : (String) -> Unit
   on_usage : (Int32, Int32) -> Unit
   on_notice : (String) -> Unit
+  on_tool_call : (StreamToolCallDelta) -> Unit
+  on_finish : (String) -> Unit
 }
-pub fn StreamSink::new(on_text~ : (String) -> Unit, on_reasoning? : (String) -> Unit, on_usage? : (Int32, Int32) -> Unit, on_notice? : (String) -> Unit) -> Self
+pub fn StreamSink::new(on_text~ : (String) -> Unit, on_reasoning? : (String) -> Unit, on_usage? : (Int32, Int32) -> Unit, on_notice? : (String) -> Unit, on_tool_call? : (StreamToolCallDelta) -> Unit, on_finish? : (String) -> Unit) -> Self
+
+#derive(Eq, Show, @debug.Debug)
+pub(all) struct StreamToolCallDelta {
+  index : Int32
+  id : String
+  name : String
+  arguments : String
+}
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct Task {
@@ -419,6 +438,13 @@ pub(all) struct TaskStep {
   text : String
   created_at_ms : Int64
 }
+
+pub(all) struct TaskToolset {
+  board : TaskBoard
+}
+pub fn TaskToolset::context(Self) -> String
+pub fn TaskToolset::execute(Self, ToolCall) -> String
+pub fn TaskToolset::new(TaskBoard) -> Self
 
 #derive(Eq, Show, @debug.Debug)
 pub(all) struct ToolCall {
