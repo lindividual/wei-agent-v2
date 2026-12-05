@@ -316,6 +316,8 @@ typedef struct {
   int last_width;
   int last_height;
   int last_commands;
+  uint64_t measure_hits;
+  uint64_t measure_misses;
 } ShellPerf;
 
 static ShellPerf perf = {0};
@@ -425,7 +427,7 @@ uint16_t *wei_shell_perf_json(void) {
     "{\"fps\":%.3f,\"pullMs\":%.3f,\"drawMs\":%.3f,\"ackLatencyMs\":%.3f,"
     "\"lastPullMs\":%.3f,\"lastDrawMs\":%.3f,\"lastAckLatencyMs\":%.3f,"
     "\"framesStarted\":%llu,\"framesDrawn\":%llu,\"framesSkipped\":%llu,"
-    "\"redrawRetries\":%llu,\"redrawWaits\":%llu,\"width\":%d,\"height\":%d,\"commands\":%d,"
+    "\"redrawRetries\":%llu,\"redrawWaits\":%llu,\"measureHits\":%llu,\"measureMisses\":%llu,\"width\":%d,\"height\":%d,\"commands\":%d,"
     "\"seq\":%lld,\"hud\":%s,\"logging\":%s}",
     perf.fps, perf.ema_pull_ms, perf.ema_draw_ms, perf.ema_ack_latency_ms,
     perf.last_pull_ms, perf.last_draw_ms, perf.last_ack_latency_ms,
@@ -434,6 +436,8 @@ uint16_t *wei_shell_perf_json(void) {
     (unsigned long long)perf.frames_skipped,
     (unsigned long long)perf.redraw_retries,
     (unsigned long long)perf.redraw_waits,
+    (unsigned long long)perf.measure_hits,
+    (unsigned long long)perf.measure_misses,
     perf.last_width, perf.last_height, perf.last_commands,
     (long long)sh.frame_seq,
     perf.hud ? "true" : "false",
@@ -441,10 +445,33 @@ uint16_t *wei_shell_perf_json(void) {
   return mb_string_from_utf8(buf);
 }
 
+#define MEASURE_CACHE_SIZE 256
+
+typedef struct {
+  char *text;
+  double size;
+  double max_w;
+  int bold;
+  int64_t packed;
+} MeasureCacheEntry;
+
+static MeasureCacheEntry measure_cache[MEASURE_CACHE_SIZE];
+static int measure_cache_next = 0;
+
 int64_t deng_measure_text(uint16_t *text_value, double size, int bold, double max_w) {
   int len = mb_len(text_value);
   char *utf8 = utf16_to_utf8(text_value, len);
   if (!utf8) return 0;
+  for (int i = 0; i < MEASURE_CACHE_SIZE; i++) {
+    MeasureCacheEntry *entry = &measure_cache[i];
+    if (entry->text && entry->size == size && entry->max_w == max_w &&
+        entry->bold == bold && strcmp(entry->text, utf8) == 0) {
+      perf.measure_hits++;
+      free(utf8);
+      return entry->packed;
+    }
+  }
+  perf.measure_misses++;
   cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
   cairo_t *cr = cairo_create(surface);
   PangoLayout *layout = text_layout(cr, utf8, size, bold, max_w > 0 ? max_w : -1);
@@ -454,9 +481,17 @@ int64_t deng_measure_text(uint16_t *text_value, double size, int bold, double ma
   g_object_unref(layout);
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
-  free(utf8);
   int64_t wi = (int64_t)(w * 64) & 0xffffffff;
   int64_t hi = (int64_t)(h * 64) & 0xffffffff;
-  return (wi << 32) | hi;
+  int64_t packed = (wi << 32) | hi;
+  MeasureCacheEntry *slot = &measure_cache[measure_cache_next];
+  measure_cache_next = (measure_cache_next + 1) % MEASURE_CACHE_SIZE;
+  free(slot->text);
+  slot->text = utf8;
+  slot->size = size;
+  slot->max_w = max_w;
+  slot->bold = bold;
+  slot->packed = packed;
+  return packed;
 }
 
