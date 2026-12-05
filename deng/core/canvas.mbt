@@ -9,6 +9,14 @@ pub(all) struct CanvasApp[Model, Msg] {
   view : (Model) -> Array[Node[Msg]]
   mut boxes : Array[Box[Msg]]
   mut frame : Frame
+  /// Model revisions invalidate the retained layout. Scrolling itself is
+  /// ephemeral view state and deliberately does not.
+  mut model_revision : Int64
+  mut layout_revision : Int64
+  mut layout_width : Double
+  mut layout_height : Double
+  mut layout_valid : Bool
+  mut base_boxes : Array[Box[Msg]]
   /// Scroll offsets keyed by scroll-node key ("" for unkeyed — the first
   /// unkeyed scroll node shares that slot, so key your scroll nodes).
   /// This is ephemeral view state, deliberately NOT in the model:
@@ -29,6 +37,12 @@ pub fn[Model, Msg] CanvasApp::new(
     view,
     boxes: [],
     frame: { commands: [], input: None, },
+    model_revision: 0L,
+    layout_revision: -1L,
+    layout_width: -1.0,
+    layout_height: -1.0,
+    layout_valid: false,
+    base_boxes: [],
     scroll_offsets: {},
   }
 }
@@ -41,27 +55,44 @@ pub fn[Model, Msg] CanvasApp::render(
   measure : (String, Double, Bool, Double) -> (Double, Double),
   height~ : Double = 0.0,
 ) -> Frame {
-  let nodes = (self.view)(self.model)
-  let boxes : Array[Box[Msg]] = []
-  let mut y = 0.0
-  for node in nodes {
-    // roots asking for fill height get the window height
-    let wants_fill = {
-      let mut found = false
-      for p in node.props {
-        if p is Height(Fill) {
-          found = true
+  let layout_stale = !self.layout_valid ||
+    self.layout_revision != self.model_revision ||
+    self.layout_width != width ||
+    self.layout_height != height
+  if layout_stale {
+    let nodes = (self.view)(self.model)
+    let base_boxes : Array[Box[Msg]] = []
+    let mut y = 0.0
+    for node in nodes {
+      // roots asking for fill height get the window height
+      let wants_fill = {
+        let mut found = false
+        for p in node.props {
+          if p is Height(Fill) {
+            found = true
+          }
         }
+        found
       }
-      found
+      let b = if wants_fill && height > 0.0 {
+        layout(node, 0.0, y, width, measure, height_override=height)
+      } else {
+        layout(node, 0.0, y, width, measure)
+      }
+      base_boxes.push(b)
+      y = y + b.h
     }
-    let b = if wants_fill && height > 0.0 {
-      layout(node, 0.0, y, width, measure, height_override=height)
-    } else {
-      layout(node, 0.0, y, width, measure)
-    }
-    boxes.push(b)
-    y = y + b.h
+    self.base_boxes = base_boxes
+    self.layout_revision = self.model_revision
+    self.layout_width = width
+    self.layout_height = height
+    self.layout_valid = true
+  }
+  // Scroll offsets are baked into mutable box positions. Clone the retained
+  // base tree so changing an offset never corrupts the layout cache itself.
+  let boxes : Array[Box[Msg]] = []
+  for b in self.base_boxes {
+    boxes.push(clone_box(b))
   }
   for b in boxes {
     apply_scroll_offsets(b, self.scroll_offsets)
@@ -69,6 +100,24 @@ pub fn[Model, Msg] CanvasApp::render(
   self.boxes = boxes
   self.frame = render_frame(boxes)
   self.frame
+}
+
+///|
+fn[Msg] clone_box(b : Box[Msg]) -> Box[Msg] {
+  let children : Array[Box[Msg]] = []
+  for child in b.children {
+    children.push(clone_box(child))
+  }
+  {
+    node: b.node,
+    x: b.x,
+    y: b.y,
+    w: b.w,
+    h: b.h,
+    children,
+    content_h: b.content_h,
+    scrolled_by: b.scrolled_by,
+  }
 }
 
 ///|
@@ -179,7 +228,7 @@ pub fn[Model, Msg] CanvasApp::tap(
 ) -> Bool {
   match self.tap_hit(x, y) {
     Some(msg) => {
-      self.model = (self.update)(msg, self.model)
+      self.dispatch(msg)
       true
     }
     None => false
@@ -199,6 +248,7 @@ pub fn[Model, Msg] CanvasApp::dispatch(
   msg : Msg,
 ) -> Unit {
   self.model = (self.update)(msg, self.model)
+  self.model_revision = self.model_revision + 1L
 }
 
 ///|

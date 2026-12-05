@@ -44,6 +44,12 @@ pub(all) struct CanvasApp[Model, Msg] {
   view : (Model) -> Array[Node[Msg]]
   mut boxes : Array[Box[Msg]]
   mut frame : Frame
+  mut model_revision : Int64
+  mut layout_revision : Int64
+  mut layout_width : Double
+  mut layout_height : Double
+  mut layout_valid : Bool
+  mut base_boxes : Array[Box[Msg]]
   scroll_offsets : Map[String, Double]
 }
 pub fn[Model, Msg] CanvasApp::dispatch(Self[Model, Msg], Msg) -> Unit

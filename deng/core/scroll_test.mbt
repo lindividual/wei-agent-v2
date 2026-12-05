@@ -205,3 +205,27 @@ test "scroll to keyed descendant makes the target visible" {
   assert_true(y >= 0.0)
   assert_true(y < 100.0)
 }
+
+///|
+test "scroll re-render reuses retained layout until model changes" {
+  let app = make_app(30)
+  let measure_count : Ref[Int32] = { val: 0, }
+  fn counting_measure(
+    text : String,
+    size : Double,
+    bold : Bool,
+    max_w : Double,
+  ) -> (Double, Double) {
+    measure_count.val = measure_count.val + 1
+    fixed_measure(text, size, bold, max_w)
+  }
+  ignore(app.render(300.0, counting_measure, height=600.0))
+  let initial = measure_count.val
+  assert_true(initial > 0)
+  ignore(app.wheel(50.0, 50.0, 60.0))
+  ignore(app.render(300.0, counting_measure, height=600.0))
+  assert_eq(measure_count.val, initial)
+  app.dispatch(ScrollMsg::Noop)
+  ignore(app.render(300.0, counting_measure, height=600.0))
+  assert_true(measure_count.val > initial)
+}
