@@ -296,4 +296,12 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 
 Validation at this point: kernel 76/76, app 27/27, `wei/shellmain` native check, `moon info && moon fmt`, `git diff --check`.
 
-Remaining major gaps: topic-scoped compression/refinement, richer topic rename/merge UI, real IBus/Fcitx validation and preedit, immediate in-flight HTTP cancellation, deeper A2UI templates/conditions, web-search quality evaluation, and Wayland product hardening after X11 contracts stabilize.
+Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation and preedit, immediate in-flight HTTP cancellation, deeper A2UI templates/conditions, web-search quality evaluation, and Wayland product hardening after X11 contracts stabilize.
+
+### 2026-12-05 topic refinement and scoped context compression
+
+- `refine_topic` is now a foreground tool and a Topic detail action. It sends only the annotated topic transcript plus the prior summary to the provider, requires strict `{title,summary}` JSON, and writes through `TopicBoard::refine` only after validation; failures preserve the old summary. Runtime wiring passes the provider config explicitly rather than relying on global state.
+- Composer topic context now annotates each completed turn as a contiguous topic range after the user/assistant items are durable. This is projection metadata over the same append-only stream, not a history fork.
+- Prompt assembly is topic-scoped: current-topic detail is retained, other annotated topics are reduced to title/summary indexes and their exact recent-message previews are excluded from tool context, and untopiced traffic is limited to a recent global suffix. The exact stream remains available through SQLite/search.
+- Long-context compression is summary-gated and pressure-gated: after 8000 characters, summarized topic ranges older than the recent 12-item suffix are replaced by durable summary lines. Empty summaries never cause compression.
+- Validation: kernel 81/81, app 29/29, `wei/shellmain` native check, `moon info && moon fmt`, `git diff --check`.
