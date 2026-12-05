@@ -138,3 +138,30 @@ test "four product views share one composer and selecting closes the dock" {
   app.dispatch(@app.Msg::SelectView(@app.AppView::Outputs))
   assert_eq(app.get_model().active_view, @app.AppView::Outputs)
 }
+
+///|
+test "task submission consumes draft and task snapshots populate model" {
+  let app = make_app()
+  app.dispatch(@app.Msg::EditDraft("整理一份周报"))
+  app.dispatch(@app.Msg::SubmitTask)
+  assert_eq(app.get_model().draft, "")
+  assert_eq(
+    app.get_model().notice,
+    "任务运行时未配置，任务未创建。",
+  )
+  let task : @kernel.Task = {
+    id: "t1",
+    topic_id: None,
+    parent_task_id: None,
+    title: "整理一份周报",
+    goal: "整理一份周报",
+    status: @kernel.TaskStatus::Queued,
+    workspace_path: "desk/tasks/t1",
+    created_at_ms: 1L,
+    started_at_ms: None,
+    finished_at_ms: None,
+  }
+  app.dispatch(@app.Msg::TasksLoaded([task]))
+  assert_eq(app.get_model().tasks.length(), 1)
+  assert_eq(app.get_model().tasks[0].title, "整理一份周报")
+}

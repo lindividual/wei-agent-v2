@@ -9,11 +9,15 @@
 pub(all) struct WeiApp {
   canvas : @core.CanvasApp[AppModel, Msg]
   conv : @kernel.Conversation?
+  tasks : @kernel.TaskRunner?
 }
 
 ///|
-pub fn WeiApp::new(conv : @kernel.Conversation?) -> WeiApp {
-  { canvas: @core.CanvasApp::new(AppModel::new(), update, view), conv, }
+pub fn WeiApp::new(
+  conv : @kernel.Conversation?,
+  tasks~ : @kernel.TaskRunner? = None,
+) -> WeiApp {
+  { canvas: @core.CanvasApp::new(AppModel::new(), update, view), conv, tasks, }
 }
 
 ///|
@@ -86,22 +90,52 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         None
       }
     }
+    SubmitTask => {
+      let model = self.canvas.get_model()
+      if model.draft.trim(chars=" \t\r\n") != "" {
+        Some(model.draft)
+      } else {
+        None
+      }
+    }
     _ => None
   }
   self.canvas.dispatch(msg)
   mark_model_transition(msg)
-  match (send_text, self.conv) {
-    (Some(text), Some(conv)) =>
-      // spawning requires the ambient task group — wired at startup
-      match spawn_turn(conv, text, self) {
-        true => ()
-        false =>
-          // no async context: surface it rather than dropping silently
+  match msg {
+    SubmitComposer =>
+      match (send_text, self.conv) {
+        (Some(text), Some(conv)) =>
+          // spawning requires the ambient task group — wired at startup
+          match spawn_turn(conv, text, self) {
+            true => ()
+            false =>
+              // no async context: surface it rather than dropping silently
+              self.canvas.dispatch(
+                Msg::NoticeMsg(
+                  "内部错误：运行时未就绪，消息未发送。",
+                ),
+              )
+          }
+        _ => ()
+      }
+    SubmitTask =>
+      match (send_text, self.tasks) {
+        (Some(text), Some(runner)) =>
+          match spawn_task(runner, text, self) {
+            true => ()
+            false =>
+              self.canvas.dispatch(
+                Msg::NoticeMsg(
+                  "内部错误：运行时未就绪，任务未创建。",
+                ),
+              )
+          }
+        (Some(_), None) =>
           self.canvas.dispatch(
-            Msg::NoticeMsg(
-              "内部错误：运行时未就绪，消息未发送。",
-            ),
+            Msg::NoticeMsg("任务运行时未配置，任务未创建。"),
           )
+        _ => ()
       }
     _ => ()
   }

@@ -177,8 +177,59 @@ fn empty_copy(view : AppView) -> String {
 }
 
 ///|
+fn task_status_text(status : @kernel.TaskStatus) -> String {
+  match status {
+    Queued => "排队中"
+    Running => "执行中"
+    WaitingUser => "等待你"
+    Completed => "已完成"
+    Failed => "失败"
+    Cancelled => "已取消"
+  }
+}
+
+///|
+fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
+  @core.column(
+    [
+      @core.text(task.title, props=[
+        @core.Prop::FontSize(15.0),
+        @core.Prop::Bold(true),
+        @core.Prop::Color(ink),
+      ]),
+      @core.text(task_status_text(task.status) + " · " + task.workspace_path, props=[
+        @core.Prop::FontSize(12.0),
+        @core.Prop::Color(ink_dim),
+      ]),
+    ],
+    props=[
+      @core.Prop::Width(@core.Size::Fill),
+      @core.Prop::Background(@core.rgb(246, 246, 248)),
+      @core.Prop::CornerRadius(10.0),
+      @core.Prop::Padding(10.0),
+      @core.Prop::Gap(4.0),
+    ],
+  )
+  |> @core.Node::keyed(task.id)
+}
+
+///|
 fn page_layer(model : AppModel) -> @core.Node[Msg] {
   let active = model.active_view
+  let content : Array[@core.Node[Msg]] = []
+  if active == Tasks && model.tasks.length() > 0 {
+    for task in model.tasks {
+      content.push(task_row(task))
+    }
+  } else {
+    content.push(
+      @core.text(empty_copy(active), props=[
+        @core.Prop::FontSize(14.0),
+        @core.Prop::Color(ink_dim),
+        @core.Prop::Padding(8.0),
+      ]),
+    )
+  }
   @core.column(
     [
       @core.row(
@@ -200,9 +251,9 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
         @core.Prop::Color(ink),
         @core.Prop::Padding(8.0),
       ]),
-      @core.text(empty_copy(active), props=[
-        @core.Prop::FontSize(14.0),
-        @core.Prop::Color(ink_dim),
+      @core.column(content, props=[
+        @core.Prop::Width(@core.Size::Fill),
+        @core.Prop::Gap(8.0),
         @core.Prop::Padding(8.0),
       ]),
     ],
@@ -228,6 +279,7 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
           @core.Prop::Focused(model.dock_active),
         ],
       ),
+      @core.button("派任务", Msg::SubmitTask),
       @core.button("发送", Msg::SubmitComposer),
     ],
     props=[

@@ -32,6 +32,7 @@ pub(all) enum AppView {
 #derive(Show, Debug)
 pub(all) struct AppModel {
   items : Array[ItemView]
+  tasks : Array[@kernel.Task]
   draft : String
   active_view : AppView
   dock_active : Bool
@@ -45,6 +46,7 @@ pub(all) struct AppModel {
 pub fn AppModel::new() -> AppModel {
   {
     items: [],
+    tasks: [],
     draft: "",
     active_view: Brief,
     dock_active: false,
@@ -64,6 +66,8 @@ pub(all) enum Msg {
   // composer intentions
   EditDraft(String)
   SubmitComposer
+  SubmitTask
+  TasksLoaded(Array[@kernel.Task])
   ActivateDock
   /// escape key, the ✕ button and mask taps all mean the same thing —
   /// one message, because the state machine must not care which
@@ -104,6 +108,13 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
       } else {
         { ..model, draft: "", sending: true, dock_active: true, }
       }
+    SubmitTask =>
+      if model.draft.trim(chars=" \t\r\n") == "" {
+        model
+      } else {
+        { ..model, draft: "", }
+      }
+    TasksLoaded(tasks) => { ..model, tasks, }
     ItemAppended(id~, is_user~, text~) => {
       let items = model.items.copy()
       items.push({
