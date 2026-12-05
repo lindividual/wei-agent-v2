@@ -228,3 +228,9 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 - `x11_shell.c` now decodes Unicode keysyms (`0x01000000 | codepoint`) to UTF-8 when `XLookupString` cannot produce text. This covers direct Unicode key input and `xdotool type` CJK synthesis without pretending that full XIM/IME support exists.
 - Verified on Xvfb: synthetic key input `中文输入测试` entered six characters into the real X11 shell; two BackSpace key events removed exactly two UTF-8 characters, then ASCII `OK` appended correctly (`中文输入OK`).
 - Remaining input gap: real IME lifecycle/preedit, XIM/XIC negotiation, clipboard paste, and composition windows are not implemented.
+
+### 2026-12-05 live X11 tool-use eval
+
+- `scripts/eval-x11-live.py` launches the real X11 shell with isolated `WEI_HOME`, injects exact text through the debug bridge (until IME exists), submits live-model scenarios, and verifies SQLite/task/output truth rather than screenshots alone.
+- Initial live matrix: explicit dispatch, self-contained forced dispatch, ordinary chat. After tightening the foreground prompt, all three passed once with real DeepSeek: ordinary chat created no task; both dispatch prompts created, completed, and wrote RESULT.md.
+- Baseline checks live in `eval/x11-live-baseline`; full traces stay in ignored `eval/x11-live-last` because model text and timing are inherently variable. Treat one-off live failures as model variance, repeated failures as product regression.

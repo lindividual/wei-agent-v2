@@ -19,3 +19,6 @@ wei/shell/macos/WeiShell/
 .venv/
 spike/moonbit-bui/vendor/
 wei/shell/linux/bin/
+
+# live X11 eval traces (baseline checks are committed)
+eval/x11-live-last/

@@ -21,7 +21,7 @@ pub fn install_root_group(group : @async.TaskGroup[Unit]) -> Unit {
 /// The foreground assistant may create/cancel/steer durable tasks, but only
 /// through the validated tool surface. The prompt intentionally keeps ordinary
 /// questions out of the task board.
-let foreground_system_prompt = "你是 Wei 的前台助手。普通问答直接回答。只有用户明确要求后台、长期、多步骤或并行执行工作时，才调用 dispatch_task；调用后说明任务已排队，不要假装任务已经完成。用户要求取消或插话时，必须使用任务板中精确的 task_id 调用 cancel_task 或 steer_task；不能确定 id 时说明无法确定。工具返回是唯一事实来源。"
+let foreground_system_prompt = "你是 Wei 的前台助手。普通问答直接回答。用户明确要求后台、长期、多步骤、派任务或并行执行工作时，必须立即调用 dispatch_task，不要先追问确认；素材不足不是拒绝理由，任务执行者应如实标注未知或待补充。只有连工作目标和交付物都无法从用户的话中判断时，才可以先问一个最关键的问题。调用后说明任务已排队，不要假装任务已经完成。用户要求取消或插话时，必须使用任务板中精确的 task_id 调用 cancel_task 或 steer_task；不能确定 id 时说明无法确定。工具返回是唯一事实来源。"
 
 ///|
 /// Spawn a provider turn. Returns false when no async context has been
