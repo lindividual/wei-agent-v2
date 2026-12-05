@@ -50,6 +50,7 @@ pub(all) struct CanvasApp[Model, Msg] {
   mut layout_height : Double
   mut layout_valid : Bool
   mut base_boxes : Array[Box[Msg]]
+  mut prior_scroll_offsets : Map[String, Double]
   scroll_offsets : Map[String, Double]
 }
 pub fn[Model, Msg] CanvasApp::dispatch(Self[Model, Msg], Msg) -> Unit
@@ -83,6 +84,7 @@ pub fn Event::not_equal(Self, Self) -> Bool
 pub(all) struct Frame {
   commands : Array[DrawCmd]
   input : InputOverlay?
+  motions : Array[ScrollMotion]
 }
 
 pub(all) enum Handler[Msg] {
@@ -184,6 +186,15 @@ pub fn[Model, Msg] Runtime::drain(Self[Model, Msg]) -> Array[Op]
 pub fn[Model, Msg] Runtime::get_model(Self[Model, Msg]) -> Model
 pub fn[Model, Msg] Runtime::new(Model, (Msg, Model) -> Model, (Model) -> Array[Node[Msg]], mount? : Int32) -> Self[Model, Msg]
 pub fn[Model, Msg] Runtime::start(Self[Model, Msg]) -> Array[Op]
+
+pub(all) struct ScrollMotion {
+  key : String
+  x : Double
+  y : Double
+  w : Double
+  h : Double
+  dy : Double
+}
 
 #derive(Eq)
 pub(all) enum Size {

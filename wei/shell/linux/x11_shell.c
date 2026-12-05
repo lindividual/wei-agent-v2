@@ -24,6 +24,8 @@ typedef struct {
   int open;
   Cmd cmds[MAX_COMMANDS];
   int ncmds;
+  MotionSpec motions[MAX_MOTIONS];
+  int nmotions;
   int64_t frame_seq;
   InputSpec input;
   char input_text[INPUT_CAP];
@@ -45,11 +47,28 @@ static void ensure_back_buffer(void) {
   sh.back = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sh.width, sh.height);
 }
 
-static int draw_frame(int ack) {
-  if (!sh.surface || !sh.back) return 0;
-  cairo_t *cr = cairo_create(sh.back);
-  cairo_set_source_rgb(cr, 1, 1, 1);
-  cairo_paint(cr);
+static int cmd_may_intersect(cairo_t *cr, Cmd *c, double x, double y, double w, double h) {
+  if (c->kind == CMD_RECT) {
+    return c->x < x + w && c->x + c->w > x && c->y < y + h && c->y + c->h > y;
+  }
+  if (c->kind != CMD_TEXT) return 1;
+  PangoLayout *layout = text_layout(cr, c->text ? c->text : "", c->size > 0 ? c->size : 13, c->bold, c->max_w);
+  int tw = 0, th = 0;
+  pango_layout_get_pixel_size(layout, &tw, &th);
+  if (th <= 0) th = (int)((c->size > 0 ? c->size : 13) * 1.5);
+  return c->x < x + w && c->x + tw > x && c->y < y + h && c->y + th > y;
+}
+
+static int cmd_in_damage(cairo_t *cr, Cmd *c,
+                         double x1, double y1, double w1, double h1,
+                         double x2, double y2, double w2, double h2) {
+  return cmd_may_intersect(cr, c, x1, y1, w1, h1) ||
+         (w2 > 0 && h2 > 0 && cmd_may_intersect(cr, c, x2, y2, w2, h2));
+}
+
+static void draw_commands(cairo_t *cr,
+                          double damage_x, double damage_y, double damage_w, double damage_h,
+                          double damage2_x, double damage2_y, double damage2_w, double damage2_h) {
   int clip_depth = 0;
   for (int i = 0; i < sh.ncmds; i++) {
     Cmd *c = &sh.cmds[i];
@@ -64,29 +83,128 @@ static int draw_frame(int ack) {
         clip_depth--;
       }
     } else if (c->kind == CMD_RECT) {
+      if (!cmd_in_damage(cr, c, damage_x, damage_y, damage_w, damage_h,
+                         damage2_x, damage2_y, damage2_w, damage2_h)) continue;
       rgba_from_argb(cr, c->color);
       if (c->radius > 0) rounded_rect(cr, c->x, c->y, c->w, c->h, c->radius);
       else cairo_rectangle(cr, c->x, c->y, c->w, c->h);
       cairo_fill(cr);
     } else if (c->kind == CMD_TEXT) {
+      if (!cmd_in_damage(cr, c, damage_x, damage_y, damage_w, damage_h,
+                         damage2_x, damage2_y, damage2_w, damage2_h)) continue;
       rgba_from_argb(cr, c->color);
       PangoLayout *layout = text_layout(cr, c->text ? c->text : "", c->size > 0 ? c->size : 13, c->bold, c->max_w);
       cairo_move_to(cr, c->x, c->y);
       pango_cairo_show_layout(cr, layout);
-      g_object_unref(layout);
     }
   }
   while (clip_depth-- > 0) cairo_restore(cr);
-  draw_input_overlay(cr);
-  draw_perf_hud(cr);
-  cairo_destroy(cr);
-  // Present one complete frame. Clear/text drawing must never be visible
-  // piecemeal on the window; scrolling otherwise flashes white between frames.
+}
+
+static int integral_double(double value) {
+  long long as_int = (long long)value;
+  return (double)as_int == value;
+}
+
+static int usable_motion(MotionSpec *m) {
+  if (sh.nmotions != 1) return 0;
+  if (m->w <= 0 || m->h <= 0 || m->dy == 0) return 0;
+  if (!integral_double(m->x) || !integral_double(m->y) ||
+      !integral_double(m->w) || !integral_double(m->h) ||
+      !integral_double(m->dy)) return 0;
+  if (m->dy >= m->h || m->dy <= -m->h) return 0;
+  if (m->x < 0 || m->y < 0 || m->x + m->w > sh.width || m->y + m->h > sh.height) return 0;
+  // The HUD is painted after the scrolling content; copying the backing store
+  // would otherwise move the HUD pixels as if they were list content.
+  return !perf.hud;
+}
+
+static void present_region(double x, double y, double w, double h) {
   cairo_t *out = cairo_create(sh.surface);
+  cairo_rectangle(out, x, y, w, h);
+  cairo_clip(out);
   cairo_set_source_surface(out, sh.back, 0, 0);
   cairo_paint(out);
   cairo_destroy(out);
+}
+
+static int draw_frame(int ack) {
+  if (!sh.surface || !sh.back) return 0;
+  MotionSpec *motion = sh.nmotions ? &sh.motions[0] : NULL;
+  int use_motion = motion && usable_motion(motion);
+  cairo_t *cr = cairo_create(sh.back);
+  if (use_motion) {
+    // Move retained pixels directly in the image back buffer. Cairo surface
+    // copies allocate and rasterize a temporary viewport; this integer scroll
+    // translation is exactly the retained-pixels move the damage metadata
+    // describes, so row-wise memmove is both simpler and much cheaper.
+    cairo_surface_flush(sh.back);
+    unsigned char *pixels = cairo_image_surface_get_data(sh.back);
+    int stride = cairo_image_surface_get_stride(sh.back);
+    int mx = (int)motion->x;
+    int my = (int)motion->y;
+    int mw = (int)motion->w;
+    int mh = (int)motion->h;
+    int dy = (int)motion->dy;
+    int rows = mh - (dy < 0 ? -dy : dy);
+    size_t row_bytes = (size_t)mw * 4;
+    if (dy > 0) {
+      for (int row = rows - 1; row >= 0; row--) {
+        memmove(pixels + (my + row + dy) * stride + mx * 4,
+                pixels + (my + row) * stride + mx * 4,
+                row_bytes);
+      }
+    } else {
+      // Moving up: destination row N comes from source row N - dy.
+      // (dy is negative, so the source is lower in the old viewport.)
+      for (int row = 0; row < rows; row++) {
+        memmove(pixels + (my + row) * stride + mx * 4,
+                pixels + (my + row - dy) * stride + mx * 4,
+                row_bytes);
+      }
+    }
+    cairo_surface_mark_dirty(sh.back);
+
+    // The exposed strip is replayed from the complete current display list,
+    // preserving painter order without repainting unchanged content.
+    double exposed_y = motion->dy < 0 ? motion->y + motion->h + motion->dy : motion->y;
+    double exposed_h = motion->dy < 0 ? -motion->dy : motion->dy;
+    cairo_save(cr);
+    double edge_w = motion->w < 12 ? motion->w : 12;
+    double edge_x = motion->x + motion->w - edge_w;
+    cairo_rectangle(cr, motion->x, exposed_y, motion->w, exposed_h);
+    // The scroll indicator is fixed in viewport coordinates rather than
+    // translated with the content. Repaint that narrow strip as damage too.
+    cairo_rectangle(cr, edge_x, motion->y, edge_w, motion->h);
+    cairo_clip(cr);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_paint(cr);
+    draw_commands(cr,
+                  motion->x, exposed_y, motion->w, exposed_h,
+                  edge_x, motion->y, edge_w, motion->h);
+    cairo_restore(cr);
+  } else {
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_paint(cr);
+    draw_commands(cr, 0, 0, sh.width, sh.height, 0, 0, 0, 0);
+  }
+  draw_input_overlay(cr);
+  draw_perf_hud(cr);
+  cairo_destroy(cr);
+  double raster_end_ms = monotonic_ms_f();
+  perf.last_raster_ms = raster_end_ms - perf.draw_start_ms;
+  // Present one complete frame region. Clear/text drawing must never be
+  // visible piecemeal on the window; scrolling otherwise flashes white.
+  if (use_motion) {
+    perf.motion_frames++;
+    sh.nmotions = 0;
+    present_region(motion->x, motion->y, motion->w, motion->h);
+  } else {
+    sh.nmotions = 0;
+    present_region(0, 0, sh.width, sh.height);
+  }
   XFlush(sh.dpy);
+  perf.last_present_ms = monotonic_ms_f() - raster_end_ms;
   if (ack && sh.frame_seq > 0) deng_draw_ack(sh.frame_seq);
   return 1;
 }

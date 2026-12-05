@@ -49,6 +49,8 @@ typedef struct {
   int redraw_needed;
   Cmd cmds[MAX_COMMANDS];
   int ncmds;
+  MotionSpec motions[MAX_MOTIONS];
+  int nmotions;
   int64_t frame_seq;
   InputSpec input;
   char input_text[INPUT_CAP];
@@ -165,7 +167,6 @@ static int draw_frame(int ack) {
       PangoLayout *layout = text_layout(cr, c->text ? c->text : "", c->size > 0 ? c->size : 13, c->bold, c->max_w);
       cairo_move_to(cr, c->x, c->y);
       pango_cairo_show_layout(cr, layout);
-      g_object_unref(layout);
     }
   }
   while (clip_depth-- > 0) cairo_restore(cr);

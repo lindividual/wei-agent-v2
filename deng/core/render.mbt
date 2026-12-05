@@ -40,9 +40,23 @@ pub(all) struct InputOverlay {
 }
 
 ///|
+/// A uniform vertical translation of one scroll viewport since the previous
+/// presented frame. Backends may reuse those pixels and repaint only the edge
+/// exposed by the scroll; this is presentation metadata, not model truth.
+pub(all) struct ScrollMotion {
+  key : String
+  x : Double
+  y : Double
+  w : Double
+  h : Double
+  dy : Double
+}
+
+///|
 pub(all) struct Frame {
   commands : Array[DrawCmd]
   input : InputOverlay?
+  motions : Array[ScrollMotion]
 }
 
 ///|
@@ -102,7 +116,7 @@ pub fn[Msg] render_frame(boxes : Array[Box[Msg]]) -> Frame {
   if input is None && inputs.length() > 0 {
     input = Some(inputs[inputs.length() - 1])
   }
-  { commands, input, }
+  { commands, input, motions: [], }
 }
 
 ///|

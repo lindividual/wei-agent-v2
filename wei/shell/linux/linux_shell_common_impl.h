@@ -143,6 +143,7 @@ static void clear_commands(void) {
 static void parse_frame_json(const char *json) {
   clear_commands();
   sh.input.present = 0;
+  sh.nmotions = 0;
   cJSON *root = cJSON_Parse(json);
   if (!root) return;
   sh.frame_seq = (int64_t)num(root, "seq");
@@ -170,6 +171,17 @@ static void parse_frame_json(const char *json) {
     const char *t = text(item, "text");
     c->text = strdup(t);
     sh.ncmds++;
+  }
+  cJSON *motions = cJSON_GetObjectItem(root, "motions");
+  cJSON *motion = NULL;
+  cJSON_ArrayForEach(motion, motions) {
+    if (sh.nmotions >= MAX_MOTIONS) break;
+    MotionSpec *m = &sh.motions[sh.nmotions++];
+    m->x = num(motion, "x");
+    m->y = num(motion, "y");
+    m->w = num(motion, "w");
+    m->h = num(motion, "h");
+    m->dy = num(motion, "dy");
   }
   cJSON *input = cJSON_GetObjectItem(root, "input");
   if (cJSON_IsObject(input)) {
@@ -216,7 +228,7 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
   cairo_close_path(cr);
 }
 
-static PangoLayout *text_layout(cairo_t *cr, const char *text_value, double size, int bold, double max_w) {
+static PangoLayout *new_text_layout(cairo_t *cr, const char *text_value, double size, int bold, double max_w) {
   PangoLayout *layout = pango_cairo_create_layout(cr);
   PangoFontDescription *font = pango_font_description_new();
   pango_font_description_set_family(font, "Sans");
@@ -230,6 +242,47 @@ static PangoLayout *text_layout(cairo_t *cr, const char *text_value, double size
   }
   pango_layout_set_text(layout, text_value, -1);
   return layout;
+}
+
+#define TEXT_LAYOUT_CACHE_SIZE 256
+
+typedef struct {
+  char *text;
+  double size;
+  double max_w;
+  int bold;
+  PangoLayout *layout;
+} TextLayoutCacheEntry;
+
+static TextLayoutCacheEntry text_layout_cache[TEXT_LAYOUT_CACHE_SIZE];
+static int text_layout_cache_next = 0;
+
+// Drawing reuses the shaped/wrapped Pango object, not only its measured size.
+// The cache owns the layout; callers must not unref it. This assumes the
+// shell's raster targets share font options; a scaled or non-image text target
+// must become part of the cache key before reuse.
+static PangoLayout *text_layout(cairo_t *cr, const char *text_value, double size, int bold, double max_w) {
+  for (int i = 0; i < TEXT_LAYOUT_CACHE_SIZE; i++) {
+    TextLayoutCacheEntry *entry = &text_layout_cache[i];
+    if (entry->text && entry->size == size && entry->max_w == max_w &&
+        entry->bold == bold && strcmp(entry->text, text_value) == 0) {
+      // All Linux-shell drawing targets use identical raster-image font
+      // options. Calling update_layout on every hit forces Pango to
+      // revalidate/reshape the cached object and defeats this cache.
+      (void)cr;
+      return entry->layout;
+    }
+  }
+  TextLayoutCacheEntry *slot = &text_layout_cache[text_layout_cache_next];
+  text_layout_cache_next = (text_layout_cache_next + 1) % TEXT_LAYOUT_CACHE_SIZE;
+  if (slot->layout) g_object_unref(slot->layout);
+  free(slot->text);
+  slot->layout = new_text_layout(cr, text_value, size, bold, max_w);
+  slot->text = strdup(text_value);
+  slot->size = size;
+  slot->max_w = max_w;
+  slot->bold = bold;
+  return slot->layout;
 }
 
 static void draw_input_overlay(cairo_t *cr) {
@@ -254,12 +307,10 @@ static void draw_input_overlay(cairo_t *cr) {
   else cairo_set_source_rgba(cr, 0.08, 0.08, 0.1, 1);
   cairo_move_to(cr, x + 7, y + (h - 21) / 2);
   pango_cairo_show_layout(cr, layout);
-  g_object_unref(layout);
   if ((sh.input_active || sh.input.focused) && !placeholder) {
     int tw = 0, th = 0;
     layout = text_layout(cr, sh.input_text, 15, 0, w - 12);
     pango_layout_get_pixel_size(layout, &tw, &th);
-    g_object_unref(layout);
     cairo_set_source_rgba(cr, 0.05, 0.05, 0.08, 1);
     cairo_set_line_width(cr, 1);
     cairo_move_to(cr, x + 7 + tw + 1, y + 6);
@@ -307,6 +358,8 @@ typedef struct {
   double draw_start_ms;
   double last_pull_ms;
   double last_draw_ms;
+  double last_raster_ms;
+  double last_present_ms;
   double last_ack_latency_ms;
   double ema_pull_ms;
   double ema_draw_ms;
@@ -318,6 +371,7 @@ typedef struct {
   int last_commands;
   uint64_t measure_hits;
   uint64_t measure_misses;
+  uint64_t motion_frames;
 } ShellPerf;
 
 static ShellPerf perf = {0};
@@ -413,11 +467,9 @@ static void draw_perf_hud(cairo_t *cr) {
   PangoLayout *layout = text_layout(cr, line1, 9, 0, w - 8);
   cairo_move_to(cr, x + 5, 8);
   pango_cairo_show_layout(cr, layout);
-  g_object_unref(layout);
   layout = text_layout(cr, line2, 9, 0, w - 8);
   cairo_move_to(cr, x + 5, 21);
   pango_cairo_show_layout(cr, layout);
-  g_object_unref(layout);
 }
 
 uint16_t *wei_shell_perf_json(void) {
@@ -425,12 +477,13 @@ uint16_t *wei_shell_perf_json(void) {
   char buf[1400];
   snprintf(buf, sizeof(buf),
     "{\"fps\":%.3f,\"pullMs\":%.3f,\"drawMs\":%.3f,\"ackLatencyMs\":%.3f,"
-    "\"lastPullMs\":%.3f,\"lastDrawMs\":%.3f,\"lastAckLatencyMs\":%.3f,"
+    "\"lastPullMs\":%.3f,\"lastDrawMs\":%.3f,\"rasterMs\":%.3f,\"presentMs\":%.3f,\"lastAckLatencyMs\":%.3f,"
     "\"framesStarted\":%llu,\"framesDrawn\":%llu,\"framesSkipped\":%llu,"
-    "\"redrawRetries\":%llu,\"redrawWaits\":%llu,\"measureHits\":%llu,\"measureMisses\":%llu,\"width\":%d,\"height\":%d,\"commands\":%d,"
+    "\"redrawRetries\":%llu,\"redrawWaits\":%llu,\"measureHits\":%llu,\"measureMisses\":%llu,\"motionFrames\":%llu,\"width\":%d,\"height\":%d,\"commands\":%d,"
     "\"seq\":%lld,\"hud\":%s,\"logging\":%s}",
     perf.fps, perf.ema_pull_ms, perf.ema_draw_ms, perf.ema_ack_latency_ms,
-    perf.last_pull_ms, perf.last_draw_ms, perf.last_ack_latency_ms,
+    perf.last_pull_ms, perf.last_draw_ms, perf.last_raster_ms,
+    perf.last_present_ms, perf.last_ack_latency_ms,
     (unsigned long long)perf.frames_started,
     (unsigned long long)perf.frames_drawn,
     (unsigned long long)perf.frames_skipped,
@@ -438,6 +491,7 @@ uint16_t *wei_shell_perf_json(void) {
     (unsigned long long)perf.redraw_waits,
     (unsigned long long)perf.measure_hits,
     (unsigned long long)perf.measure_misses,
+    (unsigned long long)perf.motion_frames,
     perf.last_width, perf.last_height, perf.last_commands,
     (long long)sh.frame_seq,
     perf.hud ? "true" : "false",
@@ -478,7 +532,6 @@ int64_t deng_measure_text(uint16_t *text_value, double size, int bold, double ma
   int w = 0, h = 0;
   pango_layout_get_pixel_size(layout, &w, &h);
   if (len == 0) h = (int)(size * 1.4 + 0.5);
-  g_object_unref(layout);
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
   int64_t wi = (int64_t)(w * 64) & 0xffffffff;

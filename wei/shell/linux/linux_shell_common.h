@@ -42,3 +42,9 @@ typedef struct {
   char placeholder[1024];
   int focused;
 } InputSpec;
+
+#define MAX_MOTIONS 4
+
+typedef struct {
+  double x, y, w, h, dy;
+} MotionSpec;

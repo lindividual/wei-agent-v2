@@ -130,10 +130,14 @@ fn frame_json(frame : @core.Frame, seq~ : Int64) -> String {
       }
     None => Json::null()
   }
+  let motion_json = fn(m : @core.ScrollMotion) -> Json {
+    { "key": m.key, "x": m.x, "y": m.y, "w": m.w, "h": m.h, "dy": m.dy }
+  }
   Json::object({
     "seq": seq.to_double(),
     "commands": Json::array(frame.commands.map(cmd_json)),
     "input": input_json,
+    "motions": Json::array(frame.motions.map(motion_json)),
   }).stringify()
 }
 

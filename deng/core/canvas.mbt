@@ -17,6 +17,7 @@ pub(all) struct CanvasApp[Model, Msg] {
   mut layout_height : Double
   mut layout_valid : Bool
   mut base_boxes : Array[Box[Msg]]
+  mut prior_scroll_offsets : Map[String, Double]
   /// Scroll offsets keyed by scroll-node key ("" for unkeyed — the first
   /// unkeyed scroll node shares that slot, so key your scroll nodes).
   /// This is ephemeral view state, deliberately NOT in the model:
@@ -36,13 +37,14 @@ pub fn[Model, Msg] CanvasApp::new(
     update,
     view,
     boxes: [],
-    frame: { commands: [], input: None, },
+    frame: { commands: [], input: None, motions: [], },
     model_revision: 0L,
     layout_revision: -1L,
     layout_width: -1.0,
     layout_height: -1.0,
     layout_valid: false,
     base_boxes: [],
+    prior_scroll_offsets: {},
     scroll_offsets: {},
   }
 }
@@ -98,8 +100,51 @@ pub fn[Model, Msg] CanvasApp::render(
     apply_scroll_offsets(b, self.scroll_offsets)
   }
   self.boxes = boxes
-  self.frame = render_frame(boxes)
+  let base_frame = render_frame(boxes)
+  let motions : Array[ScrollMotion] = []
+  if !layout_stale {
+    for b in boxes {
+      collect_scroll_motions(
+        b,
+        self.scroll_offsets,
+        self.prior_scroll_offsets,
+        motions,
+      )
+    }
+  }
+  self.prior_scroll_offsets = self.scroll_offsets.copy()
+  self.frame = {
+    commands: base_frame.commands,
+    input: base_frame.input,
+    motions,
+  }
   self.frame
+}
+
+///|
+fn[Msg] collect_scroll_motions(
+  b : Box[Msg],
+  offsets : Map[String, Double],
+  prior : Map[String, Double],
+  out : Array[ScrollMotion],
+) -> Unit {
+  if b.node.kind is Scroll {
+    let current = offsets.get(b.node.key).unwrap_or(0.0)
+    let before = prior.get(b.node.key).unwrap_or(0.0)
+    if current != before {
+      out.push({
+        key: b.node.key,
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        dy: before - current,
+      })
+    }
+  }
+  for child in b.children {
+    collect_scroll_motions(child, offsets, prior, out)
+  }
 }
 
 ///|

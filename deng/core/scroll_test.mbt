@@ -229,3 +229,19 @@ test "scroll re-render reuses retained layout until model changes" {
   ignore(app.render(300.0, counting_measure, height=600.0))
   assert_true(measure_count.val > initial)
 }
+
+///|
+test "pure scroll frame carries one vertical motion hint" {
+  let app = make_app(30)
+  ignore(app.render(300.0, fixed_measure, height=600.0))
+  ignore(app.wheel(50.0, 50.0, 60.0))
+  let frame = app.render(300.0, fixed_measure, height=600.0)
+  assert_eq(frame.motions.length(), 1)
+  assert_eq(frame.motions[0].key, "list")
+  assert_eq(frame.motions[0].dy, -60.0)
+  assert_true(frame.motions[0].h > 0.0)
+  ignore(app.wheel(50.0, 50.0, 20.0))
+  app.dispatch(ScrollMsg::Noop)
+  let changed = app.render(300.0, fixed_measure, height=600.0)
+  assert_eq(changed.motions.length(), 0)
+}
