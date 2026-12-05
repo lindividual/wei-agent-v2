@@ -39,6 +39,10 @@ pub(all) struct AppModel {
   selected_task : String?
   task_steps : Array[@kernel.TaskStep]
   task_detail_loading : Bool
+  selected_workspace_task : String?
+  selected_workspace_path : String?
+  workspace_detail : String
+  workspace_detail_loading : Bool
   topics : Array[@kernel.Topic]
   selected_topic : String?
   topic_items : Array[@kernel.Item]
@@ -91,6 +95,9 @@ pub(all) enum Msg {
   OpenTask(String)
   TaskDetailLoaded(id~ : String, steps~ : Array[@kernel.TaskStep])
   CloseTask
+  OpenWorkspace(task_id~ : String, path~ : String)
+  WorkspaceLoaded(task_id~ : String, path~ : String, text~ : String)
+  CloseWorkspace
   TopicsLoaded(Array[@kernel.Topic])
   OpenTopic(String)
   TopicDetailLoaded(id~ : String, items~ : Array[@kernel.Item])
