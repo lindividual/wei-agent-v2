@@ -205,6 +205,27 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
         }
         None => ()
       }
+    OpenOutput(id) =>
+      match self.tasks {
+        Some(runner) => {
+          let output = self.canvas.get_model().outputs
+            .iter()
+            .find_first(fn(o) { o.id == id })
+          match output {
+            Some(output) =>
+              if !spawn_output_load(runner, output, self) {
+                self.canvas.dispatch(
+                  Msg::OutputLoaded(
+                    id~,
+                    text="运行时未就绪，无法读取产出。",
+                  ),
+                )
+              }
+            None => ()
+          }
+        }
+        None => ()
+      }
     EditSearch(query) => run_search_effect(self, query)
     ActivateSearch =>
       if self.canvas.get_model().search_query != "" {

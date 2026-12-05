@@ -35,6 +35,9 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
+  selected_output : String?
+  output_detail : String
+  output_detail_loading : Bool
   brief : @kernel.BriefSurface?
   brief_a2ui : @kernel.A2uiSurface?
   search_active : Bool
@@ -75,6 +78,9 @@ pub(all) enum Msg {
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
   OutputsLoaded(Array[@kernel.Output])
+  OpenOutput(String)
+  OutputLoaded(id~ : String, text~ : String)
+  CloseOutput
   CancelTask(String)
   BeginSteer(String)
   BriefLoaded(@kernel.BriefSurface)

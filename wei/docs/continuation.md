@@ -234,3 +234,8 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 - `scripts/eval-x11-live.py` launches the real X11 shell with isolated `WEI_HOME`, injects exact text through the debug bridge (until IME exists), submits live-model scenarios, and verifies SQLite/task/output truth rather than screenshots alone.
 - Initial live matrix: explicit dispatch, self-contained forced dispatch, ordinary chat. After tightening the foreground prompt, all three passed once with real DeepSeek: ordinary chat created no task; both dispatch prompts created, completed, and wrote RESULT.md.
 - Baseline checks live in `eval/x11-live-baseline`; full traces stay in ignored `eval/x11-live-last` because model text and timing are inherently variable. Treat one-off live failures as model variance, repeated failures as product regression.
+
+### 2026-12-05 output detail view
+
+- Outputs rows now have an explicit 「打开」 action. The detail view reads the promoted workspace file asynchronously, caps display at 50000 characters, and returns without mutating SQLite truth.
+- Model test covers open/load/close state transitions; this is still plain-text rendering, not a Markdown renderer.

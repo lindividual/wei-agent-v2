@@ -221,6 +221,37 @@ fn run_search_effect(app : WeiApp, query : String) -> Unit {
 }
 
 ///|
+/// Load one promoted output for the detail view. Workspace files are display
+/// artifacts; SQLite remains authoritative for which output exists.
+fn spawn_output_load(
+  runner : @kernel.TaskRunner,
+  output : @kernel.Output,
+  app : WeiApp,
+) -> Bool {
+  match root_group.val {
+    Some(group) => {
+      group.spawn_bg(no_wait=true, () => {
+        let path = runner.root + "/" + output.path
+        let text = @fs.read_file_to_string(path, encoding="utf8") catch {
+          _ => ""
+        }
+        let shown = if text == "" {
+          "产出文件不可读：" + output.path
+        } else if text.length() > 50000 {
+          text.substring(start=0, end=50000) + "\n\n[内容过长，已截断]"
+        } else {
+          text
+        }
+        app.canvas.dispatch(Msg::OutputLoaded(id=output.id, text=shown))
+        @shell.invalidate()
+      })
+      true
+    }
+    None => false
+  }
+}
+
+///|
 /// Fill available execution slots. The board is authoritative for capacity:
 /// it counts persisted Running rows, so a crashed/restarted app cannot
 /// exceed the max merely because an in-memory counter was lost.

@@ -34,6 +34,9 @@ pub(all) struct AppModel {
   items : Array[ItemView]
   tasks : Array[@kernel.Task]
   outputs : Array[@kernel.Output]
+  selected_output : String?
+  output_detail : String
+  output_detail_loading : Bool
   brief : @kernel.BriefSurface?
   brief_a2ui : @kernel.A2uiSurface?
   search_active : Bool
@@ -55,6 +58,9 @@ pub fn AppModel::new() -> AppModel {
     items: [],
     tasks: [],
     outputs: [],
+    selected_output: None,
+    output_detail: "",
+    output_detail_loading: false,
     brief: None,
     brief_a2ui: None,
     search_active: false,
@@ -83,6 +89,9 @@ pub(all) enum Msg {
   SubmitTask
   TasksLoaded(Array[@kernel.Task])
   OutputsLoaded(Array[@kernel.Output])
+  OpenOutput(String)
+  OutputLoaded(id~ : String, text~ : String)
+  CloseOutput
   CancelTask(String)
   BeginSteer(String)
   BriefLoaded(@kernel.BriefSurface)
@@ -147,6 +156,26 @@ pub fn update(msg : Msg, model : AppModel) -> AppModel {
       }
     TasksLoaded(tasks) => { ..model, tasks, }
     OutputsLoaded(outputs) => { ..model, outputs, }
+    OpenOutput(id) =>
+      {
+        ..model,
+        selected_output: Some(id),
+        output_detail: "",
+        output_detail_loading: true,
+      }
+    OutputLoaded(id~, text~) =>
+      if model.selected_output == Some(id) {
+        { ..model, output_detail: text, output_detail_loading: false, }
+      } else {
+        model
+      }
+    CloseOutput =>
+      {
+        ..model,
+        selected_output: None,
+        output_detail: "",
+        output_detail_loading: false,
+      }
     CancelTask(_) => model
     BeginSteer(id) => { ..model, steer_target: Some(id), dock_active: true, }
     BriefLoaded(brief) => {

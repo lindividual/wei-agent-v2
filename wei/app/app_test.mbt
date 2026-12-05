@@ -273,3 +273,29 @@ test "search effect queries configured service and loads grouped results" {
   assert_eq(results.unwrap().total, 1)
   assert_eq(results.unwrap().groups[0].hits[0].ref_id, "m1")
 }
+
+///|
+test "output detail opens, loads, and closes as model state" {
+  let app = make_app()
+  let output : @kernel.Output = {
+    id: "out1",
+    task_id: "task1",
+    topic_id: None,
+    title: "RESULT.md",
+    path: "desk/tasks/task1/RESULT.md",
+    kind: "markdown",
+    created_at_ms: 1L,
+  }
+  app.dispatch(@app.Msg::OutputsLoaded([output]))
+  app.dispatch(@app.Msg::SelectView(@app.AppView::Outputs))
+  app.dispatch(@app.Msg::OpenOutput("out1"))
+  let loading = app.get_model()
+  assert_eq(loading.selected_output, Some("out1"))
+  assert_true(loading.output_detail_loading)
+  app.dispatch(@app.Msg::OutputLoaded(id="out1", text="# 结果"))
+  let loaded = app.get_model()
+  assert_false(loaded.output_detail_loading)
+  assert_eq(loaded.output_detail, "# 结果")
+  app.dispatch(@app.Msg::CloseOutput)
+  assert_eq(app.get_model().selected_output, None)
+}

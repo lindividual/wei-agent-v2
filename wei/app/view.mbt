@@ -232,27 +232,90 @@ fn task_row(task : @kernel.Task) -> @core.Node[Msg] {
 
 ///|
 fn output_row(output : @kernel.Output) -> @core.Node[Msg] {
-  @core.column(
+  @core.row(
     [
-      @core.text(output.title, props=[
-        @core.Prop::FontSize(15.0),
-        @core.Prop::Bold(true),
-        @core.Prop::Color(ink),
-      ]),
-      @core.text(output.kind + " · " + output.path, props=[
-        @core.Prop::FontSize(12.0),
-        @core.Prop::Color(ink_dim),
-      ]),
+      @core.column(
+        [
+          @core.text(output.title, props=[
+            @core.Prop::FontSize(15.0),
+            @core.Prop::Bold(true),
+            @core.Prop::Color(ink),
+          ]),
+          @core.text(output.kind + " · " + output.path, props=[
+            @core.Prop::FontSize(12.0),
+            @core.Prop::Color(ink_dim),
+          ]),
+        ],
+        props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(4.0)],
+      ),
+      @core.button("打开", Msg::OpenOutput(output.id)),
     ],
     props=[
       @core.Prop::Width(@core.Size::Fill),
       @core.Prop::Background(@core.rgb(246, 246, 248)),
       @core.Prop::CornerRadius(10.0),
       @core.Prop::Padding(10.0),
-      @core.Prop::Gap(4.0),
+      @core.Prop::Gap(8.0),
     ],
   )
   |> @core.Node::keyed(output.id)
+}
+
+///|
+fn output_detail_node(model : AppModel) -> @core.Node[Msg]? {
+  match model.selected_output {
+    Some(id) => {
+      let output = model.outputs.iter().find_first(fn(o) { o.id == id })
+      match output {
+        Some(output) => {
+          let body = if model.output_detail_loading {
+            "正在读取…"
+          } else if model.output_detail.trim(chars=" \t\r\n") == "" {
+            "没有可显示的内容。"
+          } else {
+            model.output_detail
+          }
+          Some(
+            @core.column(
+              [
+                @core.row(
+                  [
+                    @core.button("返回", Msg::CloseOutput),
+                    @core.text(output.title, props=[
+                      @core.Prop::Width(@core.Size::Fill),
+                      @core.Prop::FontSize(18.0),
+                      @core.Prop::Bold(true),
+                      @core.Prop::Color(ink),
+                    ]),
+                  ],
+                  props=[
+                    @core.Prop::Width(@core.Size::Fill),
+                    @core.Prop::Gap(8.0),
+                  ],
+                ),
+                @core.text(output.kind + " · " + output.path, props=[
+                  @core.Prop::FontSize(12.0),
+                  @core.Prop::Color(ink_dim),
+                ]),
+                @core.text(body, props=[
+                  @core.Prop::Width(@core.Size::Fill),
+                  @core.Prop::FontSize(14.0),
+                  @core.Prop::Color(ink),
+                  @core.Prop::Background(@core.rgb(246, 246, 248)),
+                  @core.Prop::CornerRadius(10.0),
+                  @core.Prop::Padding(12.0),
+                ]),
+              ],
+              props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
+            )
+            |> @core.Node::keyed("output-detail-" + id),
+          )
+        }
+        None => None
+      }
+    }
+    None => None
+  }
 }
 
 ///|
@@ -346,6 +409,11 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
   } else if active == Tasks && model.tasks.length() > 0 {
     for task in model.tasks {
       content.push(task_row(task))
+    }
+  } else if active == Outputs && model.selected_output is Some(_) {
+    match output_detail_node(model) {
+      Some(node) => content.push(node)
+      None => ()
     }
   } else if active == Outputs && model.outputs.length() > 0 {
     for output in model.outputs {
