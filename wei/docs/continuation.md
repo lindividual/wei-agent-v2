@@ -239,3 +239,8 @@ X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`�
 
 - Outputs rows now have an explicit 「打开」 action. The detail view reads the promoted workspace file asynchronously, caps display at 50000 characters, and returns without mutating SQLite truth.
 - Model test covers open/load/close state transitions; this is still plain-text rendering, not a Markdown renderer.
+
+### 2026-12-05 cancel/steer checkpoint verification
+
+- Deterministic task-runner tests now cover the two important mid-run semantics: a user steer written before the next model round is included in that round's request body, and cancellation during an in-flight HTTP round prevents completion/output promotion even if the model later returns `finish`.
+- This validates checkpoint semantics honestly; it does not claim instant cancellation of the in-flight request itself.

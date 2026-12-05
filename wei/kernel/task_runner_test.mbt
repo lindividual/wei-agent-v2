@@ -117,3 +117,176 @@ test "task steps persist in order" {
   assert_eq(steps[0].kind, "steer")
   assert_eq(steps[1].kind, "tool")
 }
+
+///|
+fn runner_tool_payload(
+  name : String,
+  arguments : String,
+  id : String,
+) -> String {
+  "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"" +
+  id +
+  "\",\"type\":\"function\",\"function\":{\"name\":\"" +
+  name +
+  "\",\"arguments\":\"" +
+  arguments +
+  "\"}}]}}]}"
+}
+
+///|
+async fn wait_flag(flag : Ref[Bool], label : String) -> Unit {
+  for round = 1; round <= 200; round = round + 1 {
+    if flag.val {
+      return
+    }
+    @async.sleep(10)
+  }
+  fail("timeout waiting for " + label)
+}
+
+///|
+async test "task runner includes steering in the next model round" {
+  let root = "/tmp/wei-task-steer-runtime-test"
+  ignore(@fs.create_dir(root)) catch {
+    _ => ()
+  }
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="周报", goal="整理周报")
+  let first_seen : Ref[Bool] = { val: false, }
+  let allow_first : Ref[Bool] = { val: false, }
+  let second_body : Ref[String] = { val: "", }
+  let done : Ref[Bool] = { val: false, }
+  @async.with_task_group(group => {
+    let server = @http.Server::new(@socket.Addr::parse("127.0.0.1:0"))
+    let port = server.addr().port()
+    group.spawn_bg(no_wait=true, () => {
+      defer server.close()
+      let (conn1, _addr1) = server.accept()
+      ignore(conn1.read_request())
+      ignore(conn1.read_all().text())
+      first_seen.val = true
+      while !allow_first.val {
+        @async.sleep(5)
+      }
+      conn1.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn1.write(runner_tool_payload("workspace_list", "{}", "call_list"))
+      conn1.end_response()
+      conn1.close()
+      let (conn2, _addr2) = server.accept()
+      ignore(conn2.read_request())
+      second_body.val = conn2.read_all().text()
+      conn2.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn2.write(
+        runner_tool_payload(
+          "finish", "{\\\"result\\\":\\\"完成\\\"}", "call_finish",
+        ),
+      )
+      conn2.end_response()
+      conn2.close()
+    })
+    let config = @kernel.ProviderConfig::new(
+      endpoint="http://127.0.0.1:" + port.to_string(),
+      api_key="test-key",
+      model="test-model",
+    )
+    let runner = @kernel.TaskRunner::new(board, config, root~, clock=fn() {
+      1000L
+    })
+    group.spawn_bg(no_wait=true, () => {
+      runner.run(task) catch {
+        _ => ()
+      }
+      done.val = true
+    })
+    wait_flag(first_seen, "first model request")
+    board.steer(task.id, "补充数据来源") catch {
+      e => fail("steer failed")
+    }
+    allow_first.val = true
+    wait_flag(done, "runner completion")
+  })
+  assert_true(second_body.val.contains("执行中插话"))
+  assert_true(second_body.val.contains("补充数据来源"))
+  assert_eq(board.list()[0].status, @kernel.TaskStatus::Completed)
+}
+
+///|
+async test "task runner cancellation during in-flight round prevents completion" {
+  let root = "/tmp/wei-task-cancel-runtime-test"
+  ignore(@fs.create_dir(root)) catch {
+    _ => ()
+  }
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="长任务", goal="慢慢执行")
+  let second_seen : Ref[Bool] = { val: false, }
+  let cancelled_gate : Ref[Bool] = { val: false, }
+  let done : Ref[Bool] = { val: false, }
+  @async.with_task_group(group => {
+    let server = @http.Server::new(@socket.Addr::parse("127.0.0.1:0"))
+    let port = server.addr().port()
+    group.spawn_bg(no_wait=true, () => {
+      defer server.close()
+      let (conn1, _addr1) = server.accept()
+      ignore(conn1.read_request())
+      ignore(conn1.read_all().text())
+      conn1.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn1.write(runner_tool_payload("workspace_list", "{}", "call_list"))
+      conn1.end_response()
+      conn1.close()
+      let (conn2, _addr2) = server.accept()
+      ignore(conn2.read_request())
+      ignore(conn2.read_all().text())
+      second_seen.val = true
+      while !cancelled_gate.val {
+        @async.sleep(5)
+      }
+      conn2.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn2.write(
+        runner_tool_payload(
+          "finish", "{\\\"result\\\":\\\"完成\\\"}", "call_finish",
+        ),
+      )
+      conn2.end_response()
+      conn2.close()
+    })
+    let config = @kernel.ProviderConfig::new(
+      endpoint="http://127.0.0.1:" + port.to_string(),
+      api_key="test-key",
+      model="test-model",
+    )
+    let runner = @kernel.TaskRunner::new(board, config, root~, clock=fn() {
+      1000L
+    })
+    group.spawn_bg(no_wait=true, () => {
+      runner.run(task) catch {
+        _ => ()
+      }
+      done.val = true
+    })
+    wait_flag(second_seen, "second in-flight model request")
+    board.cancel(task.id) catch {
+      _ => fail("cancel failed")
+    }
+    cancelled_gate.val = true
+    wait_flag(done, "runner cancellation")
+  })
+  assert_eq(board.list()[0].status, @kernel.TaskStatus::Cancelled)
+  assert_eq(storage.list_outputs().length(), 0)
+  let marker = @fs.read_file_to_string(
+    root + "/" + task.workspace_path + "/CANCELLED.txt",
+    encoding="utf8",
+  ) catch {
+    _ => fail("missing cancellation marker")
+  }
+  assert_true(marker.contains("取消"))
+}
