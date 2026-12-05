@@ -222,3 +222,9 @@ Wayland frame scheduling 进一步修正为：挂起帧未成功补画前不再�
 长列表标题叠字也已缓解：dock close/header row 固定为 56px，长列表截图中「对话」不再压在第一条消息正文上。更完整的视觉设计仍应单独评审标题栏高度、滚动 clip 与 HUD 覆盖关系。
 
 X11 性能 smoke 曾记录到 `pull 0.7–0.9ms / draw 0.3ms / ack 1.0–1.2ms`，但测试用 X server 后续挂起，未能完成同一轮最终二进制的长列表复测；该结果只作量级参考，不作为最终验收。
+
+### 2026-12-05 X11 Unicode key input
+
+- `x11_shell.c` now decodes Unicode keysyms (`0x01000000 | codepoint`) to UTF-8 when `XLookupString` cannot produce text. This covers direct Unicode key input and `xdotool type` CJK synthesis without pretending that full XIM/IME support exists.
+- Verified on Xvfb: synthetic key input `中文输入测试` entered six characters into the real X11 shell; two BackSpace key events removed exactly two UTF-8 characters, then ASCII `OK` appended correctly (`中文输入OK`).
+- Remaining input gap: real IME lifecycle/preedit, XIM/XIC negotiation, clipboard paste, and composition windows are not implemented.

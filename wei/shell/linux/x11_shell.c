@@ -72,6 +72,38 @@ static int draw_frame(int ack) {
   return 1;
 }
 
+
+static int utf8_from_keysym(KeySym ks, char *out) {
+  // X11 represents Unicode as keysym 0x01000000 | codepoint. XLookupString
+  // often drops those without an input method, but the keysym itself is still
+  // faithful evidence for direct Unicode key input (including synthetic keys).
+  unsigned long cp = 0;
+  if ((ks & 0xff000000UL) == 0x01000000UL) cp = ks & 0x00ffffffUL;
+  else if (ks >= 0x20 && ks <= 0x7e) cp = ks;
+  else if (ks >= 0xa0 && ks <= 0xff) cp = ks;
+  if (cp == 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return 0;
+  if (cp < 0x80) {
+    out[0] = (char)cp;
+    return 1;
+  }
+  if (cp < 0x800) {
+    out[0] = (char)(0xc0 | (cp >> 6));
+    out[1] = (char)(0x80 | (cp & 0x3f));
+    return 2;
+  }
+  if (cp < 0x10000) {
+    out[0] = (char)(0xe0 | (cp >> 12));
+    out[1] = (char)(0x80 | ((cp >> 6) & 0x3f));
+    out[2] = (char)(0x80 | (cp & 0x3f));
+    return 3;
+  }
+  out[0] = (char)(0xf0 | (cp >> 18));
+  out[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
+  out[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
+  out[3] = (char)(0x80 | (cp & 0x3f));
+  return 4;
+}
+
 static void process_event(XEvent *ev) {
   switch (ev->type) {
     case Expose:
@@ -111,12 +143,22 @@ static void process_event(XEvent *ev) {
         else deng_submit();
       } else if (ks == XK_BackSpace) {
         backspace_input();
-      } else if (n > 0 && (unsigned char)buf[0] >= 32 && !(ev->xkey.state & ControlMask)) {
-        if (!sh.input_active) {
-          sh.input_active = 1;
-          deng_input_focused();
+      } else if (!(ev->xkey.state & ControlMask)) {
+        char utf8[8] = {0};
+        int len = 0;
+        if (n > 0 && (unsigned char)buf[0] >= 32) {
+          memcpy(utf8, buf, n < (int)sizeof(utf8) - 1 ? n : (int)sizeof(utf8) - 1);
+          len = strlen(utf8);
+        } else {
+          len = utf8_from_keysym(ks, utf8);
         }
-        append_input_bytes(buf, n);
+        if (len > 0) {
+          if (!sh.input_active) {
+            sh.input_active = 1;
+            deng_input_focused();
+          }
+          append_input_bytes(utf8, len);
+        }
       }
       break;
     }
