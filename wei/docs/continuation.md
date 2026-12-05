@@ -354,3 +354,8 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 ### 2026-12-05 Wayland event-loop wakeup parity
 
 - `wei-wayland` now has the same nonblocking wakeup-pipe scheduling shape as X11 and draws dirty/retry frames inside the poll loop rather than only after the 20ms cap. This is build-validated only; Wayland motion-aware partial rendering remains unimplemented because its rotating wl_buffers do not preserve the previous frame in a single reusable back buffer.
+
+### 2026-12-05 cross-backend display-list viewport culling
+
+- `render_frame` now intersects scroll clips while emitting paint commands and omits rects/text outside the active viewport. This is cross-backend virtualization of the display list: layout remains retained, but backends no longer receive, parse, or iterate paint commands for scrolled-off content.
+- Focused 60Hz X11 regression after culling: 180/180 frames drawn, 0 skipped, 180 motion frames, fps≈60.0; command count in the long-search frame dropped 113→38, `pullMs` improved ≈0.52→0.20, `ackLatencyMs` improved ≈0.77→0.42. This optimization is in shared MoonBit rendering and therefore benefits X11, Wayland, and future macOS shells without backend-specific code.

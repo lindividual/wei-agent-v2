@@ -95,17 +95,77 @@ fn prop_string(props : Array[Prop], which : String) -> String? {
 }
 
 ///|
+priv struct ClipRect {
+  x : Double
+  y : Double
+  w : Double
+  h : Double
+}
+
+///|
+fn clip_overlaps(
+  clip : ClipRect?,
+  x : Double,
+  y : Double,
+  w : Double,
+  h : Double,
+) -> Bool {
+  match clip {
+    Some(c) => x < c.x + c.w && x + w > c.x && y < c.y + c.h && y + h > c.y
+    None => true
+  }
+}
+
+///|
+fn clip_intersect(
+  clip : ClipRect?,
+  x : Double,
+  y : Double,
+  w : Double,
+  h : Double,
+) -> ClipRect {
+  match clip {
+    Some(c) => {
+      let x1 = if x > c.x { x } else { c.x }
+      let y1 = if y > c.y { y } else { c.y }
+      let x2 = if x + w < c.x + c.w { x + w } else { c.x + c.w }
+      let y2 = if y + h < c.y + c.h { y + h } else { c.y + c.h }
+      {
+        x: x1,
+        y: y1,
+        w: if x2 > x1 {
+          x2 - x1
+        } else {
+          0.0
+        },
+        h: if y2 > y1 {
+          y2 - y1
+        } else {
+          0.0
+        },
+      }
+    }
+    None => { x, y, w, h, }
+  }
+}
+
+///|
 /// Walk a laid-out box tree and emit the frame.
 pub fn[Msg] render_frame(boxes : Array[Box[Msg]]) -> Frame {
   let commands : Array[DrawCmd] = []
   let inputs : Array[InputOverlay] = []
   for b in boxes {
-    emit_box(b, commands, fn(o) {
-      match o {
-        Some(input) => inputs.push(input)
-        None => ()
-      }
-    })
+    emit_box(
+      b,
+      commands,
+      fn(o) {
+        match o {
+          Some(input) => inputs.push(input)
+          None => ()
+        }
+      },
+      None,
+    )
   }
   let mut input : InputOverlay? = None
   for candidate in inputs {
@@ -124,17 +184,19 @@ fn[Msg] emit_box(
   b : Box[Msg],
   commands : Array[DrawCmd],
   set_input : (InputOverlay?) -> Unit,
+  clip : ClipRect?,
 ) -> Unit {
+  let box_visible = clip_overlaps(clip, b.x, b.y, b.w, b.h)
   // background first
   match prop_color(b.node.props, "background") {
-    Some(c) => {
+    Some(c) if box_visible => {
       let radius = match prop_double_opt(b.node.props, "corner-radius") {
         Some(r) => r
         None => 0.0
       }
       commands.push(Rect(x=b.x, y=b.y, w=b.w, h=b.h, color=c, radius~))
     }
-    None => ()
+    Some(_) | None => ()
   }
   match b.node.kind {
     Text => {
@@ -159,37 +221,41 @@ fn[Msg] emit_box(
         Some(p) => p
         None => 0.0
       }
-      commands.push(
-        TextCmd(
-          x=b.x + padding,
-          y=b.y + padding,
-          text=b.node.text,
-          size~,
-          bold~,
-          color~,
-          max_w=b.w - 2.0 * padding,
-        ),
-      )
+      if box_visible {
+        commands.push(
+          TextCmd(
+            x=b.x + padding,
+            y=b.y + padding,
+            text=b.node.text,
+            size~,
+            bold~,
+            color~,
+            max_w=b.w - 2.0 * padding,
+          ),
+        )
+      }
     }
     Button => {
       // buttons get a chrome rect even without explicit background
-      if prop_color(b.node.props, "background") is None {
+      if box_visible && prop_color(b.node.props, "background") is None {
         commands.push(
           Rect(x=b.x, y=b.y, w=b.w, h=b.h, color=rgb(10, 132, 255), radius=8.0),
         )
       }
       let size = 14.0
-      commands.push(
-        TextCmd(
-          x=b.x + 12.0,
-          y=b.y + 8.0,
-          text=b.node.text,
-          size~,
-          bold=false,
-          color=rgb(255, 255, 255),
-          max_w=b.w,
-        ),
-      )
+      if box_visible {
+        commands.push(
+          TextCmd(
+            x=b.x + 12.0,
+            y=b.y + 8.0,
+            text=b.node.text,
+            size~,
+            bold=false,
+            color=rgb(255, 255, 255),
+            max_w=b.w,
+          ),
+        )
+      }
     }
     TextInput =>
       set_input(
@@ -217,8 +283,9 @@ fn[Msg] emit_box(
       )
     Scroll => {
       commands.push(ClipPush(x=b.x, y=b.y, w=b.w, h=b.h))
+      let child_clip = clip_intersect(clip, b.x, b.y, b.w, b.h)
       for child in b.children {
-        emit_box(child, commands, set_input)
+        emit_box(child, commands, set_input, Some(child_clip))
       }
       commands.push(ClipPop)
       // scrollbar thumb, only when content overflows. Position and size
@@ -256,6 +323,6 @@ fn[Msg] emit_box(
     _ => ()
   }
   for child in b.children {
-    emit_box(child, commands, set_input)
+    emit_box(child, commands, set_input, clip)
   }
 }

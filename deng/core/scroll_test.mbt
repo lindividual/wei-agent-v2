@@ -245,3 +245,12 @@ test "pure scroll frame carries one vertical motion hint" {
   let changed = app.render(300.0, fixed_measure, height=600.0)
   assert_eq(changed.motions.length(), 0)
 }
+
+///|
+test "scroll clipping culls commands outside the viewport" {
+  let app = make_app(30)
+  let frame = app.render(300.0, fixed_measure, height=600.0)
+  // Thirty buttons would produce at least sixty paint commands without
+  // virtualization. The 100px viewport keeps only the visible slice.
+  assert_true(frame.commands.length() < 30)
+}
