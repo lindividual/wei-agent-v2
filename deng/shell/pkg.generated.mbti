@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn consume_dirty() -> Unit
+
 pub fn draw_ack(Int64) -> Unit
 
 pub fn handle_frame(Double, Double) -> String
@@ -32,7 +34,13 @@ pub fn paint_report() -> String
 
 pub fn register(&ShellApp) -> Unit
 
+pub fn register_settle_provider(() -> Bool) -> Unit
+
 pub fn register_state_provider(() -> String) -> Unit
+
+pub fn register_ui_action_handler((String, String, String) -> Bool) -> Unit
+
+pub fn register_ui_tree_provider(() -> String) -> Unit
 
 pub fn render_frame_cached() -> String
 

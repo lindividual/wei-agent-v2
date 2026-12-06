@@ -1111,9 +1111,9 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
           ),
           @core.Prop::Focused(model.dock_active),
         ],
-      ),
-      @core.button("派任务", Msg::SubmitTask),
-      @core.button("发送", Msg::SubmitComposer),
+      ).test_id("composer.input"),
+      @core.button("派任务", Msg::SubmitTask).test_id("composer.submit_task"),
+      @core.button("发送", Msg::SubmitComposer).test_id("composer.send"),
     ],
     props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
   )

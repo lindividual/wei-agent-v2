@@ -150,6 +150,21 @@ final class MirrorStore: ObservableObject {
           parent.children.removeAll { $0.id == id }
         }
         removeSubtree(node)
+      case "move":
+        guard let node = nodes[id] else { continue }
+        let parentId = (op["parent"] as? NSNumber)?.int32Value ?? node.parentId
+        let index = max(0, (op["index"] as? NSNumber)?.intValue ?? 0)
+        if node.parentId == 0 {
+          roots.removeAll { $0.id == id }
+        } else if let oldParent = nodes[node.parentId] {
+          oldParent.children.removeAll { $0.id == id }
+        }
+        node.parentId = parentId
+        if parentId == 0 {
+          roots.insert(node, at: min(index, roots.count))
+        } else if let parent = nodes[parentId] {
+          parent.children.insert(node, at: min(index, parent.children.count))
+        }
       default:
         break
       }
@@ -220,6 +235,18 @@ func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
   if maxWidth != nil || maxHeight != nil {
     view = AnyView(view.frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .topLeading))
   }
+  let testId = node.stringProp("test-id")
+  if !testId.isEmpty {
+    view = AnyView(view.accessibilityIdentifier(testId))
+  }
+  let label = node.stringProp("accessibility-label")
+  if !label.isEmpty {
+    view = AnyView(view.accessibilityLabel(Text(label)))
+  }
+  let hint = node.stringProp("accessibility-hint")
+  if !hint.isEmpty {
+    view = AnyView(view.accessibilityHint(Text(hint)))
+  }
   return view
 }
 
@@ -264,7 +291,9 @@ struct SemanticTextField: View {
         // node.text is mutable class state, so keying onChange directly to it
         // is unreliable. Each applied op batch is the authoritative sync point.
         let value = node.text
-        if value != text && (value.isEmpty || !text.hasPrefix(value)) {
+        if value != text {
+          // Text input is controlled: a semantic op batch is authoritative.
+          // Local typing is only echo until MoonBit accepts/transforms it.
           text = value
         }
       }

@@ -187,13 +187,25 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           match
             spawn_turn(conv, text, self, metadata=send_metadata.unwrap_or("{}")) {
             true => ()
-            false =>
+            false => {
               self.canvas.dispatch(
                 Msg::NoticeMsg(
                   "内部错误：运行时未就绪，消息未发送。",
                 ),
               )
+              self.canvas.dispatch(
+                Msg::TurnFailed(id="", message="运行时未就绪"),
+              )
+            }
           }
+        (Some(_), None) => {
+          self.canvas.dispatch(
+            Msg::NoticeMsg("对话运行时未配置，消息未发送。"),
+          )
+          self.canvas.dispatch(
+            Msg::TurnFailed(id="", message="对话运行时未配置"),
+          )
+        }
         _ => ()
       }
     }

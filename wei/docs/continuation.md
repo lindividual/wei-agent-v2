@@ -2,6 +2,24 @@
 
 > 工作原则：生产级别，无临时/妥协方案。验证门禁：`moon test --target native`（不用 `moon build`，库包 exe 链接报错是工具链噪音）。framework 被 v2 拉着走，不超前。原 Swift v2 是行为参照，不改。
 
+## 2026-12-06 更新：semantic protocol v0.1 与 agent automation v1
+
+当前跨平台权威协议收敛到 `deng/docs/protocol-v0.1.md`：semantic tree 是唯一 UI authority；canvas/display-list 只是 raster backend，macOS/iOS/Android 是产品优先平台，Linux/X11 只保留为低成本 contract-test 参照，Windows 暂缓。
+
+已落地的基础能力：
+
+- `deng/core` 统一 op serialization，`ops` document 带 `version` 与单调 `seq`；op 集合新增 `move`。
+- Reconciler 支持 keyed sibling reuse/reorder、remove 递归释放 handler、存活实例的 handler id 稳定复用，不再每帧泄漏 handler identity。
+- 语义节点支持 `test_id`、semantic role、accessibility label/hint/state；composer 已有稳定 id：`composer.input`、`composer.send`、`composer.submit_task`。
+- debug bridge 新增 `ui_tree`、`ui_tap`、`ui_input`、`ui_submit`、`settle`、`wait_settle`；`state` 改为 `version:1` introspection schema。
+- macOS SwiftUI shell 支持 `move`、accessibility identifier/label/hint，并按 controlled-input contract 以 op batch 的 authoritative value 重置本地 echo。
+- 无凭证/无 runtime 的 send 现在会完成失败 turn，不会把 `sending` 永远卡在 true；这是 deterministic settle 的前提。
+- `scripts/smoke-macos-automation.py` 是新的 macOS deterministic smoke：真实 SwiftUI shell + isolated `WEI_HOME` + debug bridge，全程只用 `test_id`，不用坐标/截图/live provider。
+
+验证基线已提升为：`moon fmt --check`、`moon test --target native`（当前 195/195）、`bash wei/shell/macos/build.sh`、`python3 scripts/smoke-macos-automation.py`。
+
+后续平台路径：先让现有 iOS SwiftUI spike 与 Android Compose spike 对齐本协议（尤其 `move`、versioned ops、controlled input、automation tree），再做平台特有生命周期/键盘/触摸验证；不要在这两个平台上重新发明第二套语义协议。
+
 ## 2026-12-05 更新：macOS 默认后端切换为 SwiftUI 语义壳
 
 `wei/shell/macos/build.sh` 现在构建默认生产 macOS 后端：`wei/shell/macos/swiftui/main.swift`。这个后端不再把语义树 rasterize 成 display list，而是消费 `deng_ops` 的 widget-tree op batch，把 `column/row/overlay/scroll/text/button/text-input` 镜像为 SwiftUI 原生控件；`deng_ui_event` 通过 handler id 回到 `WeiApp.dispatch`，effects 仍归 MoonBit。

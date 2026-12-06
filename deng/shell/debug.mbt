@@ -24,6 +24,11 @@
 ///   {"cmd":"dirty"}              {"cmd":"draw_ack","seq":1}
 ///   {"cmd":"paint"}              {"cmd":"paint_reset"}
 ///   {"cmd":"perf"}
+///   {"cmd":"ui_tree"}
+///   {"cmd":"ui_tap","test_id":"…"}
+///   {"cmd":"ui_input","test_id":"…","text":"…"}
+///   {"cmd":"ui_submit","test_id":"…"}
+///   {"cmd":"settle"}             {"cmd":"wait_settle"}
 extern "C" fn shell_perf_json() -> String = "wei_shell_perf_json"
 
 ///|
@@ -33,7 +38,11 @@ async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
       Some(l) => l
       None => return
     }
-    let response = dispatch_debug(line)
+    let response = if is_wait_settle_request(line) {
+      wait_settle_response()
+    } else {
+      dispatch_debug(line)
+    }
     conn.write(response + "\n")
   }
 }
@@ -43,6 +52,78 @@ fn json_num(obj : Map[String, Json], key : String) -> Double? {
   match obj.get(key) {
     Some(Number(n, ..)) => Some(n)
     _ => None
+  }
+}
+
+///|
+fn json_string(obj : Map[String, Json], key : String) -> String? {
+  match obj.get(key) {
+    Some(String(s)) => Some(s)
+    _ => None
+  }
+}
+
+///|
+fn is_wait_settle_request(line : String) -> Bool {
+  let json = @json.parse(line) catch { _ => return false }
+  match json {
+    Object(obj) =>
+      match obj.get("cmd") {
+        Some(String(cmd)) => cmd == "wait_settle"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+///|
+fn settle_ready() -> Bool {
+  if is_dirty() != 0 {
+    return false
+  }
+  match settle_provider.val {
+    Some(f) => f()
+    None => true
+  }
+}
+
+///|
+fn settle_json(settled : Bool) -> String {
+  "{\"ok\":true,\"settled\":" +
+  settled.to_string() +
+  ",\"dirty\":" +
+  (is_dirty() != 0).to_string() +
+  "}"
+}
+
+///|
+async fn wait_settle_response() -> String {
+  let mut waited = 0
+  while waited < 5000 {
+    if settle_ready() {
+      return settle_json(true)
+    }
+    @async.sleep(20)
+    waited = waited + 20
+  }
+  settle_json(false)
+}
+
+///|
+fn ui_action_response(
+  obj : Map[String, Json],
+  event : String,
+  payload~ : String = "",
+) -> String {
+  match (json_string(obj, "test_id"), ui_action_handler.val) {
+    (Some(test_id), Some(action)) =>
+      if action(test_id, event, payload) {
+        "{\"ok\":true}"
+      } else {
+        "{\"ok\":false,\"error\":\"semantic action not found\"}"
+      }
+    (None, _) => "{\"ok\":false,\"error\":\"missing test_id\"}"
+    (_, None) => "{\"ok\":false,\"error\":\"no ui action provider\"}"
   }
 }
 
@@ -130,6 +211,19 @@ fn dispatch_debug(line : String) -> String {
       reset_paint_probe()
       "{\"ok\":true}"
     }
+    "ui_tree" =>
+      match ui_tree_provider.val {
+        Some(f) => "{\"ok\":true,\"ui_tree\":" + f() + "}"
+        None => "{\"ok\":false,\"error\":\"no ui tree provider\"}"
+      }
+    "ui_tap" => ui_action_response(obj, "click")
+    "ui_input" =>
+      match json_string(obj, "text") {
+        Some(text) => ui_action_response(obj, "input", payload=text)
+        None => "{\"ok\":false,\"error\":\"missing text\"}"
+      }
+    "ui_submit" => ui_action_response(obj, "submit")
+    "settle" => settle_json(settle_ready())
     _ => "{\"ok\":false,\"error\":\"unknown cmd\"}"
   }
 }
@@ -152,4 +246,35 @@ let state_provider : Ref[(() -> String)?] = { val: None, }
 ///|
 pub fn register_state_provider(f : () -> String) -> Unit {
   state_provider.val = Some(f)
+}
+
+///|
+/// Semantic-tree introspection provider. Registered by the composition
+/// layer because deng/shell must stay independent of any product app.
+let ui_tree_provider : Ref[(() -> String)?] = { val: None, }
+
+///|
+/// Semantic action provider: `(test_id, event, payload) -> handled`.
+let ui_action_handler : Ref[((String, String, String) -> Bool)?] = {
+  val: None,
+}
+
+///|
+/// Product-specific quiescence predicate. Dirty/frame state is always
+/// checked by the bridge; this hook adds foreground model/effect state.
+let settle_provider : Ref[(() -> Bool)?] = { val: None, }
+
+///|
+pub fn register_ui_tree_provider(f : () -> String) -> Unit {
+  ui_tree_provider.val = Some(f)
+}
+
+///|
+pub fn register_ui_action_handler(f : (String, String, String) -> Bool) -> Unit {
+  ui_action_handler.val = Some(f)
+}
+
+///|
+pub fn register_settle_provider(f : () -> Bool) -> Unit {
+  settle_provider.val = Some(f)
 }

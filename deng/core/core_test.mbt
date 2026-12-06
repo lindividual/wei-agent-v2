@@ -101,12 +101,79 @@ test "event round trip resolves typed handler" {
 }
 
 ///|
-test "replacement removes the old instance before creating its successor" {
+test "replacement creates the successor and removes the old instance" {
   let reconciler : @core.Reconciler[TestMsg] = @core.Reconciler::new()
   let initial : Array[@core.Op] = []
   reconciler.render([@core.text("before")], 0, initial)
   let ops : Array[@core.Op] = []
   reconciler.render([@core.button("after", TestMsg::Inc)], 0, ops)
-  assert_true(ops[0] is @core.Remove(..))
-  assert_true(ops[1] is @core.Create(kind=@core.Button, ..))
+  // Reorder-capable reconciliation appends replacements first, then removes
+  // obsolete instances before emitting explicit moves. Distinct instance ids
+  // make create-before-remove safe and deterministic.
+  assert_true(ops[0] is @core.Create(kind=@core.Button, ..))
+  assert_true(ops[1] is @core.Remove(..))
+}
+
+///|
+test "handler ids are reused while an instance survives" {
+  let reconciler : @core.Reconciler[TestMsg] = @core.Reconciler::new()
+  let initial : Array[@core.Op] = []
+  reconciler.render([@core.button("+1", TestMsg::Inc).keyed("inc")], 0, initial)
+  let mut first_handler = -1
+  for op in initial {
+    if op is @core.Create(on~, ..) {
+      first_handler = on[0].1
+    }
+  }
+  assert_true(first_handler > 0)
+  assert_eq(reconciler.handler_count(), 1)
+  let ops : Array[@core.Op] = []
+  reconciler.render([@core.button("+1", TestMsg::Inc).keyed("inc")], 0, ops)
+  assert_eq(reconciler.handler_count(), 1)
+  let mut saw_same_handler = false
+  for op in ops {
+    if op is @core.Update(on~, ..) && on[0].1 == first_handler {
+      saw_same_handler = true
+    }
+  }
+  assert_true(saw_same_handler)
+}
+
+///|
+test "handler registrations disappear with removed instances" {
+  let reconciler : @core.Reconciler[TestMsg] = @core.Reconciler::new()
+  let initial : Array[@core.Op] = []
+  reconciler.render([@core.button("+1", TestMsg::Inc).keyed("inc")], 0, initial)
+  let mut first_handler = -1
+  for op in initial {
+    if op is @core.Create(on~, ..) {
+      first_handler = on[0].1
+    }
+  }
+  let ops : Array[@core.Op] = []
+  reconciler.render([], 0, ops)
+  assert_eq(reconciler.handler_count(), 0)
+  assert_true(reconciler.handler(first_handler) is None)
+}
+
+///|
+test "keyed siblings reorder with move instead of recreate" {
+  let reconciler : @core.Reconciler[TestMsg] = @core.Reconciler::new()
+  let a = @core.button("A", TestMsg::Inc).keyed("a")
+  let b = @core.button("B", TestMsg::Inc).keyed("b")
+  let initial : Array[@core.Op] = []
+  reconciler.render([a, b], 0, initial)
+  let ops : Array[@core.Op] = []
+  reconciler.render([b, a], 0, ops)
+  let mut moves = 0
+  for op in ops {
+    match op {
+      @core.Move(..) => moves = moves + 1
+      @core.Create(..) | @core.Remove(..) =>
+        fail("keyed reorder must not recreate")
+      _ => ()
+    }
+  }
+  assert_eq(moves, 1)
+  assert_eq(reconciler.handler_count(), 2)
 }
