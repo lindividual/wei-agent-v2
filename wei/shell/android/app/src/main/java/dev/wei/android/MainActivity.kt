@@ -2,6 +2,8 @@ package dev.wei.android
 
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -23,6 +25,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var core: WeiCore
     private lateinit var store: MirrorStore
     private var latestInsets: WindowInsetsCompat? = null
+    private var fallbackKeyboardVisible = false
+    private var fallbackKeyboardBottomPx = 0
+    private var occludedBaselinePx = -1
     private var scenePhase = "inactive"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,6 +48,21 @@ class MainActivity : ComponentActivity() {
             insets
         }
         window.decorView.post { ViewCompat.requestApplyInsets(window.decorView) }
+        window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
+            val frame = Rect()
+            window.decorView.getWindowVisibleDisplayFrame(frame)
+            val rawOccludedBottom = (window.decorView.height - frame.bottom).coerceAtLeast(0)
+            if (occludedBaselinePx < 0) occludedBaselinePx = rawOccludedBottom
+            if (rawOccludedBottom < occludedBaselinePx) occludedBaselinePx = rawOccludedBottom
+            val occludedBottom = (rawOccludedBottom - occludedBaselinePx).coerceAtLeast(0)
+            val keyboardThreshold = (32 * resources.displayMetrics.density).toInt()
+            val visible = occludedBottom > keyboardThreshold
+            if (fallbackKeyboardBottomPx != occludedBottom || fallbackKeyboardVisible != visible) {
+                fallbackKeyboardBottomPx = occludedBottom
+                fallbackKeyboardVisible = visible
+                publishPlatformInfo()
+            }
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (store.consumesBack()) {
@@ -87,7 +107,12 @@ class MainActivity : ComponentActivity() {
         val imeType = WindowInsetsCompat.Type.ime()
         val systemBars = latestInsets?.getInsets(systemBarsType)
         val ime = latestInsets?.getInsets(imeType)
-        val keyboardVisible = latestInsets?.isVisible(imeType) == true
+        val useInsetsKeyboard = Build.VERSION.SDK_INT >= 30
+        val keyboardVisible = if (useInsetsKeyboard) {
+            latestInsets?.isVisible(imeType) == true
+        } else {
+            fallbackKeyboardVisible
+        }
 
         fun dp(px: Int): Double = px / density.toDouble()
         val screen = JSONObject()
@@ -101,7 +126,14 @@ class MainActivity : ComponentActivity() {
             .put("left", dp(systemBars?.left ?: 0))
         val keyboard = JSONObject()
             .put("visible", keyboardVisible)
-            .put("bottom_inset", if (keyboardVisible) dp(ime?.bottom ?: 0) else 0.0)
+            .put(
+                "bottom_inset",
+                if (keyboardVisible) {
+                    dp(if (useInsetsKeyboard) ime?.bottom ?: 0 else fallbackKeyboardBottomPx)
+                } else {
+                    0.0
+                },
+            )
         val root = JSONObject()
             .put("version", 1)
             .put("os", "android")

@@ -1,0 +1,73 @@
+name: Android runtime
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+concurrency:
+  group: android-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-emulator-smoke:
+    name: Android x86_64 emulator smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Cache MoonBit packages
+        uses: actions/cache@v4
+        with:
+          path: .mooncakes
+          key: mooncakes-android-${{ runner.os }}-${{ hashFiles('**/moon.mod', 'moon.work') }}
+          restore-keys: mooncakes-android-${{ runner.os }}-
+
+      - name: Resolve MoonBit dependencies
+        run: moon update
+
+      - name: Install pinned Android runtime inputs
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$ANDROID_HOME/cmdline-tools/bin/sdkmanager"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" \
+            "platforms;android-36" \
+            "ndk;27.2.12479018" \
+            "emulator" \
+            "platform-tools" \
+            "system-images;android-28;default;x86_64"
+
+      - name: Cache Android Gradle distribution
+        uses: actions/cache@v4
+        with:
+          path: _build/gradle-dist
+          key: android-gradle-8.13-${{ runner.os }}
+
+      - name: Build Android x86_64 debug shell
+        run: ABI=x86_64 bash wei/shell/android/build.sh build
+
+      - name: Run Android semantic automation smoke
+        env:
+          WEI_ANDROID_SNAPSHOT: off
+        run: ABI=x86_64 python3 -u scripts/smoke-android-automation.py
