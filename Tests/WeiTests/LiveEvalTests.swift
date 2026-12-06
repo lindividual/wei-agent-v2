@@ -57,8 +57,10 @@ final class LiveEvalTests: XCTestCase {
                   onTextDelta: (@Sendable (String) -> Void)?,
                   onReasoningDelta: (@Sendable (String) -> Void)?,
                   onNotice: (@Sendable (String) -> Void)?) async throws -> ModelReply {
+      let startedAt = Date()
       let reply = try await inner.complete(messages: messages, onTextDelta: onTextDelta,
                                            onReasoningDelta: onReasoningDelta, onNotice: onNotice)
+      let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
       lock.withLock {
         calls += 1
         transcripts.append(messages.map { message in
@@ -74,9 +76,12 @@ final class LiveEvalTests: XCTestCase {
         })
         if let usage = reply.usage,
            let dir = ProcessInfo.processInfo.environment["WEI_LIVE_EVAL_DIR"], !dir.isEmpty {
+          let env = ProcessInfo.processInfo.environment
           let line: [String: Any] = ["prompt": usage.promptTokens,
                                      "completion": usage.completionTokens,
-                                     "cached": usage.cachedTokens]
+                                     "cached": usage.cachedTokens,
+                                     "elapsed_ms": elapsedMs,
+                                     "model": env["WEI_EVAL_MODEL"] ?? OpenAICompatProvider.Config.defaultModel]
           if let data = try? JSONSerialization.data(withJSONObject: line),
              let text = String(data: data, encoding: .utf8) {
             let url = URL(fileURLWithPath: dir).appendingPathComponent("_usage.jsonl")
