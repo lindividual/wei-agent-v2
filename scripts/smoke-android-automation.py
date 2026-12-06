@@ -118,20 +118,27 @@ def configure_avd(name):
 def ensure_avd():
     result = run([AVDMANAGER, "list", "avd"], check=False)
     name = avd_name()
-    if ("Name: " + name) in result.stdout:
+    avd_ini = os.path.expanduser(os.path.join("~/.android/avd", name + ".ini"))
+    if ("Name: " + name) in result.stdout and os.path.exists(avd_ini):
         configure_avd(name)
         return name
     image_abi = "arm64-v8a" if ABI == "arm64-v8a" else "x86_64"
     image = f"system-images;android-28;default;{image_abi}"
     create = subprocess.run(
-        [AVDMANAGER, "create", "avd", "-n", name, "-k", image, "-d", "pixel"],
+        [AVDMANAGER, "create", "avd", "-f", "-n", name, "-k", image, "-d", "pixel"],
         input="no\n", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
+    avd_ini = os.path.expanduser(os.path.join("~/.android/avd", name + ".ini"))
     created = run([AVDMANAGER, "list", "avd"], check=False)
-    if create.returncode != 0 or ("Name: " + name) not in created.stdout:
+    avd_dir = os.path.dirname(avd_ini)
+    files = "missing"
+    if os.path.isdir(avd_dir):
+        files = "\n".join(sorted(os.listdir(avd_dir)))
+    if create.returncode != 0 or not os.path.exists(avd_ini):
         raise RuntimeError(
             "avdmanager create failed; install emulator system image " + image + ": "
             + create.stdout + "\navdmanager list: " + created.stdout[-2000:]
+            + "\n" + avd_dir + ":\n" + files
         )
     configure_avd(name)
     return name
