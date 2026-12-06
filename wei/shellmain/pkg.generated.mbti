@@ -20,6 +20,8 @@ pub fn exp_key(String) -> Unit
 
 pub fn exp_ops() -> String
 
+pub fn exp_platform_info(String) -> Unit
+
 pub fn exp_resize(Double, Double) -> Unit
 
 pub fn exp_submit() -> Unit

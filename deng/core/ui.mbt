@@ -53,6 +53,22 @@ pub(all) enum Prop {
   /// hugs the bottom instead of floating at the top; when longer,
   /// normal scrolling applies.
   AnchorBottom(Bool)
+  /// Stable automation identity. Unlike `key`, this is not a
+  /// reconciliation hint: once shipped, it is a contract for agents,
+  /// tests and assistive tooling.
+  TestId(String)
+  /// Optional semantic role override. Backends normally infer role from
+  /// `kind`; use this for custom widgets whose visual container is not
+  /// their semantic role.
+  SemanticRole(String)
+  /// Human-meaningful accessible name. If absent, backends and agents
+  /// fall back to visible text/placeholder/test id.
+  AccessibilityLabel(String)
+  /// Short interaction hint for assistive technology and agents.
+  AccessibilityHint(String)
+  /// Application-defined semantic state token (examples: `expanded`,
+  /// `selected`, `busy`, `invalid`). Keep values stable and lowercase.
+  SemanticState(String)
 }
 
 ///|
@@ -166,6 +182,39 @@ pub fn[Msg] text_input(
 ///|
 pub fn[Msg] Node::keyed(self : Node[Msg], key : String) -> Node[Msg] {
   { ..self, key, }
+}
+
+///|
+/// Return a copy with one additional property. Helpers stay additive so
+/// existing constructors remain small and backwards compatible.
+pub fn[Msg] Node::with_prop(self : Node[Msg], prop : Prop) -> Node[Msg] {
+  let props = self.props.copy()
+  props.push(prop)
+  { ..self, props, }
+}
+
+///|
+pub fn[Msg] Node::test_id(self : Node[Msg], id : String) -> Node[Msg] {
+  self.with_prop(Prop::TestId(id))
+}
+
+///|
+pub fn[Msg] Node::accessibility(
+  self : Node[Msg],
+  label~ : String,
+  hint~ : String = "",
+) -> Node[Msg] {
+  let node = self.with_prop(Prop::AccessibilityLabel(label))
+  if hint == "" {
+    node
+  } else {
+    node.with_prop(Prop::AccessibilityHint(hint))
+  }
+}
+
+///|
+pub fn[Msg] Node::semantic_state(self : Node[Msg], state : String) -> Node[Msg] {
+  self.with_prop(Prop::SemanticState(state))
 }
 
 ///|

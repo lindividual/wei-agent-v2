@@ -63,5 +63,51 @@ jobs:
 
       - name: Build macOS shell
         run: ./wei/shell/macos/build.sh
+
+      - name: Run semantic automation smoke
+        run: python3 scripts/smoke-macos-automation.py
+
+      - name: Cache iOS OpenSSL build
+        uses: actions/cache@v4
+        with:
+          path: |
+            _build/openssl-3.5.10-iphonesimulator-arm64-17.0
+            _build/openssl-3.5.10-iphoneos-arm64-17.0
+          key: openssl-ios-3.5.10-17.0-${{ runner.os }}
+
+      - name: Build iOS simulator shell
+        run: bash wei/shell/ios/build.sh
+
+      - name: Run iOS semantic automation smoke
+        run: python3 scripts/smoke-ios-automation.py
+
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Run iOS Xcode native-editing tests
+        run: bash wei/shell/ios/test-xcode.sh test
+
+      - name: Validate unsigned iOS device compile
+        run: IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh
+
+      - name: Install pinned Android build inputs
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "ndk;27.2.12479018"
+
+      - name: Cache Android Gradle distribution
+        uses: actions/cache@v4
+        with:
+          path: _build/gradle-dist
+          key: android-gradle-8.13-${{ runner.os }}
+
+      - name: Build Android debug shell
+        run: ABI=arm64-v8a bash wei/shell/android/build.sh build
+
+      - name: Validate unsigned Android release compile
+        run: ABI=arm64-v8a bash wei/shell/android/build.sh release
+
       - name: Build AppKit fallback shell
         run: ./wei/shell/macos/build-appkit.sh

@@ -25,22 +25,23 @@ test "dock opens on activate and closes on escape, close button, mask" {
 }
 
 ///|
-test "composer refuses empty and concurrent sends" {
+test "composer refuses empty input and missing runtime completes failed send" {
   let app = make_app()
   app.dispatch(@app.Msg::EditDraft("   "))
   app.dispatch(@app.Msg::SubmitComposer)
   assert_eq(app.get_model().draft, "   ") // not consumed
   assert_false(app.get_model().sending)
-  // real text sends: draft clears, turn in flight, dock reveals itself
+  // Real text clears optimistically, but a missing runtime must complete
+  // the turn; otherwise semantic settle would wait forever.
   app.dispatch(@app.Msg::EditDraft("你好"))
   app.dispatch(@app.Msg::SubmitComposer)
-  assert_eq(app.get_model().draft, "")
-  assert_true(app.get_model().sending)
+  assert_eq(app.get_model().draft, "你好")
+  assert_false(app.get_model().sending)
   assert_true(app.get_model().dock_active)
-  // while in flight, further submits are refused
-  app.dispatch(@app.Msg::EditDraft("第二句"))
-  app.dispatch(@app.Msg::SubmitComposer)
-  assert_eq(app.get_model().draft, "第二句") // not consumed mid-flight
+  assert_eq(
+    app.get_model().notice,
+    "对话运行时未配置，消息未发送。",
+  )
 }
 
 ///|
@@ -596,4 +597,40 @@ test "semantic events resolve handlers through effect-aware dispatch" {
     app.get_model().notice,
     "任务运行时未配置，任务未创建。",
   )
+}
+
+///|
+test "automation tree exposes stable composer test ids" {
+  let app = make_app()
+  let shell = @app.SemanticShell::new(app)
+  let tree = shell.automation_tree_json()
+  assert_true(tree.contains("\"version\":1"))
+  assert_true(tree.contains("\"test_id\":\"composer.input\""))
+  assert_true(tree.contains("\"test_id\":\"composer.send\""))
+  assert_true(tree.contains("\"test_id\":\"composer.submit_task\""))
+}
+
+///|
+test "automation input action drives controlled text through semantic id" {
+  let app = make_app()
+  let shell = @app.SemanticShell::new(app)
+  let _ = shell.ops()
+  assert_true(shell.action("composer.input", "input", "整理一下"))
+  assert_eq(app.get_model().draft, "整理一下")
+  assert_false(shell.action("missing.input", "input", "x"))
+}
+
+///|
+test "automation click action submits through semantic id" {
+  let app = make_app()
+  app.dispatch(@app.Msg::EditDraft("整理一下"))
+  let shell = @app.SemanticShell::new(app)
+  let _ = shell.ops()
+  assert_true(shell.action("composer.send", "click", ""))
+  let model = app.get_model()
+  assert_eq(model.draft, "整理一下")
+  // The fixture has no conversation runtime. A failed send must still
+  // complete the foreground turn instead of leaving settle blocked forever.
+  assert_false(model.sending)
+  assert_eq(model.notice, "对话运行时未配置，消息未发送。")
 }

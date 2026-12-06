@@ -23,7 +23,15 @@ pub fn register_semantic(WeiApp) -> Unit
 
 pub fn render_a2ui_surface(@kernel.A2uiSurface) -> @core.Node[Msg]
 
+pub fn semantic_action(String, String, String) -> Bool
+
+pub fn semantic_automation_tree_json() -> String
+
 pub fn semantic_event(Int32, String) -> Unit
+
+pub fn semantic_input_focused() -> Unit
+
+pub fn semantic_key(String) -> Unit
 
 pub fn semantic_ops_json() -> String
 
@@ -146,7 +154,11 @@ pub(all) struct SemanticShell {
   reconciler : @core.Reconciler[Msg]
   mut seq : Int64
 }
+pub fn SemanticShell::action(Self, String, String, String) -> Bool
+pub fn SemanticShell::automation_tree_json(Self) -> String
 pub fn SemanticShell::event(Self, Int32, String) -> Unit
+pub fn SemanticShell::input_focused(Self) -> Unit
+pub fn SemanticShell::key(Self, String) -> Unit
 pub fn SemanticShell::new(WeiApp) -> Self
 pub fn SemanticShell::ops(Self) -> Array[@core.Op]
 pub fn SemanticShell::ops_json(Self) -> String
@@ -164,10 +176,11 @@ pub(all) struct WeiApp {
   brief_latest_semantic : @ref.Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
   provider_config : @kernel.ProviderConfig?
+  task_group : @async.TaskGroup[Unit]?
 }
 pub fn WeiApp::dispatch(Self, Msg) -> Unit
 pub fn WeiApp::get_model(Self) -> AppModel
-pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, topics? : @kernel.TopicBoard?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?, provider_config? : @kernel.ProviderConfig?) -> Self
+pub fn WeiApp::new(@kernel.Conversation?, tasks? : @kernel.TaskRunner?, topics? : @kernel.TopicBoard?, briefs? : @kernel.BriefProjector?, brief_agent? : @kernel.BriefAgent?, search? : @kernel.SearchService?, provider_config? : @kernel.ProviderConfig?, task_group? : @async.TaskGroup[Unit]?) -> Self
 pub fn WeiApp::on_conv_event(Self, @kernel.ConvEvent) -> Unit
 
 pub(all) struct WeiShellApp {

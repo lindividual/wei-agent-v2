@@ -138,10 +138,16 @@ fn nav_button(
   } else {
     @core.argb(0, 0, 0, 0)
   }
+  let id = match view {
+    Brief => "nav.brief"
+    Topics => "nav.topics"
+    Tasks => "nav.tasks"
+    Outputs => "nav.outputs"
+  }
   @core.button(label, Msg::SelectView(view), props=[
     @core.Prop::Background(bg),
     @core.Prop::CornerRadius(8.0),
-  ])
+  ]).test_id(id)
 }
 
 ///|
@@ -878,8 +884,8 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
               ),
               @core.Prop::Focused(true),
             ],
-          ),
-          @core.button("关闭", Msg::CloseSearch),
+          ).test_id("search.input"),
+          @core.button("关闭", Msg::CloseSearch).test_id("search.close"),
         ],
         props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
       ),
@@ -987,13 +993,13 @@ fn page_layer(model : AppModel) -> @core.Node[Msg] {
             nav_children.push(
               @core.button("刷新", Msg::RefreshBrief, props=[
                 @core.Prop::Background(@core.argb(0, 0, 0, 0)),
-              ]),
+              ]).test_id("brief.refresh"),
             )
           }
           nav_children.push(
             @core.button("搜索", Msg::ActivateSearch, props=[
               @core.Prop::Background(@core.argb(0, 0, 0, 0)),
-            ]),
+            ]).test_id("search.open"),
           )
           nav_children
         },
@@ -1111,9 +1117,9 @@ fn composer(model : AppModel) -> @core.Node[Msg] {
           ),
           @core.Prop::Focused(model.dock_active),
         ],
-      ),
-      @core.button("派任务", Msg::SubmitTask),
-      @core.button("发送", Msg::SubmitComposer),
+      ).test_id("composer.input"),
+      @core.button("派任务", Msg::SubmitTask).test_id("composer.submit_task"),
+      @core.button("发送", Msg::SubmitComposer).test_id("composer.send"),
     ],
     props=[@core.Prop::Width(@core.Size::Fill), @core.Prop::Gap(8.0)],
   )

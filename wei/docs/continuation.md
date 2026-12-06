@@ -2,6 +2,30 @@
 
 > 工作原则：生产级别，无临时/妥协方案。验证门禁：`moon test --target native`（不用 `moon build`，库包 exe 链接报错是工具链噪音）。framework 被 v2 拉着走，不超前。原 Swift v2 是行为参照，不改。
 
+## 2026-12-06 更新：semantic protocol v0.1 与 agent automation v1
+
+当前跨平台权威协议收敛到 `deng/docs/protocol-v0.1.md`：semantic tree 是唯一 UI authority；canvas/display-list 只是 raster backend，macOS/iOS/Android 是产品优先平台，Linux/X11 只保留为低成本 contract-test 参照，Windows 暂缓。
+
+已落地的基础能力：
+
+- `deng/core` 统一 op serialization，`ops` document 带 `version` 与单调 `seq`；op 集合新增 `move`。
+- Reconciler 支持 keyed sibling reuse/reorder、remove 递归释放 handler、存活实例的 handler id 稳定复用，不再每帧泄漏 handler identity。
+- 语义节点支持 `test_id`、semantic role、accessibility label/hint/state；composer 已有稳定 id：`composer.input`、`composer.send`、`composer.submit_task`。
+- debug bridge 新增 `ui_tree`、`ui_tap`、`ui_input`、`ui_submit`、`settle`、`wait_settle`；`state` 改为 `version:1` introspection schema。
+- macOS/iOS SwiftUI shell 与 Android Compose shell 都消费同一份 versioned semantic ops，支持 `move`、accessibility/test id 映射与 protocol version guard。iOS 构建已从对象重链 probe 替换为真实 iOS Simulator 交叉编译：`MOON_CC/MOON_AR` 使用 iphonesimulator clang/ar，构建脚本校验 `shellmain.o` 是 platform-7 Simulator object，不再 patch Mach-O load command。
+- controlled input contract 已进入三端：backend 区分 in-flight echo acknowledgement 与 authoritative reset/transform，快速输入时不再用旧 op batch 覆盖用户后续 echo；selection、IME composition、clipboard 在 v0.1 明确归平台原生 text editor 拥有。
+- 无凭证/无 runtime 的 send 现在会完成失败 turn 并恢复未发送 draft，不会把 `sending` 永远卡在 true 或静默丢用户输入；这是 deterministic settle 和可控输入正确性的前提。
+- debug bridge 新增 `wait_for`（test_id + text/state/focused 条件）、deterministic `trace_start/trace_stop/trace_replay`；`WEI_DEBUG_PORT=0` 的实际端口通过 stderr/logcat 的 `WEI_DEBUG_ACTUAL_PORT` 暴露。
+- iOS/Android shell 都上报 shell-owned `platform` diagnostics：safe/system-bar insets、screen scale/size、software keyboard visibility/inset、`scene_phase`、字体缩放事实；iOS 使用 Dynamic Type category，Android 使用 font scale。iOS SwiftUI 文本用系统 Dynamic Type 缩放，输入/按钮满足 44pt 最小触控高度。iOS TLS 使用按版本与 SHA256 pin 的 OpenSSL simulator build + Mozilla CA bundle；`WEI_LIVE_API_KEY` opt-in smoke 已完成真实 provider TLS roundtrip。
+- `scripts/dengtest.py` 是统一 deterministic conformance 入口；macOS 与 iOS smoke 都在真实 semantic shell 中覆盖 ui_tree/test_id input/tap/submit/wait_for/settle/trace/missing-runtime draft restore。iOS smoke 还覆盖 platform diagnostics、真实软件键盘 inset、Dynamic Type、background/foreground resume。Android smoke 使用 deterministic serial-aware emulator/device harness；本 VM `kern.hv_support=0` 时自动退回慢速 TCG emulator（首次启动可能需要数十分钟）。
+- iOS 现在有 XcodeGen 生成的 `WeiShell.xcodeproj` 路径：`wei/shell/ios/test-xcode.sh` 每次创建干净 simulator、预置英文与简体拼音键盘、禁用硬件键盘，并用 CoreSimulator 私有键盘配置接口激活输入模式。普通 native-editing XCUITest 先按英文运行，随后单独切换 Pinyin 运行 IME 测试，避免键盘顺序依赖。
+- iOS native editor 是 custom `UITextField` representable：marked text 不进入 semantic `input` echo；XCUITest 通过 debug bridge 验证组合期间 `draft_len=0`，Space 提交候选后 `draft_len=2` 且字段为「你好」。同一 suite 还覆盖真实 typeText、系统 pasteboard paste、Select All/Cut/Paste roundtrip。
+- iOS device 路径分为两层：`IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh` 验证 unsigned Release iphoneos compile/link；有 Apple development identity/provisioning 后用 `APPLE_DEVELOPMENT_TEAM=<team-id> bash wei/shell/ios/build-device.sh` archive/export。当前 VM `security find-identity -v -p codesigning` 为 0，签名包和真机运行是凭证/设备阻塞，不是构建阻塞。
+
+验证基线已提升为：`moon fmt --check`、`moon test --target native`、`bash wei/shell/macos/build.sh` + `python3 scripts/dengtest.py --backend macos`、`bash wei/shell/ios/build.sh` + `python3 scripts/dengtest.py --backend ios`、`bash wei/shell/ios/test-xcode.sh test`、`IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh`、Android `ABI=arm64-v8a bash wei/shell/android/build.sh build`、`ABI=arm64-v8a bash wei/shell/android/build.sh release`；Android runtime 在加速 emulator 或设备上跑 `python3 scripts/dengtest.py --backend android`。
+
+后续平台路径：不要再发明第二套语义协议。iOS 下一步只剩在有 Apple signing credentials 与实体设备的环境做 signed archive/export 和真机验证；Android 下一步是在有 HVF/KVM 或真机的环境重复 runtime smoke，并补触摸/滚动性能与分发签名供应链验证。
+
 ## 2026-12-05 更新：macOS 默认后端切换为 SwiftUI 语义壳
 
 `wei/shell/macos/build.sh` 现在构建默认生产 macOS 后端：`wei/shell/macos/swiftui/main.swift`。这个后端不再把语义树 rasterize 成 display list，而是消费 `deng_ops` 的 widget-tree op batch，把 `column/row/overlay/scroll/text/button/text-input` 镜像为 SwiftUI 原生控件；`deng_ui_event` 通过 handler id 回到 `WeiApp.dispatch`，effects 仍归 MoonBit。
@@ -374,3 +398,12 @@ Remaining major gaps: richer topic rename/merge UI, real IBus/Fcitx validation a
 - `wei_shell_poll` now blocks only for the first event in a poll slice, drains already queued events nonblocking, pulls the dirty frame before `updateWindows`, and repaints immediately. The 20ms cap remains only an idle wakeup backstop.
 - Same-machine macOS validation used a seeded 120-message long conversation and real `CGEventCreateScrollWheelEvent` input at 60/120Hz against the bundled app. After the fix: 60Hz down 90/90 frames drawn (ack mean ≈59.8fps), 60Hz up 89/90 (ack mean ≈60.2fps), 120Hz down 99/100 (ack mean ≈119.9fps); wheel-to-draw-ack p50 was 2ms and pull cost stayed ≤1ms at integer-ms probe resolution. These are backend draw acknowledgements, not compositor-visible vsync proof.
 - The macOS build script now links the current `shellmain.a` whole static library plus `libbacktrace.a`, matching the Linux shell; the previous object/list layout no longer exists in the current MoonBit toolchain. Validation: `moon test --target native` 187/187, `moon fmt --check`, `git diff --check`, and `./wei/shell/macos/build.sh`.
+
+### 2026-12-06 Android semantic-shell productionization
+
+- Android now publishes shell-owned platform diagnostics into MoonBit through the existing native event channel: screen metrics/scale, system-bar insets, IME visibility/bottom inset, scene lifecycle, and font scale. Activity configuration handles font scale/density/orientation changes without process recreation.
+- The deterministic smoke is serial-aware and uses an explicitly created/configured API 28 AVD or `ANDROID_SERIAL` device: hardware keyboard disabled, keyguard dismissed, boot/package-manager readiness required, APK install retried during slow TCG boot, and original font scale/input method restored.
+- Compose controlled input now uses `TextFieldValue` composition state. IME composing text remains native-editor transient state and is not posted across the semantic bridge until commit; committed text still flows through the controlled-input echo contract. Compose semantic test tags are exposed as uiautomator resource IDs for automation.
+- Android smoke now validates native software-key typing, selection/cut/paste, real IME composition commit/no-leak through a debug-only test input method, software-keyboard diagnostics, font-scale propagation, and background/foreground lifecycle diagnostics.
+- Android release builds compile the MoonBit core in release mode. `bash wei/shell/android/build.sh release` validates unsigned release compilation; setting `WEI_ANDROID_KEYSTORE`, `WEI_ANDROID_KEYSTORE_PASSWORD`, `WEI_ANDROID_KEY_ALIAS`, and `WEI_ANDROID_KEY_PASSWORD` enables signed release output without committing credentials.
+- Validation boundary: local TCG emulation is extremely slow because this VM has `kern.hv_support=0`; Android CI should compile debug/release artifacts but use an accelerated emulator or physical-device farm for runtime coverage.

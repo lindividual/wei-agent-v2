@@ -41,11 +41,11 @@ async test "runtime applies brief agent patch and persists final surface" {
       api_key="test-key",
       model="test-model",
     )
-    install_root_group(group)
     let app = WeiApp::new(
       None,
       briefs=Some(projector),
       brief_agent=Some(@kernel.BriefAgent::new(config)),
+      task_group=Some(group),
     )
     refresh_brief_snapshot(app)
     let mut applied = false

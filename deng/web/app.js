@@ -68,6 +68,7 @@ function createNode(spec) {
   applyProps(el, spec.props);
   if (spec.kind === 'text' || spec.kind === 'button') el.textContent = spec.text;
   if (spec.kind === 'text-input') el.value = spec.text;
+  el.dataset.mirrorId = String(spec.id);
   wireEvents(el, spec.on);
   return el;
 }
@@ -91,7 +92,17 @@ function applyOp(op) {
     }
   } else if (op.op === 'remove') {
     const el = mirror.get(op.id);
-    if (el) { el.remove(); mirror.delete(op.id); }
+    if (el) {
+      el.querySelectorAll('[data-mirror-id]').forEach(child => mirror.delete(Number(child.dataset.mirrorId)));
+      el.remove();
+      mirror.delete(op.id);
+    }
+  } else if (op.op === 'move') {
+    const el = mirror.get(op.id);
+    const parent = op.parent === ROOT ? document.getElementById('app') : mirror.get(op.parent);
+    if (!el || !parent) return;
+    const ref = parent.children[op.index] || null;
+    parent.insertBefore(el, ref);
   }
 }
 

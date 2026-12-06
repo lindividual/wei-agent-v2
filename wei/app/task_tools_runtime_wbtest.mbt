@@ -58,7 +58,7 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
 
 ///|
 async test "runtime foreground dispatch tool queues and pumps task" {
-  let root = "/tmp/wei-runtime-task-tools"
+  let root = "/tmp/wei-runtime-task-tools-" + @sysposix.now_ms().to_string()
   ignore(@fs.remove_file(root + "/stream.db")) catch {
     _ => ()
   }
@@ -83,11 +83,14 @@ async test "runtime foreground dispatch tool queues and pumps task" {
       task_tools=Some(@kernel.TaskToolset::new(board)),
     )
     let runner = @kernel.TaskRunner::new(board, config, root~, clock~)
-    install_root_group(group)
-    let app = WeiApp::new(Some(conv), tasks=Some(runner))
+    let app = WeiApp::new(
+      Some(conv),
+      tasks=Some(runner),
+      task_group=Some(group),
+    )
     assert_true(spawn_turn(conv, "帮我后台整理周报", app))
     let mut completed = false
-    for _round = 1; _round <= 100; _round = _round + 1 {
+    for _round = 1; _round <= 500; _round = _round + 1 {
       @async.sleep(20)
       let tasks = board.list() catch { _ => [] }
       if tasks.length() == 1 && tasks[0].status is @kernel.TaskStatus::Completed {

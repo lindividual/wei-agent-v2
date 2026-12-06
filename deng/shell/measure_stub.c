@@ -3,6 +3,7 @@
 // prefers it over this weak symbol. Keeping this here means `moon test`
 // and headless native builds link without the shell.
 #include <stdint.h>
+#include <stdio.h>
 
 __attribute__((weak)) int64_t deng_measure_text(uint16_t *text, double size,
                                                 int bold, double max_w) {
@@ -23,4 +24,12 @@ __attribute__((weak)) int64_t deng_measure_text(uint16_t *text, double size,
   int64_t wi = (int64_t)(w * 64 + 0.5);
   int64_t hi = (int64_t)(h * 64 + 0.5);
   return ((wi & 0xffffffff) << 32) | (hi & 0xffffffff);
+}
+
+// Port discovery is an operator contract, so it must be observable even when
+// stdout is piped through a fully buffered launcher. stderr is unbuffered on
+// the supported desktop shells and visible in Android logcat.
+void deng_debug_port_actual(int32_t port) {
+  fprintf(stderr, "WEI_DEBUG_ACTUAL_PORT=%d\n", (int)port);
+  fflush(stderr);
 }

@@ -19,6 +19,7 @@ pub(all) struct WeiApp {
   brief_latest_semantic : Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
   provider_config : @kernel.ProviderConfig?
+  task_group : @async.TaskGroup[Unit]?
 }
 
 ///|
@@ -30,6 +31,7 @@ pub fn WeiApp::new(
   brief_agent~ : @kernel.BriefAgent? = None,
   search~ : @kernel.SearchService? = None,
   provider_config~ : @kernel.ProviderConfig? = None,
+  task_group~ : @async.TaskGroup[Unit]? = None,
 ) -> WeiApp {
   {
     canvas: @core.CanvasApp::new(AppModel::new(), update, view),
@@ -44,6 +46,7 @@ pub fn WeiApp::new(
     brief_latest_semantic: { val: None, },
     search,
     provider_config,
+    task_group,
   }
 }
 
@@ -187,13 +190,27 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
           match
             spawn_turn(conv, text, self, metadata=send_metadata.unwrap_or("{}")) {
             true => ()
-            false =>
+            false => {
               self.canvas.dispatch(
                 Msg::NoticeMsg(
                   "内部错误：运行时未就绪，消息未发送。",
                 ),
               )
+              self.canvas.dispatch(
+                Msg::TurnFailed(id="", message="运行时未就绪"),
+              )
+              self.canvas.dispatch(Msg::EditDraft(text))
+            }
           }
+        (Some(text), None) => {
+          self.canvas.dispatch(
+            Msg::NoticeMsg("对话运行时未配置，消息未发送。"),
+          )
+          self.canvas.dispatch(
+            Msg::TurnFailed(id="", message="对话运行时未配置"),
+          )
+          self.canvas.dispatch(Msg::EditDraft(text))
+        }
         _ => ()
       }
     }

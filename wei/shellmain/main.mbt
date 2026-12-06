@@ -76,12 +76,28 @@ fn compose_and_register() -> Unit {
     let items = m.items.length()
     let draft_len = m.draft.length()
     let outputs = m.outputs.length()
+    let tasks = m.tasks.length()
+    let topics = m.topics.length()
     let selected_output = match m.selected_output {
       Some(id) => "\"" + id + "\""
       None => "null"
     }
+    let selected_task = match m.selected_task {
+      Some(id) => "\"" + id + "\""
+      None => "null"
+    }
+    let selected_topic = match m.selected_topic {
+      Some(id) => "\"" + id + "\""
+      None => "null"
+    }
     let output_len = m.output_detail.length()
-    "{\"dock_active\":\{m.dock_active},\"search_active\":\{m.search_active},\"sending\":\{m.sending},\"draft_len\":\{draft_len},\"items\":\{items},\"outputs\":\{outputs},\"selected_output\":\{selected_output},\"output_loading\":\{m.output_detail_loading},\"output_len\":\{output_len}}"
+    let view = match m.active_view {
+      @app.AppView::Brief => "brief"
+      @app.AppView::Topics => "topics"
+      @app.AppView::Tasks => "tasks"
+      @app.AppView::Outputs => "outputs"
+    }
+    "{\"version\":1,\"view\":\"\{view}\",\"dock_active\":\{m.dock_active},\"search_active\":\{m.search_active},\"sending\":\{m.sending},\"draft_len\":\{draft_len},\"items\":\{items},\"tasks\":\{tasks},\"topics\":\{topics},\"outputs\":\{outputs},\"selected_task\":\{selected_task},\"selected_topic\":\{selected_topic},\"selected_output\":\{selected_output},\"output_loading\":\{m.output_detail_loading},\"output_len\":\{output_len}}"
   })
 }
 
@@ -98,7 +114,6 @@ async fn app_main() -> Unit {
         try {
           let port = @string.parse_int(port_text)
           group.spawn_bg(() => @shell.serve_debug(port))
-          println("debug bridge on 127.0.0.1:\{port}")
         } catch {
           _ => println("WEI_DEBUG_PORT is not a number: " + port_text)
         }
@@ -196,13 +211,13 @@ pub fn exp_submit() -> Unit {
 ///|
 #export_name("deng_key")
 pub fn exp_key(name : String) -> Unit {
-  @shell.handle_key(name)
+  @app.semantic_key(name)
 }
 
 ///|
 #export_name("deng_input_focused")
 pub fn exp_input_focused() -> Unit {
-  @shell.handle_input_focused()
+  @app.semantic_input_focused()
 }
 
 ///|
@@ -220,4 +235,13 @@ pub fn exp_ops() -> String {
 #export_name("deng_ui_event")
 pub fn exp_ui_event(handler_id : Int32, payload : String) -> Unit {
   @app.semantic_event(handler_id, payload)
+}
+
+///|
+/// Native shells publish platform-only diagnostics for the debug bridge.
+/// Ownership stays in the shell: safe area, keyboard and lifecycle are not
+/// semantic-tree state and must not be inferred by MoonBit layout.
+#export_name("deng_platform_info")
+pub fn exp_platform_info(json : String) -> Unit {
+  @shell.set_platform_info(json)
 }
