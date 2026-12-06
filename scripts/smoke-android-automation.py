@@ -104,7 +104,8 @@ def ensure_device():
     deadline = time.time() + (900 if tcg else 180)
     while time.time() < deadline:
         booted = adb("shell", "getprop", "sys.boot_completed", check=False).stdout.strip()
-        if booted == "1":
+        pm_ready = adb("shell", "pm", "path", "android", check=False).stdout
+        if booted == "1" or "package:" in pm_ready:
             return proc
         if proc.poll() is not None:
             raise RuntimeError("emulator exited before boot")
