@@ -124,11 +124,15 @@ def ensure_avd():
     image_abi = "arm64-v8a" if ABI == "arm64-v8a" else "x86_64"
     image = f"system-images;android-28;default;{image_abi}"
     create = subprocess.run(
-        [AVDMANAGER, "create", "avd", "-n", name, "-k", image, "-d", "pixel_6"],
+        [AVDMANAGER, "create", "avd", "-n", name, "-k", image, "-d", "pixel"],
         input="no\n", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
-    if create.returncode != 0:
-        raise RuntimeError("avdmanager create failed; install emulator system image " + image + ": " + create.stdout)
+    created = run([AVDMANAGER, "list", "avd"], check=False)
+    if create.returncode != 0 or ("Name: " + name) not in created.stdout:
+        raise RuntimeError(
+            "avdmanager create failed; install emulator system image " + image + ": "
+            + create.stdout + "\navdmanager list: " + created.stdout[-2000:]
+        )
     configure_avd(name)
     return name
 
