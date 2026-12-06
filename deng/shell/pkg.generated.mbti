@@ -48,6 +48,8 @@ pub fn reset_paint_probe() -> Unit
 
 pub async fn serve_debug(Int32) -> Unit
 
+pub fn set_platform_info(String) -> Unit
+
 // Errors
 
 // Types and methods

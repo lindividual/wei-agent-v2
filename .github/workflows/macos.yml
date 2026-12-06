@@ -67,8 +67,11 @@ jobs:
       - name: Run semantic automation smoke
         run: python3 scripts/smoke-macos-automation.py
 
-      - name: Ensure OpenSSL for iOS simulator probe
-        run: brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+      - name: Cache iOS OpenSSL build
+        uses: actions/cache@v4
+        with:
+          path: _build/openssl-3.5.10-iossim-arm64-17.0
+          key: openssl-iossim-3.5.10-17.0-${{ runner.os }}
 
       - name: Build iOS simulator shell
         run: bash wei/shell/ios/build.sh

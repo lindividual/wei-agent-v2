@@ -67,6 +67,7 @@ debug bridge 是 loopback-only newline-delimited JSON。除底层坐标/帧命�
 {"cmd":"trace_start"}
 {"cmd":"trace_stop"}
 {"cmd":"trace_replay"}
+{"cmd":"platform"}
 ```
 
 `ui_tree` 返回：
@@ -86,6 +87,8 @@ debug bridge 是 loopback-only newline-delimited JSON。除底层坐标/帧命�
 - `wait_settle` 最长等待 5 秒并返回最终状态。
 
 `state` 是 versioned introspection schema，目前 `version:1`，包含 active view、dock/search/sending、draft/items/tasks/topics/outputs 计数、selection 与 output loading 状态。
+
+`platform` 是 shell-owned diagnostics schema，不从 MoonBit layout/model 推断。iOS v1 包含 `os`、`scene_phase`、`content_size_category`、`screen`（width/height/scale）、`safe_area`（top/bottom/left/right）与 `keyboard`（visible/bottom_inset）。safe area、软件键盘、生命周期和 Dynamic Type 是平台事实；backend 必须原样上报，产品逻辑不得反向猜这些值。
 
 ## Controlled text input contract v1
 
@@ -121,3 +124,5 @@ moon check --target native wei/shellmain deng/shell wei/app deng/core
 ```
 
 macOS semantic shell smoke 必须验证：`ui_tree` 可见 composer IDs、`ui_input` 更新 draft state、`wait_settle` 完成、`ui_tap composer.send` 不依赖坐标。
+
+iOS smoke 必须额外验证：真实 iOS Simulator 对象交叉编译、safe area/screen metrics、`input_focused` 触发软件键盘并更新 keyboard inset、Dynamic Type category 上报、background/foreground lifecycle 恢复，以及无凭证 send 的 draft restore。设置 `WEI_LIVE_API_KEY` 时，iOS smoke 还必须完成一次真实 provider TLS roundtrip；该凭证只通过 simulator child environment 注入，不写入日志或磁盘。

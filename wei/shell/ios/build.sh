@@ -1,88 +1,119 @@
 #!/bin/bash
-# Experimental MoonBit/deng iOS Simulator shell. This is a spike, not a
-# production cross-compilation path: MoonBit currently emits macOS-targeted
-# arm64 objects, so the script relinks them into one relocatable object and
-# removes the platform load command; the iOS Simulator linker then treats the
-# object as simulator code. Any macOS-only runtime dependency will still fail
-# at link or runtime, which is exactly what the spike is meant to expose.
+# MoonBit/deng iOS Simulator shell. The MoonBit core is cross-compiled as real
+# iOS Simulator objects; compat/ contains the narrow platform adaptations needed
+# for SDK surfaces Apple does not expose on iOS. OpenSSL is built from a pinned
+# source tarball for the same simulator target, with a pinned Mozilla CA bundle.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
 
 MODE="${1:-build}"
+IOS_MIN_VERSION="${IOS_MIN_VERSION:-17.0}"
+TARGET="arm64-apple-ios${IOS_MIN_VERSION}-simulator"
 OUT=wei/shell/ios/WeiShell-iOS.app
-DERIVED="_build/iossim-shell-objects"
-rm -rf "$OUT"
-mkdir -p "$DERIVED" "$OUT"
+DERIVED="_build/iossim-shell"
+MOON_OUT="$DERIVED/moon"
+OBJ="$DERIVED/objects"
+rm -rf "$OUT" "$OBJ"
+mkdir -p "$DERIVED" "$MOON_OUT" "$OBJ" "$OUT"
 
-echo "== moon build =="
-PATH="$HOME/.moon/bin:$PATH" moon build --target native wei/shellmain
-SHELLMAIN_A=_build/native/debug/build/wei/agent/shellmain/shellmain.a
+echo "== moon build (iOS Simulator $IOS_MIN_VERSION) =="
+CCWRAP="$DERIVED/ios-simulator-clang"
+cat > "$CCWRAP" <<EOF
+#!/bin/sh
+exec xcrun -sdk iphonesimulator clang \
+  -target "$TARGET" \
+  -fPIC \
+  -I"$ROOT/wei/shell/ios/compat/include" \
+  -Dposix_spawn_file_actions_addchdir_np=wei_ios_posix_spawn_file_actions_addchdir_np \
+  -Ddlopen=wei_ios_dlopen \
+  "\$@"
+EOF
+chmod +x "$CCWRAP"
+AR="$(xcrun -sdk iphonesimulator --find ar 2>/dev/null || echo /usr/bin/ar)"
+PATH="$HOME/.moon/bin:$PATH" \
+MOON_CC="$CCWRAP" \
+MOON_AR="$AR" \
+moon build -q --target native --target-dir "$MOON_OUT" wei/shellmain
+SHELLMAIN_A="$MOON_OUT/native/debug/build/wei/agent/shellmain/shellmain.a"
 if [ ! -f "$SHELLMAIN_A" ]; then
   echo "shellmain static library not found" >&2
   exit 1
 fi
 
-echo "== repack objects for iOS Simulator probe =="
-ld -r -arch arm64 -platform_version macos 26.0 26.0 \
-  -force_load "$ROOT/$SHELLMAIN_A" -o "$DERIVED/shellmain-combined.o" 2>/dev/null
-xcrun vtool -remove-build-version macos \
-  -output "$DERIVED/shellmain-iossim.o" "$DERIVED/shellmain-combined.o" >/dev/null
-ld -r -arch arm64 -platform_version macos 26.0 26.0 \
-  -force_load "$HOME/.moon/lib/libbacktrace.a" -o "$DERIVED/backtrace-combined.o"
-xcrun vtool -remove-build-version macos \
-  -output "$DERIVED/backtrace-iossim.o" "$DERIVED/backtrace-combined.o" >/dev/null
-
-# The async runtime dynamically loads /usr/lib/libssl.48.dylib, which does not
-# exist in the iOS Simulator runtime. Build one merged OpenSSL dylib for the
-# simulator and patch the probe object's literal lookup path to it. This is
-# intentionally local to the spike; a production port needs a real iOS TLS
-# runtime instead of binary patching.
-OSSL_PREFIX="${OPENSSL_PREFIX:-$(brew --prefix openssl@3 2>/dev/null || true)}"
-if [ ! -f "$OSSL_PREFIX/lib/libssl.a" ] || [ ! -f "$OSSL_PREFIX/lib/libcrypto.a" ]; then
-  echo "error: openssl@3 static libraries are required (brew install openssl@3)" >&2
+# Refuse regressions to the old macOS-object probe: shellmain.o must already be
+# a platform-7 (iOS Simulator) Mach-O object before it reaches the linker.
+mkdir -p "$OBJ/archive-check"
+(
+  cd "$OBJ/archive-check"
+  ar x "$ROOT/$SHELLMAIN_A" shellmain.o 2>/dev/null || ar x "$SHELLMAIN_A" shellmain.o
+  otool -l shellmain.o | grep -A2 -m1 LC_BUILD_VERSION | grep -q "platform 7"
+) || {
+  echo "error: shellmain.o is not an iOS Simulator object" >&2
   exit 1
+}
+
+xcrun -sdk iphonesimulator clang -O2 \
+  -target "$TARGET" \
+  -c wei/shell/ios/compat/ios_compat.c \
+  -o "$OBJ/ios_compat.o"
+
+echo "== OpenSSL runtime for MoonBit TLS =="
+OPENSSL_VERSION=3.5.10
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+OPENSSL_CACHE="_build/openssl-$OPENSSL_VERSION-iossim-arm64-$IOS_MIN_VERSION"
+OPENSSL_SRC="$OPENSSL_CACHE/src"
+OPENSSL_BUILD="$OPENSSL_CACHE/build"
+OPENSSL_TARBALL="$OPENSSL_CACHE/openssl-$OPENSSL_VERSION.tar.gz"
+mkdir -p "$OPENSSL_CACHE"
+if [ ! -f "$OPENSSL_BUILD/libssl.a" ] || [ ! -f "$OPENSSL_BUILD/libcrypto.a" ]; then
+  if [ ! -f "$OPENSSL_TARBALL" ]; then
+    curl -fsSL -o "$OPENSSL_TARBALL" \
+      "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
+  fi
+  echo "$OPENSSL_SHA256  $OPENSSL_TARBALL" | shasum -a 256 -c - >/dev/null
+  if [ ! -d "$OPENSSL_SRC" ]; then
+    mkdir -p "$OPENSSL_SRC"
+    tar xzf "$OPENSSL_TARBALL" -C "$OPENSSL_SRC" --strip-components=1
+  fi
+  rm -rf "$OPENSSL_BUILD"
+  mkdir -p "$OPENSSL_BUILD"
+  (
+    cd "$OPENSSL_BUILD"
+    "$ROOT/$OPENSSL_SRC/Configure" iossimulator-arm64-xcrun \
+      no-shared no-tests no-apps -fPIC \
+      "-mios-simulator-version-min=$IOS_MIN_VERSION" \
+      --prefix="$ROOT/$OPENSSL_CACHE/install" >/dev/null
+    make -j"$(sysctl -n hw.ncpu)" build_libs >/dev/null
+  )
 fi
-ld -r -arch arm64 -platform_version macos 26.0 26.0 \
-  -force_load "$OSSL_PREFIX/lib/libssl.a" \
-  -force_load "$OSSL_PREFIX/lib/libcrypto.a" \
-  -o "$DERIVED/openssl-combined.o" 2>/dev/null
-xcrun vtool -remove-build-version macos \
-  -output "$DERIVED/openssl-iossim.o" "$DERIVED/openssl-combined.o" >/dev/null
-cat >"$DERIVED/darwin-extsn-shim.s" <<'ASM'
-.text
-.globl _syslog$DARWIN_EXTSN
-_syslog$DARWIN_EXTSN:
-  b _syslog
-ASM
-xcrun -sdk iphonesimulator clang \
-  -target arm64-apple-ios26.0-simulator \
-  -c "$DERIVED/darwin-extsn-shim.s" -o "$DERIVED/darwin-extsn-shim.o"
 xcrun -sdk iphonesimulator clang -dynamiclib \
-  -target arm64-apple-ios26.0-simulator \
-  "$DERIVED/openssl-iossim.o" "$DERIVED/darwin-extsn-shim.o" \
-  -o "$OUT/ssl"
-python3 - "$DERIVED/shellmain-iossim.o" <<'PYEOF'
-import sys
-path = sys.argv[1]
-data = open(path, "rb").read()
-old = b"/usr/lib/libssl.48.dylib\0"
-replacement = b"@executable_path/ssl\0"
-replacement += b"\0" * (len(old) - len(replacement))
-if len(replacement) != len(old) or data.count(old) != 1:
-    raise SystemExit("unexpected OpenSSL loader path in shellmain object")
-open(path, "wb").write(data.replace(old, replacement))
-PYEOF
+  -target "$TARGET" \
+  -install_name "@executable_path/ssl" \
+  -o "$OUT/ssl" \
+  -all_load "$OPENSSL_BUILD/libssl.a" "$OPENSSL_BUILD/libcrypto.a"
+codesign -s - "$OUT/ssl" >/dev/null 2>&1 || true
+
+CACERT_VERSION=2026-09-25
+CACERT_SHA256=a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
+CACERT="$DERIVED/cacert-$CACERT_VERSION.pem"
+if [ ! -f "$CACERT" ]; then
+  curl -fsSL -o "$CACERT" "https://curl.se/ca/cacert-$CACERT_VERSION.pem"
+fi
+echo "$CACERT_SHA256  $CACERT" | shasum -a 256 -c - >/dev/null
+cp "$CACERT" "$OUT/cacert.pem"
 
 echo "== swiftc link =="
 xcrun -sdk iphonesimulator swiftc -O \
-  -target arm64-apple-ios26.0-simulator \
+  -target "$TARGET" \
   -parse-as-library wei/shell/ios/main.swift wei/shell/macos/measure.swift \
   -import-objc-header wei/shell/macos/bridge.h \
-  "$DERIVED/shellmain-iossim.o" "$DERIVED/backtrace-iossim.o" \
+  "$SHELLMAIN_A" "$OBJ/ios_compat.o" \
   -lm -lsqlite3 \
   -o "$OUT/Wei"
 cp wei/shell/ios/Info.plist "$OUT/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :MinimumOSVersion $IOS_MIN_VERSION" "$OUT/Info.plist" >/dev/null
+codesign -s - "$OUT" >/dev/null 2>&1 || true
 
 echo "built: $OUT"
 case "$MODE" in

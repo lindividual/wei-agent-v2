@@ -12,15 +12,16 @@
 - Reconciler 支持 keyed sibling reuse/reorder、remove 递归释放 handler、存活实例的 handler id 稳定复用，不再每帧泄漏 handler identity。
 - 语义节点支持 `test_id`、semantic role、accessibility label/hint/state；composer 已有稳定 id：`composer.input`、`composer.send`、`composer.submit_task`。
 - debug bridge 新增 `ui_tree`、`ui_tap`、`ui_input`、`ui_submit`、`settle`、`wait_settle`；`state` 改为 `version:1` introspection schema。
-- macOS/iOS SwiftUI shell 与 Android Compose shell 都消费同一份 versioned semantic ops，支持 `move`、accessibility/test id 映射与 protocol version guard。iOS spike 仍是构建层面的 probe（对象重链/平台 load command 处理），但运行语义已经与 macOS 对齐。
+- macOS/iOS SwiftUI shell 与 Android Compose shell 都消费同一份 versioned semantic ops，支持 `move`、accessibility/test id 映射与 protocol version guard。iOS 构建已从对象重链 probe 替换为真实 iOS Simulator 交叉编译：`MOON_CC/MOON_AR` 使用 iphonesimulator clang/ar，构建脚本校验 `shellmain.o` 是 platform-7 Simulator object，不再 patch Mach-O load command。
 - controlled input contract 已进入三端：backend 区分 in-flight echo acknowledgement 与 authoritative reset/transform，快速输入时不再用旧 op batch 覆盖用户后续 echo；selection、IME composition、clipboard 在 v0.1 明确归平台原生 text editor 拥有。
 - 无凭证/无 runtime 的 send 现在会完成失败 turn 并恢复未发送 draft，不会把 `sending` 永远卡在 true 或静默丢用户输入；这是 deterministic settle 和可控输入正确性的前提。
 - debug bridge 新增 `wait_for`（test_id + text/state/focused 条件）、deterministic `trace_start/trace_stop/trace_replay`；`WEI_DEBUG_PORT=0` 的实际端口通过 stderr/logcat 的 `WEI_DEBUG_ACTUAL_PORT` 暴露。
-- `scripts/dengtest.py` 是统一 deterministic conformance 入口；macOS 与 iOS smoke 都在真实 semantic shell 中覆盖 ui_tree/test_id input/tap/submit/wait_for/settle/trace/missing-runtime draft restore。Android smoke 脚本已落地；本 VM `kern.hv_support=0` 时自动退回慢速 TCG emulator（首次启动可能需要数分钟），Android 已验证 arm64/x86_64 APK 编译成功。
+- iOS shell 现在上报 shell-owned `platform` diagnostics：safe area、screen scale/size、software keyboard inset、`scene_phase`、Dynamic Type category；SwiftUI 文本用系统 Dynamic Type 缩放，输入/按钮满足 44pt 最小触控高度。iOS TLS 使用按版本与 SHA256 pin 的 OpenSSL simulator build + Mozilla CA bundle；`WEI_LIVE_API_KEY` opt-in smoke 已完成真实 provider TLS roundtrip。
+- `scripts/dengtest.py` 是统一 deterministic conformance 入口；macOS 与 iOS smoke 都在真实 semantic shell 中覆盖 ui_tree/test_id input/tap/submit/wait_for/settle/trace/missing-runtime draft restore。iOS smoke 还覆盖 platform diagnostics、真实软件键盘 inset、Dynamic Type、background/foreground resume。Android smoke 脚本已落地；本 VM `kern.hv_support=0` 时自动退回慢速 TCG emulator（首次启动可能需要数分钟），Android 已验证 arm64/x86_64 APK 编译成功。
 
 验证基线已提升为：`moon fmt --check`、`moon test --target native`、`bash wei/shell/macos/build.sh` + `python3 scripts/dengtest.py --backend macos`、`bash wei/shell/ios/build.sh` + `python3 scripts/dengtest.py --backend ios`、Android `ABI=arm64-v8a bash wei/shell/android/build.sh build`。
 
-后续平台路径：不要再发明第二套语义协议。iOS 下一步是替换 spike 构建 hack 并验证真实生命周期/键盘/safe area；Android 下一步是在有 HVF/KVM 或真机的环境跑 `scripts/dengtest.py --backend android`，随后验证 IME/触摸/滚动性能。
+后续平台路径：不要再发明第二套语义协议。iOS 下一步是 Xcode project/device signing/distribution、真实设备验证，以及 platform-native IME/selection/clipboard 行为；Android 下一步是在有 HVF/KVM 或真机的环境跑 `scripts/dengtest.py --backend android`，随后验证 IME/触摸/滚动性能。
 
 ## 2026-12-05 更新：macOS 默认后端切换为 SwiftUI 语义壳
 

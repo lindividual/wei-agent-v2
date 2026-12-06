@@ -21,7 +21,7 @@ bash wei/shell/macos/build.sh
 python3 scripts/dengtest.py --backend macos
 ```
 
-iOS Simulator validation:
+iOS Simulator validation (real simulator cross-compile, pinned OpenSSL + Mozilla CA bundle, keyboard/safe-area/lifecycle smoke):
 
 ```bash
 bash wei/shell/ios/build.sh
@@ -46,8 +46,9 @@ The smoke launches the real semantic shell with isolated state, then drives it t
 - `settle` / `wait_settle`
 - `trace_start` / `trace_stop` / `trace_replay`
 - versioned `state`
+- shell-owned `platform` diagnostics on iOS: safe area, keyboard inset, scene lifecycle, Dynamic Type category
 
-No coordinates, screenshots, or live model credentials are required.
+No coordinates or screenshots are required. The deterministic path needs no live model credentials; for iOS, setting `WEI_LIVE_API_KEY` additionally performs one real provider TLS roundtrip without logging or persisting the key.
 
 ## Agent debugging
 

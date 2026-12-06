@@ -36,3 +36,4 @@ void deng_input_focused(void);
 // event by handler id and routes it through the app's effect-aware dispatch.
 const uint16_t *deng_ops(void);
 void deng_ui_event(int32_t handler_id, const uint16_t *payload);
+void deng_platform_info(const uint16_t *json);

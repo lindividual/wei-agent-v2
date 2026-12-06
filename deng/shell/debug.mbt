@@ -30,6 +30,7 @@
 ///   {"cmd":"ui_submit","test_id":"…"}
 ///   {"cmd":"settle"}             {"cmd":"wait_settle"}
 ///   {"cmd":"wait_for","test_id":"…","text":"…"}
+///   {"cmd":"platform"}           shell diagnostics (safe area, keyboard, lifecycle)
 extern "C" fn shell_perf_json() -> String = "wei_shell_perf_json"
 
 ///|
@@ -368,6 +369,7 @@ fn dispatch_debug(line : String) -> String {
         Some(f) => "{\"ok\":true,\"state\":" + f() + "}"
         None => "{\"ok\":false,\"error\":\"no state provider\"}"
       }
+    "platform" => "{\"ok\":true,\"platform\":" + platform_info.val + "}"
     "frame" =>
       // splice the frame in as a nested object: it is already JSON,
       // re-encoding it as a string would double-escape a large payload
@@ -439,6 +441,12 @@ pub async fn serve_debug(port : Int32) -> Unit {
 }
 
 ///|
+/// Shell-supplied platform diagnostics. Unlike `state`, this is owned by the
+/// native shell and therefore can report facts MoonBit cannot know directly:
+/// safe area, software keyboard, scene phase and content size category.
+let platform_info : Ref[String] = { val: "{}", }
+
+///|
 /// Apps register a state introspection hook: the TEA model is a plain
 /// value, so dumping it is the framework's cheapest truthful answer
 /// to "what does the app think is happening right now".
@@ -455,6 +463,11 @@ let trace_events : Ref[Array[Json]] = { val: [], }
 ///|
 pub fn register_state_provider(f : () -> String) -> Unit {
   state_provider.val = Some(f)
+}
+
+///|
+pub fn set_platform_info(json : String) -> Unit {
+  platform_info.val = json
 }
 
 ///|

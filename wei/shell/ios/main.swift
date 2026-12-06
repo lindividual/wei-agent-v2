@@ -185,6 +185,42 @@ func fontSize(_ node: MirrorNode, default fallback: Double = 15) -> CGFloat {
   CGFloat(node.numberProp("font-size", default: fallback))
 }
 
+struct SemanticFont: ViewModifier {
+  @Environment(\.sizeCategory) private var sizeCategory
+  let baseSize: CGFloat
+  let weight: Font.Weight
+
+  private var uiContentSizeCategory: UIContentSizeCategory {
+    switch sizeCategory {
+    case .extraSmall: return .extraSmall
+    case .small: return .small
+    case .medium: return .medium
+    case .large: return .large
+    case .extraLarge: return .extraLarge
+    case .extraExtraLarge: return .extraExtraLarge
+    case .extraExtraExtraLarge: return .extraExtraExtraLarge
+    case .accessibilityMedium: return .accessibilityMedium
+    case .accessibilityLarge: return .accessibilityLarge
+    case .accessibilityExtraLarge: return .accessibilityExtraLarge
+    case .accessibilityExtraExtraLarge: return .accessibilityExtraExtraLarge
+    case .accessibilityExtraExtraExtraLarge: return .accessibilityExtraExtraExtraLarge
+    default: return .large
+    }
+  }
+
+  func body(content: Content) -> some View {
+    let traits = UITraitCollection(preferredContentSizeCategory: uiContentSizeCategory)
+    let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: baseSize, compatibleWith: traits)
+    content.font(.system(size: size, weight: weight))
+  }
+}
+
+extension View {
+  func semanticFont(size: CGFloat, weight: Font.Weight = .regular) -> some View {
+    modifier(SemanticFont(baseSize: size, weight: weight))
+  }
+}
+
 func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
   var view = base
   let padding = node.numberProp("padding")
@@ -240,6 +276,105 @@ func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
   return view
 }
 
+// MARK: - Platform diagnostics and keyboard avoidance
+
+func jsonString(_ object: [String: Any]) -> String {
+  guard let data = try? JSONSerialization.data(withJSONObject: object),
+        let string = String(data: data, encoding: .utf8) else { return "{}" }
+  return string
+}
+
+final class PlatformDiagnostics: ObservableObject {
+  @Published private(set) var bottomInset: CGFloat = 0
+  var scenePhase: ScenePhase = .active
+  var contentSizeCategory: ContentSizeCategory = .large
+  private var token: NSObjectProtocol?
+
+  init() {
+    token = NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillChangeFrameNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] notification in
+      self?.updateKeyboard(notification)
+    }
+  }
+
+  deinit {
+    if let token { NotificationCenter.default.removeObserver(token) }
+  }
+
+  private var keyWindow: UIWindow? {
+    UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+      .first { $0.isKeyWindow }
+  }
+
+  private func updateKeyboard(_ notification: Notification) {
+    guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+    let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+    let bounds = keyWindow?.bounds ?? CGRect.zero
+    let overlap = bounds.isEmpty ? 0 : max(0, bounds.maxY - frame.minY)
+    let safeBottom = keyWindow?.safeAreaInsets.bottom ?? 0
+    let inset = max(0, overlap - safeBottom)
+    withAnimation(.easeOut(duration: duration)) {
+      bottomInset = inset
+    }
+    publish()
+  }
+
+  func publish() {
+    let window = keyWindow
+    let safe = window?.safeAreaInsets ?? .zero
+    let bounds = window?.bounds ?? CGRect.zero
+    let sceneName: String
+    switch scenePhase {
+    case .active: sceneName = "active"
+    case .inactive: sceneName = "inactive"
+    case .background: sceneName = "background"
+    @unknown default: sceneName = "unknown"
+    }
+    let contentSizeName: String
+    switch contentSizeCategory {
+    case .extraSmall: contentSizeName = "extra-small"
+    case .small: contentSizeName = "small"
+    case .medium: contentSizeName = "medium"
+    case .large: contentSizeName = "large"
+    case .extraLarge: contentSizeName = "extra-large"
+    case .extraExtraLarge: contentSizeName = "extra-extra-large"
+    case .extraExtraExtraLarge: contentSizeName = "extra-extra-extra-large"
+    case .accessibilityMedium: contentSizeName = "accessibility-medium"
+    case .accessibilityLarge: contentSizeName = "accessibility-large"
+    case .accessibilityExtraLarge: contentSizeName = "accessibility-extra-large"
+    case .accessibilityExtraExtraLarge: contentSizeName = "accessibility-extra-extra-large"
+    case .accessibilityExtraExtraExtraLarge: contentSizeName = "accessibility-extra-extra-extra-large"
+    default: contentSizeName = "unknown"
+    }
+    sendPlatformInfo(jsonString([
+      "version": 1,
+      "os": "ios",
+      "scene_phase": sceneName,
+      "content_size_category": contentSizeName,
+      "screen": [
+        "width": Double(bounds.width),
+        "height": Double(bounds.height),
+        "scale": Double(window?.screen.scale ?? 1)
+      ],
+      "safe_area": [
+        "top": Double(safe.top),
+        "bottom": Double(safe.bottom),
+        "left": Double(safe.left),
+        "right": Double(safe.right)
+      ],
+      "keyboard": [
+        "visible": bottomInset > 0,
+        "bottom_inset": Double(bottomInset)
+      ]
+    ]))
+  }
+}
+
 // MARK: - SwiftUI mirror renderer
 
 struct MirrorChildren: View {
@@ -263,9 +398,9 @@ struct SemanticTextField: View {
   var body: some View {
     TextField(node.stringProp("placeholder"), text: $text)
       .textFieldStyle(.roundedBorder)
-      .font(.system(size: fontSize(node)))
+      .semanticFont(size: fontSize(node))
       .focused($focused)
-      .frame(height: 36)
+      .frame(minHeight: 44)
       .onAppear {
         text = node.text
         focused = node.boolProp("focused")
@@ -334,7 +469,7 @@ struct MirrorNodeView: View {
     case "text":
       return AnyView(
         Text(node.text)
-          .font(.system(size: fontSize(node), weight: node.boolProp("bold") ? .semibold : .regular))
+          .semanticFont(size: fontSize(node), weight: node.boolProp("bold") ? .semibold : .regular)
           .foregroundStyle(node.colorProp("color").map(colorValue) ?? .primary)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
@@ -349,10 +484,11 @@ struct MirrorNodeView: View {
           if let handler = node.on["click"] { sendUIEvent(handler, "") }
         }
         .buttonStyle(.plain)
-        .font(.system(size: 14))
+        .semanticFont(size: 14, weight: .medium)
         .foregroundStyle(transparent ? Color.primary : Color.white)
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
         .background(transparent ? Color.clear : background)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
       )
@@ -378,6 +514,8 @@ struct MirrorNodeView: View {
 
 struct SemanticRootView: View {
   @ObservedObject var store: MirrorStore
+  @ObservedObject var platform: PlatformDiagnostics
+  @Environment(\.sizeCategory) private var sizeCategory
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -387,6 +525,9 @@ struct SemanticRootView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .background(Color(uiColor: .systemBackground))
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      Color.clear.frame(height: platform.bottomInset)
+    }
     .onKeyPress(.escape) {
       sendKey("escape")
       return .handled
@@ -397,6 +538,14 @@ struct SemanticRootView: View {
         return .handled
       }
       return .ignored
+    }
+    .onAppear {
+      platform.contentSizeCategory = sizeCategory
+      platform.publish()
+    }
+    .onChange(of: sizeCategory) { _, category in
+      platform.contentSizeCategory = category
+      platform.publish()
     }
   }
 }
@@ -413,6 +562,7 @@ enum ShellCommand {
   case uiEvent(Int32, String)
   case key(String)
   case inputFocused
+  case platformInfo(String)
   case pull((String) -> Void)
   case ack(Int64)
 }
@@ -524,6 +674,10 @@ final class MoonbitRuntime {
       moonbit_decref(text)
     case .inputFocused:
       deng_input_focused()
+    case .platformInfo(let json):
+      guard let text = makeMoonbitString(json) else { return }
+      deng_platform_info(text)
+      moonbit_decref(text)
     case .pull(let completion):
       clearPullPending()
       guard deng_dirty() != 0 else {
@@ -547,6 +701,10 @@ func sendKey(_ name: String) {
 
 func sendInputFocused() {
   MoonbitRuntime.shared.enqueue(.inputFocused)
+}
+
+func sendPlatformInfo(_ json: String) {
+  MoonbitRuntime.shared.enqueue(.platformInfo(json))
 }
 
 @_cdecl("wei_shell_init")
@@ -577,17 +735,29 @@ public func wei_shell_terminate() {
 @main
 struct WeiIOSShellApp: App {
   @StateObject private var store = MirrorStore()
+  @StateObject private var platform = PlatformDiagnostics()
+  @Environment(\.scenePhase) private var scenePhase
   private let pullTimer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
   init() {
+    if let caCert = Bundle.main.path(forResource: "cacert", ofType: "pem") {
+      setenv("SSL_CERT_FILE", caCert, 1)
+    }
     MoonbitRuntime.shared.start()
   }
 
   var body: some Scene {
     WindowGroup {
-      SemanticRootView(store: store)
+      SemanticRootView(store: store, platform: platform)
         .onAppear { MoonbitRuntime.shared.attach(store) }
-        .onReceive(pullTimer) { _ in MoonbitRuntime.shared.requestPull() }
+        .onReceive(pullTimer) { _ in
+          if scenePhase == .active { MoonbitRuntime.shared.requestPull() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+          platform.scenePhase = phase
+          platform.publish()
+          if phase == .active { MoonbitRuntime.shared.requestPull() }
+        }
     }
   }
 }

@@ -236,3 +236,12 @@ pub fn exp_ops() -> String {
 pub fn exp_ui_event(handler_id : Int32, payload : String) -> Unit {
   @app.semantic_event(handler_id, payload)
 }
+
+///|
+/// Native shells publish platform-only diagnostics for the debug bridge.
+/// Ownership stays in the shell: safe area, keyboard and lifecycle are not
+/// semantic-tree state and must not be inferred by MoonBit layout.
+#export_name("deng_platform_info")
+pub fn exp_platform_info(json : String) -> Unit {
+  @shell.set_platform_info(json)
+}
