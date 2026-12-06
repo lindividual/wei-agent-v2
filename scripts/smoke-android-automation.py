@@ -254,7 +254,10 @@ def ensure_device():
         # feature is required, or QEMU silently retries HVF and exits.
         args += ["-accel", "off", "-feature", "-HVF"]
         env["ANDROID_I_WANT_MY_TCG"] = "yes"
-    proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    emulator_log_path = os.path.join(ROOT, "_build", "android-emulator.log")
+    os.makedirs(os.path.dirname(emulator_log_path), exist_ok=True)
+    emulator_log = open(emulator_log_path, "wb")
+    proc = subprocess.Popen(args, env=env, stdout=emulator_log, stderr=subprocess.STDOUT)
     deadline = time.time() + (180 if tcg else 30)
     serial = None
     while serial is None and time.time() < deadline:
@@ -262,11 +265,25 @@ def ensure_device():
         if new_devices:
             serial = new_devices[0]
         if proc.poll() is not None:
-            raise RuntimeError("emulator exited before adb device appeared")
+            emulator_log.flush()
+            output = ""
+            try:
+                with open(emulator_log_path, errors="replace") as handle:
+                    output = handle.read()[-4000:]
+            except OSError:
+                pass
+            raise RuntimeError("emulator exited before adb device appeared: " + output)
         time.sleep(0.5)
     if serial is None:
         proc.terminate()
-        raise RuntimeError("emulator did not register with adb")
+        emulator_log.flush()
+        output = ""
+        try:
+            with open(emulator_log_path, errors="replace") as handle:
+                output = handle.read()[-4000:]
+        except OSError:
+            pass
+        raise RuntimeError("emulator did not register with adb: " + output)
     prepare_booted_device(serial, timeout=(900 if tcg else 180), proc=proc)
     if tcg:
         # SystemUI is orthogonal to the semantic-shell contract but can starve
