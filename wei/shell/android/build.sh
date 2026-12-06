@@ -114,7 +114,7 @@ if [ ! -x "$GRADLE" ]; then
   unzip -q -o "$GRADLE_DIR/gradle.zip" -d "$GRADLE_DIR"
 fi
 
-GRADLE_ARGS=()
+USE_GRADLE_MIRROR=0
 if [ -n "${MAVEN_MIRROR_URL:-}" ]; then
   cat > "$ROOT/$OUT/gradle-mirror.init.gradle" <<'EOF'
 settingsEvaluated { settings ->
@@ -130,7 +130,7 @@ settingsEvaluated { settings ->
     settings.dependencyResolutionManagement.repositories.mavenCentral()
 }
 EOF
-  GRADLE_ARGS+=(--init-script "$ROOT/$OUT/gradle-mirror.init.gradle")
+  USE_GRADLE_MIRROR=1
 fi
 
 GRADLE_TASK=":app:assembleDebug"
@@ -145,7 +145,11 @@ if [ "$MODE" = release ]; then
   fi
 fi
 
-"$GRADLE" -p wei/shell/android --no-daemon "${GRADLE_ARGS[@]}" "$GRADLE_TASK"
+if [ "$USE_GRADLE_MIRROR" = 1 ]; then
+  "$GRADLE" -p wei/shell/android --no-daemon --init-script "$ROOT/$OUT/gradle-mirror.init.gradle" "$GRADLE_TASK"
+else
+  "$GRADLE" -p wei/shell/android --no-daemon "$GRADLE_TASK"
+fi
 if [ ! -f "$APK_SOURCE" ]; then
   echo "error: expected APK missing: $APK_SOURCE" >&2
   exit 1
