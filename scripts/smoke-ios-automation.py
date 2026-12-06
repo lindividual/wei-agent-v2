@@ -9,7 +9,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP = os.path.join(ROOT, "wei/shell/ios/WeiShell-iOS.app")
+APP = os.environ.get("WEI_IOS_APP", os.path.join(ROOT, "wei/shell/ios/WeiShell-iOS.app"))
 BUNDLE = "dev.wei.moonbit"
 PORT = random.randint(20000, 50000)
 

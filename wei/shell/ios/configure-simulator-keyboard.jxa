@@ -1,0 +1,32 @@
+ObjC.import("Foundation");
+
+// CoreSimulator exposes the same keyboard controls as Simulator.app, but not
+// through simctl. Error out-parameters are passed as null because boxing the
+// returned NSError crashes the JXA bridge.
+function run(argv) {
+  const developerDir = argv[0];
+  const udid = argv[1];
+  const action = argv[2];
+  const bundle = $.NSBundle.bundleWithPath("/Library/Developer/PrivateFrameworks/CoreSimulator.framework");
+  if (bundle.isNil() || !bundle.load) return JSON.stringify({ error: "private-api-unavailable" });
+  const contextClass = $.NSClassFromString("SimServiceContext");
+  if (contextClass.isNil()) return JSON.stringify({ error: "private-api-unavailable" });
+  const context = contextClass.sharedServiceContextForDeveloperDirError($(developerDir), null);
+  if (context.isNil()) return JSON.stringify({ error: "private-api-unavailable" });
+  const set = context.defaultDeviceSetWithError(null);
+  if (set.isNil()) return JSON.stringify({ error: "private-api-unavailable" });
+  const id = $.NSUUID.alloc.initWithUUIDString($(udid));
+  const device = id.isNil() ? id : set.devicesByUDID.objectForKey(id);
+  if (device.isNil()) return JSON.stringify({ error: "device-not-found" });
+  if (Number(device.state) !== 3) return JSON.stringify({ error: "device-not-booted" });
+
+  let ok;
+  if (action === "language") {
+    ok = device.setKeyboardLanguageError($(argv[3]), null);
+  } else if (action === "hardware") {
+    ok = device.setHardwareKeyboardEnabledKeyboardTypeError(argv[3] === "1", Number(argv[4]), null);
+  } else {
+    return JSON.stringify({ error: "unknown-action" });
+  }
+  return JSON.stringify({ ok: ok === true });
+}

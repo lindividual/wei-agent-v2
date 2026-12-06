@@ -1,0 +1,79 @@
+name: WeiShell
+options:
+  bundleIdPrefix: dev.wei
+  xcodeVersion: "16.0"
+targets:
+  Wei:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: WeiApp.swift
+      - path: ../macos/measure.swift
+      - path: runtime/ssl
+        optional: true
+        buildPhase: resources
+      - path: runtime/cacert.pem
+        optional: true
+        buildPhase: resources
+    preBuildScripts:
+      - name: Build MoonBit iOS core
+        shell: /bin/bash
+        script: |
+          set -euo pipefail
+          cd "${SRCROOT}/../../.."
+          MODE=debug
+          if [ "${CONFIGURATION}" = "Release" ]; then MODE=release; fi
+          MOON_BUILD_MODE="$MODE" bash wei/shell/ios/build-core.sh "${PLATFORM_NAME}"
+          mkdir -p wei/shell/ios/runtime
+          cp "_build/ios-core/${PLATFORM_NAME}/$MODE/shellmain.a" wei/shell/ios/runtime/shellmain.a
+          cp "_build/ios-core/${PLATFORM_NAME}/$MODE/ios_compat.o" wei/shell/ios/runtime/ios_compat.o
+          cp "_build/ios-core/${PLATFORM_NAME}/$MODE/ssl" wei/shell/ios/runtime/ssl
+          cp "_build/ios-core/${PLATFORM_NAME}/$MODE/cacert.pem" wei/shell/ios/runtime/cacert.pem
+    settings:
+      base:
+        PRODUCT_NAME: Wei
+        PRODUCT_BUNDLE_IDENTIFIER: dev.wei.moonbit
+        INFOPLIST_FILE: "$(SRCROOT)/Info.plist"
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "6.0"
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/../macos/bridge.h"
+        TARGETED_DEVICE_FAMILY: "1"
+        ARCHS: "arm64"
+        SUPPORTS_MACCATALYST: NO
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "2.0.0"
+        OTHER_LDFLAGS: "-force_load \"$(SRCROOT)/runtime/shellmain.a\" \"$(SRCROOT)/runtime/ios_compat.o\" -lm -lsqlite3"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+  WeiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Wei
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: Wei
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Wei:
+    build:
+      targets:
+        Wei: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - WeiUITests
+    archive:
+      config: Release

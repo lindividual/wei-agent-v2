@@ -26,6 +26,22 @@ iOS Simulator validation (real simulator cross-compile, pinned OpenSSL + Mozilla
 ```bash
 bash wei/shell/ios/build.sh
 python3 scripts/dengtest.py --backend ios
+
+# Xcode project path: generates the project, creates a fresh simulator,
+# configures English + Pinyin keyboards, and runs native-editing XCUITests
+# (typing, pasteboard, selection/cut/paste, and real Pinyin composition).
+brew install xcodegen
+bash wei/shell/ios/test-xcode.sh test
+```
+
+Device validation and signed archive/export path:
+
+```bash
+# Compile/link the Release device target without signing credentials.
+IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh
+
+# Archive/export when an Apple development identity and provisioning exist.
+APPLE_DEVELOPMENT_TEAM=<team-id> bash wei/shell/ios/build-device.sh
 ```
 
 Android compile validation:

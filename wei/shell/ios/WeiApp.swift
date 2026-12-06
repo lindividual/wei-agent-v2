@@ -29,6 +29,8 @@ func makeMoonbitString(_ s: String) -> moonbit_string_t? {
 
 // MARK: - Mirror tree
 
+// Mirror objects are mutable by design because they decode incremental op
+// batches. They are only read and mutated on the main thread.
 final class MirrorNode: Identifiable {
   let id: Int32
   var parentId: Int32
@@ -76,7 +78,9 @@ final class MirrorNode: Identifiable {
   }
 }
 
-final class MirrorStore: ObservableObject {
+// Apply/pull closures cross the runtime boundary before dispatching back to
+// the main thread; all MirrorStore state itself remains main-thread confined.
+final class MirrorStore: ObservableObject, @unchecked Sendable {
   @Published var revision = 0
   var roots: [MirrorNode] = []
   var nodes: [Int32: MirrorNode] = [:]
@@ -185,31 +189,31 @@ func fontSize(_ node: MirrorNode, default fallback: Double = 15) -> CGFloat {
   CGFloat(node.numberProp("font-size", default: fallback))
 }
 
+func uiContentSizeCategory(_ category: ContentSizeCategory) -> UIContentSizeCategory {
+  switch category {
+  case .extraSmall: return .extraSmall
+  case .small: return .small
+  case .medium: return .medium
+  case .large: return .large
+  case .extraLarge: return .extraLarge
+  case .extraExtraLarge: return .extraExtraLarge
+  case .extraExtraExtraLarge: return .extraExtraExtraLarge
+  case .accessibilityMedium: return .accessibilityMedium
+  case .accessibilityLarge: return .accessibilityLarge
+  case .accessibilityExtraLarge: return .accessibilityExtraLarge
+  case .accessibilityExtraExtraLarge: return .accessibilityExtraExtraLarge
+  case .accessibilityExtraExtraExtraLarge: return .accessibilityExtraExtraExtraLarge
+  default: return .large
+  }
+}
+
 struct SemanticFont: ViewModifier {
   @Environment(\.sizeCategory) private var sizeCategory
   let baseSize: CGFloat
   let weight: Font.Weight
 
-  private var uiContentSizeCategory: UIContentSizeCategory {
-    switch sizeCategory {
-    case .extraSmall: return .extraSmall
-    case .small: return .small
-    case .medium: return .medium
-    case .large: return .large
-    case .extraLarge: return .extraLarge
-    case .extraExtraLarge: return .extraExtraLarge
-    case .extraExtraExtraLarge: return .extraExtraExtraLarge
-    case .accessibilityMedium: return .accessibilityMedium
-    case .accessibilityLarge: return .accessibilityLarge
-    case .accessibilityExtraLarge: return .accessibilityExtraLarge
-    case .accessibilityExtraExtraLarge: return .accessibilityExtraExtraLarge
-    case .accessibilityExtraExtraExtraLarge: return .accessibilityExtraExtraExtraLarge
-    default: return .large
-    }
-  }
-
   func body(content: Content) -> some View {
-    let traits = UITraitCollection(preferredContentSizeCategory: uiContentSizeCategory)
+    let traits = UITraitCollection(preferredContentSizeCategory: uiContentSizeCategory(sizeCategory))
     let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: baseSize, compatibleWith: traits)
     content.font(.system(size: size, weight: weight))
   }
@@ -278,30 +282,41 @@ func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
 
 // MARK: - Platform diagnostics and keyboard avoidance
 
+private struct UnsafeSendable<Value>: @unchecked Sendable {
+  let value: Value
+}
+
 func jsonString(_ object: [String: Any]) -> String {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
         let string = String(data: data, encoding: .utf8) else { return "{}" }
   return string
 }
 
+@MainActor
 final class PlatformDiagnostics: ObservableObject {
   @Published private(set) var bottomInset: CGFloat = 0
   var scenePhase: ScenePhase = .active
   var contentSizeCategory: ContentSizeCategory = .large
-  private var token: NSObjectProtocol?
+  private var token: UnsafeSendable<NSObjectProtocol>?
 
   init() {
-    token = NotificationCenter.default.addObserver(
+    token = UnsafeSendable(value: NotificationCenter.default.addObserver(
       forName: UIResponder.keyboardWillChangeFrameNotification,
       object: nil,
       queue: .main
     ) { [weak self] notification in
-      self?.updateKeyboard(notification)
-    }
+      // Extract Sendable values before entering the actor; Notification itself
+      // is not Sendable even though this callback is confined to the main queue.
+      let frameMinY = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY
+      let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+      MainActor.assumeIsolated {
+        self?.updateKeyboard(frameMinY: frameMinY, duration: duration)
+      }
+    })
   }
 
   deinit {
-    if let token { NotificationCenter.default.removeObserver(token) }
+    if let token { NotificationCenter.default.removeObserver(token.value) }
   }
 
   private var keyWindow: UIWindow? {
@@ -311,11 +326,10 @@ final class PlatformDiagnostics: ObservableObject {
       .first { $0.isKeyWindow }
   }
 
-  private func updateKeyboard(_ notification: Notification) {
-    guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-    let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+  private func updateKeyboard(frameMinY: CGFloat?, duration: Double) {
+    guard let frameMinY else { return }
     let bounds = keyWindow?.bounds ?? CGRect.zero
-    let overlap = bounds.isEmpty ? 0 : max(0, bounds.maxY - frame.minY)
+    let overlap = bounds.isEmpty ? 0 : max(0, bounds.maxY - frameMinY)
     let safeBottom = keyWindow?.safeAreaInsets.bottom ?? 0
     let inset = max(0, overlap - safeBottom)
     withAnimation(.easeOut(duration: duration)) {
@@ -388,52 +402,148 @@ struct MirrorChildren: View {
   }
 }
 
+struct SemanticUITextField: UIViewRepresentable {
+  @Binding var text: String
+  let placeholder: String
+  let baseSize: CGFloat
+  let focusDesired: Bool
+  let focusToken: Int
+  let onInput: (String) -> Void
+  let onSubmit: () -> Void
+  let onFocus: () -> Void
+  @Environment(\.sizeCategory) private var sizeCategory
+
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var parent: SemanticUITextField
+    var appliedFocusToken = -1
+
+    init(_ parent: SemanticUITextField) {
+      self.parent = parent
+    }
+
+    @objc func editingChanged(_ field: UITextField) {
+      // Marked text is transient IME state owned by UITextField. It must not
+      // cross the semantic bridge as if it were committed user input.
+      guard field.markedTextRange == nil else { return }
+      let value = field.text ?? ""
+      if parent.text != value { parent.text = value }
+      parent.onInput(value)
+    }
+
+    func textFieldDidBeginEditing(_ field: UITextField) {
+      parent.onFocus()
+    }
+
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+      parent.onSubmit()
+      return false
+    }
+  }
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator(self)
+  }
+
+  func makeUIView(context: Context) -> UITextField {
+    let field = UITextField()
+    field.borderStyle = .roundedRect
+    field.delegate = context.coordinator
+    field.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+    field.adjustsFontForContentSizeCategory = true
+    field.setContentCompressionResistancePriority(.required, for: .vertical)
+    return field
+  }
+
+  func updateUIView(_ field: UITextField, context: Context) {
+    context.coordinator.parent = self
+    field.placeholder = placeholder
+    let traits = UITraitCollection(preferredContentSizeCategory: uiContentSizeCategory(sizeCategory))
+    let font = UIFont.systemFont(ofSize: baseSize)
+    field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: font, compatibleWith: traits)
+
+    // Never rewrite a composition in progress. If an authoritative reset
+    // arrives while IME marked text is active, the next committed value is
+    // treated as fresh user input and reconciled through the normal echo path.
+    if field.markedTextRange == nil, field.text != text {
+      field.text = text
+    }
+
+    if context.coordinator.appliedFocusToken != focusToken {
+      context.coordinator.appliedFocusToken = focusToken
+      applyFocus(field, desired: focusDesired, retries: 20)
+    }
+  }
+
+  private func applyFocus(_ field: UITextField, desired: Bool, retries: Int) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        if desired == field.isFirstResponder { return }
+        if desired && field.window == nil && retries > 0 {
+          applyFocus(field, desired: desired, retries: retries - 1)
+          return
+        }
+        if desired {
+          field.becomeFirstResponder()
+        } else {
+          field.resignFirstResponder()
+        }
+      }
+    }
+  }
+}
+
 struct SemanticTextField: View {
   let node: MirrorNode
   let revision: Int
   @State private var text = ""
   @State private var pendingEchoes: [String] = []
-  @FocusState private var focused: Bool
+  @State private var focusDesired = false
+  @State private var focusToken = 0
+
+  private func handleInput(_ value: String) {
+    if value != node.text, let handler = node.on["input"] {
+      pendingEchoes.append(value)
+      sendUIEvent(handler, value)
+    }
+  }
 
   var body: some View {
-    TextField(node.stringProp("placeholder"), text: $text)
-      .textFieldStyle(.roundedBorder)
-      .semanticFont(size: fontSize(node))
-      .focused($focused)
-      .frame(minHeight: 44)
-      .onAppear {
-        text = node.text
-        focused = node.boolProp("focused")
-      }
-      .onSubmit {
+    SemanticUITextField(
+      text: $text,
+      placeholder: node.stringProp("placeholder"),
+      baseSize: fontSize(node),
+      focusDesired: focusDesired,
+      focusToken: focusToken,
+      onInput: handleInput,
+      onSubmit: {
         if let handler = node.on["submit"] { sendUIEvent(handler, "") }
+      },
+      onFocus: sendInputFocused
+    )
+    .frame(minHeight: 44)
+    .onAppear {
+      text = node.text
+      focusDesired = node.boolProp("focused")
+      focusToken += 1
+    }
+    .onChange(of: revision) { _, _ in
+      // node.text is mutable class state, so keying onChange directly to it
+      // is unreliable. Each applied op batch is the authoritative sync point.
+      let value = node.text
+      if let echoIndex = pendingEchoes.lastIndex(of: value) {
+        // Acknowledged echo: discard it and every older in-flight echo.
+        pendingEchoes.removeFirst(echoIndex + 1)
+      } else if value != text {
+        // Not an acknowledgement of local echo, so this is an authoritative
+        // reset/transform. Local typing is only echo until MoonBit accepts it.
+        pendingEchoes.removeAll()
+        text = value
       }
-      .onChange(of: text) { _, value in
-        if value != node.text, let handler = node.on["input"] {
-          pendingEchoes.append(value)
-          sendUIEvent(handler, value)
-        }
-      }
-      .onChange(of: revision) { _, _ in
-        // node.text is mutable class state, so keying onChange directly to it
-        // is unreliable. Each applied op batch is the authoritative sync point.
-        let value = node.text
-        if let echoIndex = pendingEchoes.lastIndex(of: value) {
-          // Acknowledged echo: discard it and every older in-flight echo.
-          pendingEchoes.removeFirst(echoIndex + 1)
-        } else if value != text {
-          // Not an acknowledgement of local echo, so this is an authoritative
-          // reset/transform. Local typing is only echo until MoonBit accepts it.
-          pendingEchoes.removeAll()
-          text = value
-        }
-      }
-      .onChange(of: node.boolProp("focused")) { _, desired in
-        if desired != focused { focused = desired }
-      }
-      .onChange(of: focused) { _, isFocused in
-        if isFocused { sendInputFocused() }
-      }
+    }
+    .onChange(of: node.boolProp("focused")) { _, desired in
+      focusDesired = desired
+      focusToken += 1
+    }
   }
 }
 
@@ -567,7 +677,10 @@ enum ShellCommand {
   case ack(Int64)
 }
 
-final class MoonbitRuntime {
+final class MoonbitRuntime: @unchecked Sendable {
+  // Queue and wake flags are protected by `condition`; the singleton is
+  // deliberately shared between UIKit and the MoonBit runtime thread. SwiftUI
+  // object references crossing that boundary are dispatched back to main.
   static let shared = MoonbitRuntime()
 
   private let condition = NSCondition()
@@ -594,7 +707,9 @@ final class MoonbitRuntime {
   }
 
   func attach(_ store: MirrorStore) {
+    condition.lock()
     self.store = store
+    condition.unlock()
     requestPull()
   }
 
@@ -645,12 +760,13 @@ final class MoonbitRuntime {
       return
     }
     pullPending = true
+    let attachedStore = store
     enqueueLocked(.pull { [weak self] json in
       guard !json.isEmpty else { return }
-      DispatchQueue.main.async {
-        guard let self, let store = self.store else { return }
-        let seq = store.apply(json)
-        if seq > 0 { self.enqueue(.ack(seq)) }
+      DispatchQueue.main.async { [weak self] in
+        guard let attachedStore else { return }
+        let seq = attachedStore.apply(json)
+        if seq > 0 { self?.enqueue(.ack(seq)) }
       }
     })
     condition.unlock()

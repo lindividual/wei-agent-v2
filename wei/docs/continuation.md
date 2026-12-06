@@ -18,10 +18,13 @@
 - debug bridge 新增 `wait_for`（test_id + text/state/focused 条件）、deterministic `trace_start/trace_stop/trace_replay`；`WEI_DEBUG_PORT=0` 的实际端口通过 stderr/logcat 的 `WEI_DEBUG_ACTUAL_PORT` 暴露。
 - iOS shell 现在上报 shell-owned `platform` diagnostics：safe area、screen scale/size、software keyboard inset、`scene_phase`、Dynamic Type category；SwiftUI 文本用系统 Dynamic Type 缩放，输入/按钮满足 44pt 最小触控高度。iOS TLS 使用按版本与 SHA256 pin 的 OpenSSL simulator build + Mozilla CA bundle；`WEI_LIVE_API_KEY` opt-in smoke 已完成真实 provider TLS roundtrip。
 - `scripts/dengtest.py` 是统一 deterministic conformance 入口；macOS 与 iOS smoke 都在真实 semantic shell 中覆盖 ui_tree/test_id input/tap/submit/wait_for/settle/trace/missing-runtime draft restore。iOS smoke 还覆盖 platform diagnostics、真实软件键盘 inset、Dynamic Type、background/foreground resume。Android smoke 脚本已落地；本 VM `kern.hv_support=0` 时自动退回慢速 TCG emulator（首次启动可能需要数分钟），Android 已验证 arm64/x86_64 APK 编译成功。
+- iOS 现在有 XcodeGen 生成的 `WeiShell.xcodeproj` 路径：`wei/shell/ios/test-xcode.sh` 每次创建干净 simulator、预置英文与简体拼音键盘、禁用硬件键盘，并用 CoreSimulator 私有键盘配置接口激活输入模式。普通 native-editing XCUITest 先按英文运行，随后单独切换 Pinyin 运行 IME 测试，避免键盘顺序依赖。
+- iOS native editor 是 custom `UITextField` representable：marked text 不进入 semantic `input` echo；XCUITest 通过 debug bridge 验证组合期间 `draft_len=0`，Space 提交候选后 `draft_len=2` 且字段为「你好」。同一 suite 还覆盖真实 typeText、系统 pasteboard paste、Select All/Cut/Paste roundtrip。
+- iOS device 路径分为两层：`IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh` 验证 unsigned Release iphoneos compile/link；有 Apple development identity/provisioning 后用 `APPLE_DEVELOPMENT_TEAM=<team-id> bash wei/shell/ios/build-device.sh` archive/export。当前 VM `security find-identity -v -p codesigning` 为 0，签名包和真机运行是凭证/设备阻塞，不是构建阻塞。
 
-验证基线已提升为：`moon fmt --check`、`moon test --target native`、`bash wei/shell/macos/build.sh` + `python3 scripts/dengtest.py --backend macos`、`bash wei/shell/ios/build.sh` + `python3 scripts/dengtest.py --backend ios`、Android `ABI=arm64-v8a bash wei/shell/android/build.sh build`。
+验证基线已提升为：`moon fmt --check`、`moon test --target native`、`bash wei/shell/macos/build.sh` + `python3 scripts/dengtest.py --backend macos`、`bash wei/shell/ios/build.sh` + `python3 scripts/dengtest.py --backend ios`、`bash wei/shell/ios/test-xcode.sh test`、`IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh`、Android `ABI=arm64-v8a bash wei/shell/android/build.sh build`。
 
-后续平台路径：不要再发明第二套语义协议。iOS 下一步是 Xcode project/device signing/distribution、真实设备验证，以及 platform-native IME/selection/clipboard 行为；Android 下一步是在有 HVF/KVM 或真机的环境跑 `scripts/dengtest.py --backend android`，随后验证 IME/触摸/滚动性能。
+后续平台路径：不要再发明第二套语义协议。iOS 下一步只剩在有 Apple signing credentials 与实体设备的环境做 signed archive/export 和真机验证；Android 下一步是在有 HVF/KVM 或真机的环境跑 `scripts/dengtest.py --backend android`，随后验证 IME/触摸/滚动性能。
 
 ## 2026-12-05 更新：macOS 默认后端切换为 SwiftUI 语义壳
 

@@ -15,6 +15,7 @@ eval/viewer.html
 _build/
 wei/shell/macos/WeiShell/
 wei/shell/ios/WeiShell-iOS.app/
+wei/shell/ios/runtime/
 wei/shell/android/.gradle/
 wei/shell/android/.kotlin/
 wei/shell/android/app/build/
