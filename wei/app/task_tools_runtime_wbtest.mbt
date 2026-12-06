@@ -58,7 +58,7 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
 
 ///|
 async test "runtime foreground dispatch tool queues and pumps task" {
-  let root = "/tmp/wei-runtime-task-tools"
+  let root = @sysposix.temp_dir() + "/wei-runtime-task-tools"
   ignore(@fs.remove_file(root + "/stream.db")) catch {
     _ => ()
   }

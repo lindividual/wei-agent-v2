@@ -1,6 +1,6 @@
 ///|
 test "write_file_private: content round-trips and perms are 0600" {
-  let path = "/tmp/wei-posix-test-secret.txt"
+  let path = @sys.temp_dir() + "/wei-posix-test-secret.txt"
   ignore(@fs.remove_file(path)) catch {
     _ => ()
   }

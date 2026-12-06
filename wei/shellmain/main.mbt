@@ -71,6 +71,10 @@ fn compose_and_register() -> Unit {
   }
   @shell.register(@app.WeiShellApp::new(app))
   @app.register_semantic(app)
+  // A semantic backend's first op pull can race registration (the shell
+  // starts polling before this task runs) and consume the initial dirty
+  // flag. Invalidate again so the tree is always pulled once afterwards.
+  @shell.invalidate()
   @shell.register_state_provider(fn() {
     let m = app.get_model()
     let items = m.items.length()

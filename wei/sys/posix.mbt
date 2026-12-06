@@ -59,3 +59,26 @@ pub fn chmod_private(path : String) -> Unit raise PosixError {
 pub fn now_ms() -> Int64 {
   ffi_now_ms()
 }
+
+///|
+fn nonempty_env(name : String) -> String? {
+  match @env.get_env_var(name) {
+    Some(value) => if value.length() > 0 { Some(value) } else { None }
+    None => None
+  }
+}
+
+///|
+/// Per-user temporary directory. Tests and disposable workspaces use this
+/// rather than hard-coding POSIX `/tmp`; Windows accepts forward slashes
+/// in the paths joined onto this root.
+pub fn temp_dir() -> String {
+  match nonempty_env("TEMP") {
+    Some(value) => value
+    None =>
+      match nonempty_env("TMP") {
+        Some(value) => value
+        None => "/tmp"
+      }
+  }
+}

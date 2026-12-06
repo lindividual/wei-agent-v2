@@ -8,6 +8,8 @@ pub fn now_ms() -> Int64
 
 pub fn stat_mode(String) -> Int32 raise PosixError
 
+pub fn temp_dir() -> String
+
 pub fn write_file_private(String, Bytes) -> Unit raise PosixError
 
 // Errors

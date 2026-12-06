@@ -10,7 +10,7 @@ fn counter() -> String {
 
 ///|
 fn fresh_root(name : String) -> String {
-  let root = "/tmp/wei-settings-test-" + run_tag + "-" + name
+  let root = @sysposix.temp_dir() + "/wei-settings-test-" + run_tag + "-" + name
   ignore(@fs.create_dir(root)) catch {
     _ => ()
   }
