@@ -146,7 +146,7 @@ def ensure_device():
     if requested:
         if requested not in existing:
             raise RuntimeError("ANDROID_SERIAL is not attached: " + requested)
-        prepare_booted_device(serial, timeout=(900 if host_requires_tcg() else 180))
+        prepare_booted_device(requested, timeout=(900 if host_requires_tcg() else 180))
         return None, requested
     if existing:
         serial = existing[0]
@@ -181,7 +181,7 @@ def ensure_device():
 
 
 def connect():
-    deadline = time.time() + 20
+    deadline = time.time() + test_timeout(20)
     while time.time() < deadline:
         try:
             return socket.create_connection(("127.0.0.1", PORT), timeout=test_timeout(8))
@@ -240,7 +240,13 @@ def node_matches(node, pattern):
 def wait_ui(serial, pattern, timeout=5):
     deadline = time.time() + test_timeout(timeout)
     while time.time() < deadline:
-        for node in ui_nodes(serial):
+        nodes = ui_nodes(serial)
+        anr_wait = next((node for node in nodes if node.attrib.get("resource-id") == "android:id/aerr_wait"), None)
+        if anr_wait is not None:
+            tap_node(serial, anr_wait)
+            time.sleep(1)
+            continue
+        for node in nodes:
             if node_matches(node, pattern):
                 return node
         time.sleep(0.3)
@@ -289,6 +295,7 @@ def main():
         original_font_scale = "1.0"
     original_input_method = adb("shell", "settings", "get", "secure", "default_input_method", check=False, serial=serial).stdout.strip()
     try:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0", check=False, serial=serial)
         adb("shell", "am", "force-stop", PKG, check=False, serial=serial)
         install_service_deadline = time.time() + (180 if host_requires_tcg() else 30)
         while time.time() < install_service_deadline:
