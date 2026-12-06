@@ -79,15 +79,15 @@ EOF
 chmod +x "$CCWRAP"
 
 MOON_BUILD_TYPE=debug
-MOON_RELEASE_ARGS=()
+MOON_RELEASE_ARGS=""
 if [ "$MODE" = release ]; then
   MOON_BUILD_TYPE=release
-  MOON_RELEASE_ARGS+=(--release)
+  MOON_RELEASE_ARGS="--release"
 fi
 PATH="$HOME/.moon/bin:$HOME/.local/bin:$PATH" \
 MOON_CC="$CCWRAP" \
 MOON_AR="$AR" \
-moon build -q --target native --target-dir "$OUT/moon" "${MOON_RELEASE_ARGS[@]}" wei/shellmain
+moon build -q --target native --target-dir "$OUT/moon" $MOON_RELEASE_ARGS wei/shellmain
 
 "$CLANG" -fPIC -O2 \
   -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS5 -DSQLITE_OMIT_LOAD_EXTENSION \
