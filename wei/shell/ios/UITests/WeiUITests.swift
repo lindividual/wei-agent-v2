@@ -160,7 +160,14 @@ final class WeiUITests: XCTestCase {
     let paste = app.menuItems["Paste"]
     XCTAssertTrue(paste.waitForExistence(timeout: 3), "cut text was not available on the system pasteboard")
     paste.tap()
-    XCTAssertEqual(field.value as? String, "selectme")
+    var pastedValue: String?
+    let pasteDeadline = Date().addingTimeInterval(3)
+    while Date() < pasteDeadline {
+      pastedValue = field.value as? String
+      if pastedValue == "selectme" { break }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    XCTAssertEqual(pastedValue, "selectme")
   }
 
 }
