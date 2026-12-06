@@ -29,6 +29,8 @@ pub fn prop_json(p : Prop) -> Json {
     Placeholder(s) => { "type": "placeholder", "value": s }
     Value(s) => { "type": "value", "value": s }
     CornerRadius(n) => { "type": "corner-radius", "value": n }
+    BackdropBlur(n) => { "type": "backdrop-blur", "value": n }
+    FadeTransition(b) => { "type": "fade-transition", "value": b }
     Focused(b) => { "type": "focused", "value": b }
     AnchorBottom(b) => { "type": "anchor-bottom", "value": b }
     TestId(s) => { "type": "test-id", "value": s }

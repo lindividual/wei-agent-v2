@@ -109,6 +109,13 @@ final class MirrorStore: ObservableObject {
     nodes[node.id] = nil
   }
 
+  private func fadeEnabled(_ props: [[String: Any]]) -> Bool {
+    props.contains {
+      ($0["type"] as? String) == "fade-transition" &&
+        (($0["value"] as? NSNumber)?.boolValue ?? false)
+    }
+  }
+
   @discardableResult
   func apply(_ json: String) -> Int64 {
     guard let data = json.data(using: .utf8),
@@ -116,6 +123,7 @@ final class MirrorStore: ObservableObject {
           let ops = root["ops"] as? [[String: Any]] else { return 0 }
     guard (root["version"] as? NSNumber)?.intValue == 1 else { return 0 }
 
+    var animatesFade = false
     for op in ops {
       guard let kind = op["op"] as? String,
             let id = (op["id"] as? NSNumber)?.int32Value else { continue }
@@ -133,6 +141,7 @@ final class MirrorStore: ObservableObject {
           on: parseEvents(op["on"])
         )
         nodes[id] = node
+        animatesFade = animatesFade || fadeEnabled(node.props)
         if parentId == 0 {
           roots.insert(node, at: min(index, roots.count))
         } else if let parent = nodes[parentId] {
@@ -141,10 +150,12 @@ final class MirrorStore: ObservableObject {
       case "update":
         guard let node = nodes[id] else { continue }
         node.props = (op["props"] as? [[String: Any]]) ?? []
+        animatesFade = animatesFade || fadeEnabled(node.props)
         node.text = (op["text"] as? String) ?? ""
         node.on = parseEvents(op["on"])
       case "remove":
         guard let node = nodes[id] else { continue }
+        animatesFade = animatesFade || fadeEnabled(node.props)
         if node.parentId == 0 {
           roots.removeAll { $0.id == id }
         } else if let parent = nodes[node.parentId] {
@@ -170,7 +181,13 @@ final class MirrorStore: ObservableObject {
         break
       }
     }
-    revision += 1
+    if animatesFade {
+      withAnimation(.easeInOut(duration: 0.18)) {
+        revision += 1
+      }
+    } else {
+      revision += 1
+    }
     return (root["seq"] as? NSNumber)?.int64Value ?? 0
   }
 }
@@ -192,6 +209,13 @@ func colorAlpha(_ argb: Int32) -> Double {
   Double((UInt32(bitPattern: argb) >> 24) & 0xff) / 255
 }
 
+func materialForBlur(_ radius: Double) -> Material {
+  if radius < 8 { return .ultraThinMaterial }
+  if radius < 16 { return .thinMaterial }
+  if radius < 28 { return .regularMaterial }
+  return .thickMaterial
+}
+
 func fontSize(_ node: MirrorNode, default fallback: Double = 15) -> CGFloat {
   CGFloat(node.numberProp("font-size", default: fallback))
 }
@@ -202,18 +226,36 @@ func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
   if padding > 0 {
     view = AnyView(view.padding(CGFloat(padding)))
   }
-  if let bg = node.colorProp("background"), colorAlpha(bg) > 0 {
+  let blurRadius = node.numberProp("backdrop-blur")
+  let explicitBackground = node.colorProp("background").flatMap { colorAlpha($0) > 0 ? $0 : nil }
+  if blurRadius > 0 || explicitBackground != nil {
     let radius = CGFloat(node.numberProp("corner-radius"))
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-    var background = AnyView(shape.fill(colorValue(bg)))
-    if node.kind != "button", let handler = node.on["click"] {
-      // Container clicks (notably the dock mask) live behind the children:
-      // controls and selectable content above them win, empty mask closes.
-      background = AnyView(
-        background
-          .contentShape(shape)
-          .onTapGesture { sendUIEvent(handler, "") }
-      )
+    var layers: [AnyView] = []
+    if blurRadius > 0 {
+      layers.append(AnyView(shape.fill(materialForBlur(blurRadius))))
+    }
+    if let bg = explicitBackground {
+      var colorLayer = AnyView(shape.fill(colorValue(bg)))
+      if node.kind != "button", let handler = node.on["click"] {
+        // Container clicks (notably the dock mask) live behind the children:
+        // controls and selectable content above them win, empty mask closes.
+        colorLayer = AnyView(
+          colorLayer
+            .contentShape(shape)
+            .onTapGesture { sendUIEvent(handler, "") }
+        )
+      }
+      layers.append(colorLayer)
+    }
+    let background: AnyView
+    if layers.count == 1 {
+      background = layers[0]
+    } else {
+      background = AnyView(ZStack {
+        layers[0]
+        layers[1]
+      })
     }
     view = AnyView(view.background(background))
   }
@@ -383,7 +425,11 @@ struct MirrorNodeView: View {
   }
 
   var body: some View {
-    commonView(content, node)
+    var view = commonView(content, node)
+    if node.boolProp("fade-transition") {
+      view = AnyView(view.transition(.opacity))
+    }
+    return view
   }
 }
 
