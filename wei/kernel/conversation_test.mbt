@@ -14,7 +14,7 @@ fn test_clock() -> () -> Int64 {
 
 ///|
 fn fresh_db_path(name : String) -> String {
-  let path = "/tmp/wei-conv-test-" + name + ".db"
+  let path = @sysposix.temp_dir() + "/wei-conv-test-" + name + ".db"
   ignore(@fs.remove_file(path)) catch {
     _ => ()
   }

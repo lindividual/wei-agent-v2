@@ -27,7 +27,7 @@ async fn serve_runner_tools(group : @async.TaskGroup[Unit]) -> Int32 {
 
 ///|
 async test "task runner executes one turn, writes workspace result, promotes output" {
-  let root = "/tmp/wei-task-runner-test"
+  let root = @sysposix.temp_dir() + "/wei-task-runner-test"
   ignore(@fs.create_dir(root)) catch {
     _ => ()
   }
@@ -70,7 +70,7 @@ async test "task runner executes one turn, writes workspace result, promotes out
 
 ///|
 async test "task runner respects cancellation before execution" {
-  let root = "/tmp/wei-task-cancel-test"
+  let root = @sysposix.temp_dir() + "/wei-task-cancel-test"
   ignore(@fs.create_dir(root)) catch {
     _ => ()
   }
@@ -152,7 +152,7 @@ async fn wait_flag(flag : Ref[Bool], label : String) -> Unit {
 
 ///|
 async test "task runner includes steering in the next model round" {
-  let root = "/tmp/wei-task-steer-runtime-test"
+  let root = @sysposix.temp_dir() + "/wei-task-steer-runtime-test"
   ignore(@fs.create_dir(root)) catch {
     _ => ()
   }
@@ -223,7 +223,7 @@ async test "task runner includes steering in the next model round" {
 
 ///|
 async test "task runner cancellation during in-flight round prevents completion" {
-  let root = "/tmp/wei-task-cancel-runtime-test"
+  let root = @sysposix.temp_dir() + "/wei-task-cancel-runtime-test"
   ignore(@fs.create_dir(root)) catch {
     _ => ()
   }

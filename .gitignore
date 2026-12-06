@@ -22,3 +22,12 @@ wei/shell/linux/bin/
 
 # live X11 eval traces (baseline checks are committed)
 eval/x11-live-last/
+
+# Windows shell build outputs
+wei/shell/windows/.vs/
+wei/shell/windows/build/
+wei/shell/windows/packages/
+wei/shell/windows/x64/
+wei/shell/windows/Generated Files/
+wei/shell/windows/obj/
+wei/shell/windows/WeiWindows/
