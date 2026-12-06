@@ -118,6 +118,10 @@ def host_requires_tcg():
     return False
 
 
+def test_timeout(seconds):
+    return seconds * (8 if host_requires_tcg() else 1)
+
+
 def prepare_booted_device(serial, timeout=180, proc=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -180,7 +184,7 @@ def connect():
     deadline = time.time() + 20
     while time.time() < deadline:
         try:
-            return socket.create_connection(("127.0.0.1", PORT), timeout=8)
+            return socket.create_connection(("127.0.0.1", PORT), timeout=test_timeout(8))
         except OSError:
             time.sleep(0.25)
     raise RuntimeError("Android debug bridge did not start")
@@ -234,7 +238,7 @@ def node_matches(node, pattern):
 
 
 def wait_ui(serial, pattern, timeout=5):
-    deadline = time.time() + timeout
+    deadline = time.time() + test_timeout(timeout)
     while time.time() < deadline:
         for node in ui_nodes(serial):
             if node_matches(node, pattern):
@@ -258,7 +262,7 @@ def long_press_ui(serial, pattern, timeout=5, duration_ms=1100):
 
 
 def wait_draft_len(bridge, expected, timeout=15):
-    deadline = time.time() + timeout
+    deadline = time.time() + test_timeout(timeout)
     state = {}
     while time.time() < deadline:
         state = bridge.cmd(cmd="state").get("state", {})
@@ -280,7 +284,9 @@ def main():
             failures.append(name)
 
     emulator_proc, serial = ensure_device()
-    original_font_scale = adb("shell", "settings", "get", "system", "font_scale", check=False, serial=serial).stdout.strip() or "1.0"
+    original_font_scale = adb("shell", "settings", "get", "system", "font_scale", check=False, serial=serial).stdout.strip()
+    if original_font_scale in ("", "null"):
+        original_font_scale = "1.0"
     original_input_method = adb("shell", "settings", "get", "secure", "default_input_method", check=False, serial=serial).stdout.strip()
     try:
         adb("shell", "am", "force-stop", PKG, check=False, serial=serial)
@@ -313,7 +319,7 @@ def main():
         tree = json.dumps(tree_response.get("ui_tree", {}), ensure_ascii=False)
         check("ui_tree composer ids", tree_response.get("ok") is True and "composer.input" in tree and "composer.send" in tree)
         platform = {}
-        platform_deadline = time.time() + 4
+        platform_deadline = time.time() + test_timeout(4)
         while time.time() < platform_deadline:
             platform = bridge.cmd(cmd="platform").get("platform", {})
             if platform.get("os") == "android" and platform.get("scene_phase") == "active":
@@ -325,8 +331,12 @@ def main():
         check("screen and safe area metrics", screen.get("width", 0) > 0 and screen.get("height", 0) > 0 and "top" in safe_area, repr(platform))
         check("keyboard diagnostic schema", "visible" in platform.get("keyboard", {}) and "bottom_inset" in platform.get("keyboard", {}), repr(platform))
         check("semantic focus command", bridge.cmd(cmd="input_focused").get("ok") is True)
+        try:
+            tap_ui(serial, "^composer.input$", timeout=3)
+        except Exception:
+            pass
         keyboard_platform = {}
-        keyboard_deadline = time.time() + 5
+        keyboard_deadline = time.time() + test_timeout(5)
         while time.time() < keyboard_deadline:
             keyboard_platform = bridge.cmd(cmd="platform").get("platform", {})
             if keyboard_platform.get("keyboard", {}).get("visible") is True:
@@ -429,7 +439,7 @@ def main():
 
         adb("shell", "settings", "put", "system", "font_scale", "1.3", check=False, serial=serial)
         font_platform = {}
-        font_deadline = time.time() + 5
+        font_deadline = time.time() + test_timeout(5)
         while time.time() < font_deadline:
             font_platform = bridge.cmd(cmd="platform").get("platform", {})
             if font_platform.get("font_scale", 0) >= 1.29:
@@ -440,7 +450,7 @@ def main():
 
         adb("shell", "input", "keyevent", "KEYCODE_HOME", check=False, serial=serial)
         background_platform = {}
-        background_deadline = time.time() + 5
+        background_deadline = time.time() + test_timeout(5)
         while time.time() < background_deadline:
             background_platform = bridge.cmd(cmd="platform").get("platform", {})
             if background_platform.get("scene_phase") in ("inactive", "background"):
@@ -450,7 +460,7 @@ def main():
         relaunch = adb("shell", "am", "start", "-W", "-n", ACTIVITY, check=False, serial=serial)
         check("lifecycle foreground relaunch", relaunch.returncode == 0, relaunch.stdout)
         lifecycle_platform = {}
-        lifecycle_deadline = time.time() + 5
+        lifecycle_deadline = time.time() + test_timeout(5)
         while time.time() < lifecycle_deadline:
             lifecycle_platform = bridge.cmd(cmd="platform").get("platform", {})
             if lifecycle_platform.get("scene_phase") == "active":
