@@ -56,7 +56,7 @@ def attached_emulators():
 
 
 def avd_name():
-    return "wei-test-" + ABI
+    return "wei-test-api28-" + ABI
 
 
 def ensure_avd():
@@ -65,7 +65,7 @@ def ensure_avd():
     if ("Name: " + name) in result.stdout:
         return name
     image_abi = "arm64-v8a" if ABI == "arm64-v8a" else "x86_64"
-    image = f"system-images;android-36;google_apis;{image_abi}"
+    image = f"system-images;android-28;default;{image_abi}"
     create = subprocess.run(
         [AVDMANAGER, "create", "avd", "-n", name, "-k", image, "-d", "pixel_6"],
         input="no\n", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
