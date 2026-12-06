@@ -50,6 +50,11 @@ def devices():
     return [line.split()[0] for line in out if line.strip().endswith("device")]
 
 
+def attached_emulators():
+    out = adb("devices").stdout.splitlines()[1:]
+    return [line.split()[0] for line in out if "\t" in line and line.split()[0].startswith("emulator-")]
+
+
 def avd_name():
     return "wei-test-" + ABI
 
@@ -89,11 +94,11 @@ def ensure_device():
         env["ANDROID_I_WANT_MY_TCG"] = "yes"
     proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     deadline = time.time() + (180 if tcg else 30)
-    while not devices() and time.time() < deadline:
+    while not attached_emulators() and time.time() < deadline:
         if proc.poll() is not None:
             raise RuntimeError("emulator exited before adb device appeared")
         time.sleep(0.5)
-    if not devices():
+    if not attached_emulators():
         proc.terminate()
         raise RuntimeError("emulator did not register with adb")
     deadline = time.time() + (900 if tcg else 180)
