@@ -121,9 +121,9 @@ def host_requires_tcg():
 def prepare_booted_device(serial, timeout=180, proc=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        booted = adb("shell", "getprop", "sys.boot_completed", check=False, serial=serial, timeout=4).stdout.strip()
-        pm_ready = adb("shell", "pm", "path", "android", check=False, serial=serial, timeout=4).stdout
-        anim_done = adb("shell", "getprop", "service.bootanim.exit", check=False, serial=serial, timeout=4).stdout.strip()
+        booted = adb("shell", "getprop", "sys.boot_completed", check=False, serial=serial, timeout=15).stdout.strip()
+        pm_ready = adb("shell", "pm", "path", "android", check=False, serial=serial, timeout=15).stdout
+        anim_done = adb("shell", "getprop", "service.bootanim.exit", check=False, serial=serial, timeout=15).stdout.strip()
         if booted == "1" and "package:" in pm_ready and anim_done == "1":
             adb("shell", "settings", "put", "global", "device_provisioned", "1", check=False, serial=serial)
             adb("shell", "settings", "put", "secure", "user_setup_complete", "1", check=False, serial=serial)
@@ -257,7 +257,7 @@ def long_press_ui(serial, pattern, timeout=5, duration_ms=1100):
     adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), str(duration_ms), serial=serial)
 
 
-def wait_draft_len(bridge, expected, timeout=4):
+def wait_draft_len(bridge, expected, timeout=15):
     deadline = time.time() + timeout
     state = {}
     while time.time() < deadline:
@@ -284,9 +284,17 @@ def main():
     original_input_method = adb("shell", "settings", "get", "secure", "default_input_method", check=False, serial=serial).stdout.strip()
     try:
         adb("shell", "am", "force-stop", PKG, check=False, serial=serial)
+        install_service_deadline = time.time() + (180 if host_requires_tcg() else 30)
+        while time.time() < install_service_deadline:
+            install_service = adb("shell", "cmd", "package", "path", "android", check=False, serial=serial, timeout=15).stdout
+            if "package:" in install_service:
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError("Android package install service did not become ready")
         adb("uninstall", PKG, check=False, serial=serial)
         install_error = ""
-        for _ in range(3):
+        for _ in range(5):
             install = adb("install", "-r", APK, check=False, serial=serial, timeout=120)
             if install.returncode == 0:
                 install_error = ""
