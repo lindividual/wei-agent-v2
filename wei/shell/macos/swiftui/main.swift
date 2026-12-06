@@ -220,13 +220,15 @@ func fontSize(_ node: MirrorNode, default fallback: Double = 15) -> CGFloat {
   CGFloat(node.numberProp("font-size", default: fallback))
 }
 
-func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
+func commonView(_ base: AnyView, _ node: MirrorNode, materialBackdrop: Bool = true) -> AnyView {
   var view = base
   let padding = node.numberProp("padding")
   if padding > 0 {
     view = AnyView(view.padding(CGFloat(padding)))
   }
-  let blurRadius = node.numberProp("backdrop-blur")
+  // Inside an overlay the siblings behind are blurred directly (see
+  // OverlayChildren); a Material would wash them out to flat gray.
+  let blurRadius = materialBackdrop ? node.numberProp("backdrop-blur") : 0
   let explicitBackground = node.colorProp("background").flatMap { colorAlpha($0) > 0 ? $0 : nil }
   if blurRadius > 0 || explicitBackground != nil {
     let radius = CGFloat(node.numberProp("corner-radius"))
@@ -306,6 +308,26 @@ struct MirrorChildren: View {
   }
 }
 
+/// Overlay layers stack back to front; a layer with `backdrop-blur`
+/// blurs every layer behind it, so the strength is the real radius.
+struct OverlayChildren: View {
+  let node: MirrorNode
+  let revision: Int
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  var body: some View {
+    let children = node.children
+    ForEach(Array(children.enumerated()), id: \.element.id) { index, child in
+      MirrorNodeView(node: child, revision: revision, materialBackdrop: index == 0)
+        .blur(radius: reduceTransparency ? 0 : backdropBlur(above: index, in: children))
+    }
+  }
+}
+
+func backdropBlur(above index: Int, in children: [MirrorNode]) -> CGFloat {
+  CGFloat(children[(index + 1)...].map { $0.numberProp("backdrop-blur") }.max() ?? 0)
+}
+
 struct SemanticTextField: View {
   let node: MirrorNode
   let revision: Int
@@ -358,6 +380,7 @@ struct SemanticTextField: View {
 struct MirrorNodeView: View {
   let node: MirrorNode
   let revision: Int
+  var materialBackdrop = true
 
   private var content: AnyView {
     switch node.kind {
@@ -371,7 +394,7 @@ struct MirrorNodeView: View {
       })
     case "overlay":
       return AnyView(ZStack {
-        MirrorChildren(node: node, revision: revision)
+        OverlayChildren(node: node, revision: revision)
       })
     case "scroll":
       let scroll = ScrollView {
@@ -425,7 +448,7 @@ struct MirrorNodeView: View {
   }
 
   var body: some View {
-    var view = commonView(content, node)
+    var view = commonView(content, node, materialBackdrop: materialBackdrop)
     if node.boolProp("fade-transition") {
       view = AnyView(view.transition(.opacity))
     }
