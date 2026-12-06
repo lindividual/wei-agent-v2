@@ -26,6 +26,10 @@ pub fn SemanticShell::new(app : WeiApp) -> SemanticShell {
 ///|
 pub fn register_semantic(app : WeiApp) -> Unit {
   semantic_current.val = Some(SemanticShell::new(app))
+  // Registration can happen after the shell's first event-loop turn consumed
+  // the initial global dirty bit. A newly registered semantic tree has never
+  // been mirrored by the backend, so it is always dirty at this point.
+  @shell.invalidate()
 }
 
 ///|
@@ -183,6 +187,42 @@ pub fn SemanticShell::event(
 pub fn semantic_event(handler_id : Int32, payload : String) -> Unit {
   match semantic_current.val {
     Some(shell) => shell.event(handler_id, payload)
+    None => ()
+  }
+}
+
+///|
+pub fn SemanticShell::key(self : SemanticShell, name : String) -> Unit {
+  match name {
+    "escape" => self.app.dispatch(Msg::CloseDock)
+    "enter" => self.app.dispatch(Msg::SubmitComposer)
+    "cmd+k" => self.app.dispatch(Msg::ActivateSearch)
+    _ => ()
+  }
+  @shell.invalidate()
+}
+
+///|
+pub fn SemanticShell::input_focused(self : SemanticShell) -> Unit {
+  let model = self.app.get_model()
+  if !model.search_active && !model.renaming_topic {
+    self.app.dispatch(Msg::ActivateDock)
+    @shell.invalidate()
+  }
+}
+
+///|
+pub fn semantic_key(name : String) -> Unit {
+  match semantic_current.val {
+    Some(shell) => shell.key(name)
+    None => ()
+  }
+}
+
+///|
+pub fn semantic_input_focused() -> Unit {
+  match semantic_current.val {
+    Some(shell) => shell.input_focused()
     None => ()
   }
 }

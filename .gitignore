@@ -22,3 +22,5 @@ wei/shell/linux/bin/
 
 # live X11 eval traces (baseline checks are committed)
 eval/x11-live-last/
+wei/shell/android/.gradle/
+wei/shell/android/app/build/
