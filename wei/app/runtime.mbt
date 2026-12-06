@@ -597,6 +597,12 @@ pub fn compose(root : String) -> WeiApp raise {
     Some(key) => {
       let config = @kernel.provider_config(settings, key)
       let clock = fn() { @sysposix.now_ms() }
+      // Environment-only credentials can be present before the runtime
+      // directory exists; SQLite cannot create a database below a missing
+      // parent.
+      ignore(@fs.create_dir(root)) catch {
+        _ => ()
+      }
       let storage = @kernel.Storage::open(root + "/stream.db")
       let board = @kernel.TaskBoard::new(storage, clock~)
       ignore(board.requeue_interrupted())

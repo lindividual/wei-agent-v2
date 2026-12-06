@@ -114,6 +114,7 @@ final class MirrorStore: ObservableObject {
     guard let data = json.data(using: .utf8),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let ops = root["ops"] as? [[String: Any]] else { return 0 }
+    guard (root["version"] as? NSNumber)?.intValue == 1 else { return 0 }
 
     for op in ops {
       guard let kind = op["op"] as? String,
@@ -267,6 +268,7 @@ struct SemanticTextField: View {
   let node: MirrorNode
   let revision: Int
   @State private var text = ""
+  @State private var pendingEchoes: [String] = []
   @FocusState private var focused: Bool
 
   var body: some View {
@@ -284,6 +286,7 @@ struct SemanticTextField: View {
       }
       .onChange(of: text) { value in
         if value != node.text, let handler = node.on["input"] {
+          pendingEchoes.append(value)
           sendUIEvent(handler, value)
         }
       }
@@ -291,9 +294,13 @@ struct SemanticTextField: View {
         // node.text is mutable class state, so keying onChange directly to it
         // is unreliable. Each applied op batch is the authoritative sync point.
         let value = node.text
-        if value != text {
-          // Text input is controlled: a semantic op batch is authoritative.
-          // Local typing is only echo until MoonBit accepts/transforms it.
+        if let echoIndex = pendingEchoes.lastIndex(of: value) {
+          // Acknowledged echo: discard it and every older in-flight echo.
+          pendingEchoes.removeFirst(echoIndex + 1)
+        } else if value != text {
+          // Not an acknowledgement of local echo, so this is an authoritative
+          // reset/transform. Local typing is only echo until MoonBit accepts it.
+          pendingEchoes.removeAll()
           text = value
         }
       }

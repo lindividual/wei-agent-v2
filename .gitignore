@@ -14,6 +14,10 @@ eval/viewer.html
 .mooncakes/
 _build/
 wei/shell/macos/WeiShell/
+wei/shell/ios/WeiShell-iOS.app/
+wei/shell/android/.gradle/
+wei/shell/android/.kotlin/
+wei/shell/android/app/build/
 
 # Python virtualenvs and external source checkouts used by spikes
 .venv/

@@ -29,7 +29,11 @@
 ///   {"cmd":"ui_input","test_id":"…","text":"…"}
 ///   {"cmd":"ui_submit","test_id":"…"}
 ///   {"cmd":"settle"}             {"cmd":"wait_settle"}
+///   {"cmd":"wait_for","test_id":"…","text":"…"}
 extern "C" fn shell_perf_json() -> String = "wei_shell_perf_json"
+
+///|
+extern "C" fn debug_port_actual(port : Int32) -> Unit = "deng_debug_port_actual"
 
 ///|
 async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
@@ -38,8 +42,10 @@ async fn handle_debug_conn(conn : @socket.Tcp) -> Unit {
       Some(l) => l
       None => return
     }
-    let response = if is_wait_settle_request(line) {
+    let response = if is_wait_request(line, "wait_settle") {
       wait_settle_response()
+    } else if is_wait_request(line, "wait_for") {
+      wait_for_response(line)
     } else {
       dispatch_debug(line)
     }
@@ -64,16 +70,168 @@ fn json_string(obj : Map[String, Json], key : String) -> String? {
 }
 
 ///|
-fn is_wait_settle_request(line : String) -> Bool {
+fn is_wait_request(line : String, expected : String) -> Bool {
   let json = @json.parse(line) catch { _ => return false }
   match json {
     Object(obj) =>
       match obj.get("cmd") {
-        Some(String(cmd)) => cmd == "wait_settle"
+        Some(String(cmd)) => cmd == expected
         _ => false
       }
     _ => false
   }
+}
+
+///|
+fn json_string_field(obj : Map[String, Json], key : String) -> String {
+  match obj.get(key) {
+    Some(String(value)) => value
+    _ => ""
+  }
+}
+
+///|
+fn wait_node_matches(
+  obj : Map[String, Json],
+  test_id : String,
+  text : String,
+  state : String,
+  focused_filter : Int32,
+) -> Bool {
+  if json_string_field(obj, "test_id") != test_id {
+    return false
+  }
+  if text != "" && !json_string_field(obj, "text").contains(text) {
+    return false
+  }
+  if state != "" && json_string_field(obj, "state") != state {
+    return false
+  }
+  if focused_filter >= 0 {
+    let focused = match obj.get("focused") {
+      Some(True) => true
+      _ => false
+    }
+    if focused != (focused_filter == 1) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn find_wait_node(
+  json : Json,
+  test_id : String,
+  text : String,
+  state : String,
+  focused_filter : Int32,
+) -> Json? {
+  if json is Object(obj) {
+    if wait_node_matches(obj, test_id, text, state, focused_filter) {
+      return Some(json)
+    }
+    match obj.get("children") {
+      Some(Array(children)) =>
+        for child in children {
+          match find_wait_node(child, test_id, text, state, focused_filter) {
+            Some(found) => return Some(found)
+            None => ()
+          }
+        }
+      _ => ()
+    }
+  } else if json is Array(items) {
+    for item in items {
+      match find_wait_node(item, test_id, text, state, focused_filter) {
+        Some(found) => return Some(found)
+        None => ()
+      }
+    }
+  }
+  None
+}
+
+///|
+fn current_wait_node(
+  test_id : String,
+  text : String,
+  state : String,
+  focused_filter : Int32,
+) -> Json? {
+  match ui_tree_provider.val {
+    Some(f) => {
+      let tree = @json.parse(f()) catch { _ => return None }
+      if tree is Object(obj) {
+        match obj.get("tree") {
+          Some(Array(roots)) => {
+            for root in roots {
+              match find_wait_node(root, test_id, text, state, focused_filter) {
+                Some(found) => return Some(found)
+                None => ()
+              }
+            }
+            None
+          }
+          _ => None
+        }
+      } else {
+        None
+      }
+    }
+    None => None
+  }
+}
+
+///|
+/// Wait for a semantic node condition. `text` is a substring filter because
+/// agents usually care about visible content, while `state` and `focused` are
+/// exact semantic facts. Timing is bounded by the caller-supplied timeout.
+async fn wait_for_response(line : String) -> String {
+  let request = @json.parse(line) catch {
+    _ => return "{\"ok\":false,\"error\":\"invalid json\"}"
+  }
+  guard request is Object(obj) else {
+    return "{\"ok\":false,\"error\":\"invalid json\"}"
+  }
+  let test_id = json_string_field(obj, "test_id")
+  if test_id == "" {
+    return "{\"ok\":false,\"error\":\"missing test_id\"}"
+  }
+  let text = json_string_field(obj, "text")
+  let state = json_string_field(obj, "state")
+  let focused_filter = match obj.get("focused") {
+    Some(True) => 1
+    Some(False) => 0
+    _ => -1
+  }
+  let timeout_ms = match obj.get("timeout_ms") {
+    Some(Number(value, ..)) => value.to_int()
+    _ => 5000
+  }
+  let bounded_timeout = if timeout_ms < 0 {
+    0
+  } else if timeout_ms > 30000 {
+    30000
+  } else {
+    timeout_ms
+  }
+  let mut waited = 0
+  for ;; {
+    match current_wait_node(test_id, text, state, focused_filter) {
+      Some(node) =>
+        return "{\"ok\":true,\"matched\":true,\"node\":" +
+          node.stringify() +
+          "}"
+      None => ()
+    }
+    if waited >= bounded_timeout {
+      return "{\"ok\":true,\"matched\":false}"
+    }
+    @async.sleep(20)
+    waited = waited + 20
+  }
+  "{\"ok\":true,\"matched\":false}"
 }
 
 ///|
@@ -128,6 +286,29 @@ fn ui_action_response(
 }
 
 ///|
+fn is_trace_recorded_command(cmd : String) -> Bool {
+  match cmd {
+    "input"
+    | "submit"
+    | "key"
+    | "tap"
+    | "wheel"
+    | "input_focused"
+    | "ui_tap"
+    | "ui_input"
+    | "ui_submit" => true
+    _ => false
+  }
+}
+
+///|
+fn record_trace(json : Json, cmd : String) -> Unit {
+  if trace_active.val && is_trace_recorded_command(cmd) {
+    trace_events.val.push(json)
+  }
+}
+
+///|
 fn dispatch_debug(line : String) -> String {
   let json = @json.parse(line) catch {
     _ => return "{\"ok\":false,\"error\":\"bad json\"}"
@@ -139,6 +320,7 @@ fn dispatch_debug(line : String) -> String {
     Some(String(s)) => s
     _ => return "{\"ok\":false,\"error\":\"missing cmd\"}"
   }
+  record_trace(json, cmd)
   match cmd {
     "ping" => "{\"ok\":true,\"pong\":1}"
     "input" =>
@@ -223,6 +405,24 @@ fn dispatch_debug(line : String) -> String {
         None => "{\"ok\":false,\"error\":\"missing text\"}"
       }
     "ui_submit" => ui_action_response(obj, "submit")
+    "trace_start" => {
+      trace_events.val = []
+      trace_active.val = true
+      "{\"ok\":true}"
+    }
+    "trace_stop" => {
+      trace_active.val = false
+      let events = Json::array(trace_events.val)
+      "{\"ok\":true,\"events\":" + events.stringify() + "}"
+    }
+    "trace_replay" => {
+      trace_active.val = false
+      let events = trace_events.val.copy()
+      for event in events {
+        ignore(dispatch_debug(event.stringify()))
+      }
+      "{\"ok\":true,\"replayed\":" + events.length().to_string() + "}"
+    }
     "settle" => settle_json(settle_ready())
     _ => "{\"ok\":false,\"error\":\"unknown cmd\"}"
   }
@@ -234,6 +434,7 @@ fn dispatch_debug(line : String) -> String {
 pub async fn serve_debug(port : Int32) -> Unit {
   let addr = @socket.Addr::parse("127.0.0.1:\{port}")
   let server = @socket.TcpServer::TcpServer(addr, reuse_addr=true)
+  debug_port_actual(server.addr.port())
   server.run_forever((conn, _addr) => handle_debug_conn(conn))
 }
 
@@ -242,6 +443,14 @@ pub async fn serve_debug(port : Int32) -> Unit {
 /// value, so dumping it is the framework's cheapest truthful answer
 /// to "what does the app think is happening right now".
 let state_provider : Ref[(() -> String)?] = { val: None, }
+
+///|
+/// In-memory automation trace. v1 records semantic/input intentions only;
+/// timing is intentionally not part of the deterministic replay contract.
+let trace_active : Ref[Bool] = { val: false, }
+
+///|
+let trace_events : Ref[Array[Json]] = { val: [], }
 
 ///|
 pub fn register_state_provider(f : () -> String) -> Unit {

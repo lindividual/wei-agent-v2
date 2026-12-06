@@ -196,15 +196,17 @@ pub fn WeiApp::dispatch(self : WeiApp, msg : Msg) -> Unit {
               self.canvas.dispatch(
                 Msg::TurnFailed(id="", message="运行时未就绪"),
               )
+              self.canvas.dispatch(Msg::EditDraft(text))
             }
           }
-        (Some(_), None) => {
+        (Some(text), None) => {
           self.canvas.dispatch(
             Msg::NoticeMsg("对话运行时未配置，消息未发送。"),
           )
           self.canvas.dispatch(
             Msg::TurnFailed(id="", message="对话运行时未配置"),
           )
+          self.canvas.dispatch(Msg::EditDraft(text))
         }
         _ => ()
       }

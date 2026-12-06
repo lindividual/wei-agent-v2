@@ -63,6 +63,10 @@ debug bridge 是 loopback-only newline-delimited JSON。除底层坐标/帧命�
 {"cmd":"ui_submit","test_id":"composer.input"}
 {"cmd":"settle"}
 {"cmd":"wait_settle"}
+{"cmd":"wait_for","test_id":"composer.input","text":"hello","timeout_ms":5000}
+{"cmd":"trace_start"}
+{"cmd":"trace_stop"}
+{"cmd":"trace_replay"}
 ```
 
 `ui_tree` 返回：
@@ -71,7 +75,9 @@ debug bridge 是 loopback-only newline-delimited JSON。除底层坐标/帧命�
 {"version":1,"backend":"semantic","tree":[{"path":"/0","kind":"row","role":"group","test_id":"","events":[],"children":[]}]}
 ```
 
-节点包含 `path/kind/role/key/test_id/label/hint/state/text/focused/events/children`。`path` 是调试辅助，不作为稳定选择器；agent 必须优先用 `test_id`，其次是 role+label，坐标只作最后手段。
+节点包含 `path/kind/role/key/test_id/label/hint/state/text/focused/events/children`。`path` 是调试辅助，不作为稳定选择器；agent 必须优先用 `test_id`，其次是 role+label，坐标只作最后手段。`wait_for` 的 `text` 是 substring filter，`state`/`focused` 是精确条件；除 `test_id` 外条件都可省略，`timeout_ms` 默认 5000、上限 30000。
+
+`trace_*` v1 记录 deterministic intention stream（input/key/tap/ui_* mutating commands），不记录 wall-clock 延迟；`trace_replay` 按原顺序同步重放，调用方用 `wait_settle` 分层等待。`WEI_DEBUG_PORT=0` 允许系统分配端口，进程 stderr（Android 为 logcat）打印 `WEI_DEBUG_ACTUAL_PORT=<port>`；stderr 是为了避免 stdout 被 GUI launcher 全缓冲时丢失发现信息。
 
 `settle` 语义：
 
@@ -87,11 +93,12 @@ debug bridge 是 loopback-only newline-delimited JSON。除底层坐标/帧命�
 
 1. MoonBit model 中的 value 是权威值。
 2. 每次 `input` event 携带完整候选值；update 后 reconciler 下发新的 authoritative `value` prop。
-3. backend 必须把 echo 与 reset 区分：
-   - echo：用户正在输入时本地立即显示候选值，但不得把它当权威状态缓存；
-   - reset：收到新 `value` prop 时，如果与本地候选不同，以权威值替换。
-4. `submit` 不清空本地文本；清空必须由 model update 产生新的 authoritative empty value。
-5. selection/cursor、IME composition/preedit、cut/copy/paste 尚未进入 wire schema；v0.1 由 backend 保持系统默认行为，不得破坏权威 value 同步。
+3. backend 必须把 echo acknowledgement 与 authoritative reset 区分：
+   - echo：用户输入先在本地控件可见，同时进入 backend 的 in-flight echo 队列；
+   - acknowledgement：收到的 `value` 等于某个 in-flight echo 时，只确认该 echo（及更早 echo），不得重置用户后续输入；
+   - reset/transform：收到的 `value` 不匹配任何 in-flight echo 时，本地 echo 队列失效，以权威值替换。
+4. `submit` 不清空本地文本；清空必须由 model update 产生新的 authoritative empty value。若消息根本没有被 runtime 接受，产品层必须恢复未发送 draft，不能静默丢用户输入。
+5. selection/cursor、IME composition/preedit、cut/copy/paste 不进入 v0.1 wire schema：semantic shell 使用平台原生 text editor，因此这些瞬态编辑行为由平台控件拥有；backend 不得用 authoritative sync 主动破坏 composition/selection。未来只有把 selection 变成业务语义（例如引用回复、局部编辑）时才进入 schema，并一律使用 UTF-16 offsets。
 6. `focused` prop 是请求态，不是 backend 焦点事实。backend 尝试满足；真实焦点变化通过平台行为或后续 focus event 反映。
 
 ## Backend contract

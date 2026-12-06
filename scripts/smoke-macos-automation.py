@@ -82,7 +82,34 @@ def main():
 
         r = bridge.cmd(cmd="wait_settle")
         check("settle after input", r.get("ok") is True and r.get("settled") is True, repr(r))
+        r = bridge.cmd(cmd="wait_for", test_id="composer.input", text=text, timeout_ms=1000)
+        check("wait_for semantic input", r.get("ok") is True and r.get("matched") is True, repr(r))
 
+        bridge.cmd(cmd="trace_start")
+        bridge.cmd(cmd="ui_input", test_id="composer.input", text=text)
+        r = bridge.cmd(cmd="trace_stop")
+        trace_events = r.get("events", [])
+        check("trace records semantic input", len(trace_events) == 1, repr(r))
+        bridge.cmd(cmd="ui_input", test_id="composer.input", text="")
+        r = bridge.cmd(cmd="trace_replay")
+        replayed_state = bridge.cmd(cmd="state").get("state", {})
+        check("trace replay restores input", r.get("ok") is True and replayed_state.get("draft_len") == len(text), repr((r, replayed_state)))
+
+        r = bridge.cmd(cmd="ui_submit", test_id="composer.input")
+        check("ui_submit composer input", r.get("ok") is True, repr(r))
+        deadline = time.time() + 8
+        submit_state = {}
+        submit_settled = False
+        while time.time() < deadline:
+            bridge.cmd(cmd="wait_settle")
+            submit_state = bridge.cmd(cmd="state").get("state", {})
+            submit_settled = not submit_state.get("sending", True)
+            if submit_settled:
+                break
+            time.sleep(0.2)
+        check("submit failure restores draft", submit_settled and submit_state.get("draft_len") == len(text), repr(submit_state))
+
+        bridge.cmd(cmd="ui_input", test_id="composer.input", text=text)
         r = bridge.cmd(cmd="ui_tap", test_id="composer.send")
         check("ui_tap composer send", r.get("ok") is True, repr(r))
         deadline = time.time() + 8
@@ -96,7 +123,7 @@ def main():
                 break
             time.sleep(0.2)
         check("composer send leaves sending state", settled, repr(final_state))
-        check("controlled input cleared by authoritative update", final_state.get("draft_len") == 0, repr(final_state))
+        check("unsent controlled input restored after failed send", final_state.get("draft_len") == len(text), repr(final_state))
 
         r = bridge.cmd(cmd="ui_input", test_id="missing.input", text="x")
         check("missing test_id rejected", r.get("ok") is False)

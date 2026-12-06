@@ -1,0 +1,593 @@
+import UIKit
+import SwiftUI
+
+// Experimental semantic SwiftUI shell. Unlike the production AppKit
+// canvas shell, this backend consumes widget-tree ops and mirrors them as
+// native SwiftUI controls. MoonBit still owns the model and all effects.
+
+// MARK: - MoonBit string interop
+
+func utf16String(_ ptr: UnsafePointer<UInt16>?) -> String {
+  guard let ptr else { return "" }
+  return String(utf16CodeUnits: ptr, count: moonbitStringLen(ptr))
+}
+
+func takeMoonbitString(_ ptr: UnsafePointer<UInt16>?) -> String {
+  guard let ptr else { return "" }
+  let s = utf16String(ptr)
+  moonbit_decref(UnsafeMutablePointer(mutating: ptr))
+  return s
+}
+
+func makeMoonbitString(_ s: String) -> moonbit_string_t? {
+  let units = Array(s.utf16)
+  guard let ptr = moonbit_make_string_raw(Int32(units.count)) else { return nil }
+  for (i, u) in units.enumerated() { ptr[i] = u }
+  return ptr
+}
+
+
+// MARK: - Mirror tree
+
+final class MirrorNode: Identifiable {
+  let id: Int32
+  var parentId: Int32
+  var kind: String
+  var key: String
+  var props: [[String: Any]]
+  var text: String
+  var on: [String: Int32]
+  var children: [MirrorNode] = []
+
+  init(id: Int32, parentId: Int32, kind: String, key: String, props: [[String: Any]], text: String, on: [String: Int32]) {
+    self.id = id
+    self.parentId = parentId
+    self.kind = kind
+    self.key = key
+    self.props = props
+    self.text = text
+    self.on = on
+  }
+
+  func prop(_ type: String) -> [String: Any]? {
+    props.first { ($0["type"] as? String) == type }
+  }
+
+  func numberProp(_ type: String, default fallback: Double = 0) -> Double {
+    (prop(type)?["value"] as? NSNumber)?.doubleValue ?? fallback
+  }
+
+  func boolProp(_ type: String) -> Bool {
+    (prop(type)?["value"] as? NSNumber)?.boolValue ?? false
+  }
+
+  func stringProp(_ type: String) -> String {
+    (prop(type)?["value"] as? String) ?? ""
+  }
+
+  func colorProp(_ type: String) -> Int32? {
+    (prop(type)?["value"] as? NSNumber)?.int32Value
+  }
+
+  func sizeProp(_ type: String) -> (String, Double)? {
+    guard let size = prop(type)?["size"] as? [String: Any],
+          let kind = size["type"] as? String else { return nil }
+    return (kind, (size["value"] as? NSNumber)?.doubleValue ?? 0)
+  }
+}
+
+final class MirrorStore: ObservableObject {
+  @Published var revision = 0
+  var roots: [MirrorNode] = []
+  var nodes: [Int32: MirrorNode] = [:]
+
+  private func parseEvents(_ value: Any?) -> [String: Int32] {
+    var events: [String: Int32] = [:]
+    guard let pairs = value as? [Any] else { return events }
+    for pair in pairs {
+      guard let parts = pair as? [Any], parts.count == 2,
+            let name = parts[0] as? String,
+            let id = (parts[1] as? NSNumber)?.int32Value else { continue }
+      events[name] = id
+    }
+    return events
+  }
+
+  private func removeSubtree(_ node: MirrorNode) {
+    for child in node.children { removeSubtree(child) }
+    nodes[node.id] = nil
+  }
+
+  @discardableResult
+  func apply(_ json: String) -> Int64 {
+    guard let data = json.data(using: .utf8),
+          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let ops = root["ops"] as? [[String: Any]] else { return 0 }
+    guard (root["version"] as? NSNumber)?.intValue == 1 else { return 0 }
+
+    for op in ops {
+      guard let kind = op["op"] as? String,
+            let id = (op["id"] as? NSNumber)?.int32Value else { continue }
+      switch kind {
+      case "create":
+        let parentId = (op["parent"] as? NSNumber)?.int32Value ?? 0
+        let index = max(0, (op["index"] as? NSNumber)?.intValue ?? 0)
+        let node = MirrorNode(
+          id: id,
+          parentId: parentId,
+          kind: (op["kind"] as? String) ?? "column",
+          key: (op["key"] as? String) ?? "",
+          props: (op["props"] as? [[String: Any]]) ?? [],
+          text: (op["text"] as? String) ?? "",
+          on: parseEvents(op["on"])
+        )
+        nodes[id] = node
+        if parentId == 0 {
+          roots.insert(node, at: min(index, roots.count))
+        } else if let parent = nodes[parentId] {
+          parent.children.insert(node, at: min(index, parent.children.count))
+        }
+      case "update":
+        guard let node = nodes[id] else { continue }
+        node.props = (op["props"] as? [[String: Any]]) ?? []
+        node.text = (op["text"] as? String) ?? ""
+        node.on = parseEvents(op["on"])
+      case "remove":
+        guard let node = nodes[id] else { continue }
+        if node.parentId == 0 {
+          roots.removeAll { $0.id == id }
+        } else if let parent = nodes[node.parentId] {
+          parent.children.removeAll { $0.id == id }
+        }
+        removeSubtree(node)
+      case "move":
+        guard let node = nodes[id] else { continue }
+        let parentId = (op["parent"] as? NSNumber)?.int32Value ?? node.parentId
+        let index = max(0, (op["index"] as? NSNumber)?.intValue ?? 0)
+        if node.parentId == 0 {
+          roots.removeAll { $0.id == id }
+        } else if let oldParent = nodes[node.parentId] {
+          oldParent.children.removeAll { $0.id == id }
+        }
+        node.parentId = parentId
+        if parentId == 0 {
+          roots.insert(node, at: min(index, roots.count))
+        } else if let parent = nodes[parentId] {
+          parent.children.insert(node, at: min(index, parent.children.count))
+        }
+      default:
+        break
+      }
+    }
+    revision += 1
+    return (root["seq"] as? NSNumber)?.int64Value ?? 0
+  }
+}
+
+// MARK: - Style decoding
+
+func colorValue(_ argb: Int32) -> Color {
+  let bits = UInt32(bitPattern: argb)
+  return Color(
+    .sRGB,
+    red: Double((bits >> 16) & 0xff) / 255,
+    green: Double((bits >> 8) & 0xff) / 255,
+    blue: Double(bits & 0xff) / 255,
+    opacity: Double((bits >> 24) & 0xff) / 255
+  )
+}
+
+func colorAlpha(_ argb: Int32) -> Double {
+  Double((UInt32(bitPattern: argb) >> 24) & 0xff) / 255
+}
+
+func fontSize(_ node: MirrorNode, default fallback: Double = 15) -> CGFloat {
+  CGFloat(node.numberProp("font-size", default: fallback))
+}
+
+func commonView(_ base: AnyView, _ node: MirrorNode) -> AnyView {
+  var view = base
+  let padding = node.numberProp("padding")
+  if padding > 0 {
+    view = AnyView(view.padding(CGFloat(padding)))
+  }
+  if let bg = node.colorProp("background"), colorAlpha(bg) > 0 {
+    let radius = CGFloat(node.numberProp("corner-radius"))
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    var background = AnyView(shape.fill(colorValue(bg)))
+    if node.kind != "button", let handler = node.on["click"] {
+      // Container clicks (notably the dock mask) live behind the children:
+      // controls and selectable content above them win, empty mask closes.
+      background = AnyView(
+        background
+          .contentShape(shape)
+          .onTapGesture { sendUIEvent(handler, "") }
+      )
+    }
+    view = AnyView(view.background(background))
+  }
+
+  var width: CGFloat? = nil
+  var height: CGFloat? = nil
+  var maxWidth: CGFloat? = nil
+  var maxHeight: CGFloat? = nil
+  if let (kind, value) = node.sizeProp("width") {
+    if kind == "px" { width = CGFloat(value) }
+    if kind == "fill" { maxWidth = .infinity }
+  }
+  if let (kind, value) = node.sizeProp("height") {
+    if kind == "px" { height = CGFloat(value) }
+    if kind == "fill" { maxHeight = .infinity }
+  }
+  if width != nil || height != nil {
+    view = AnyView(view.frame(width: width, height: height, alignment: .topLeading))
+  }
+  if maxWidth != nil || maxHeight != nil {
+    view = AnyView(view.frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .topLeading))
+  }
+  let testId = node.stringProp("test-id")
+  if !testId.isEmpty {
+    view = AnyView(view.accessibilityIdentifier(testId))
+  }
+  let label = node.stringProp("accessibility-label")
+  if !label.isEmpty {
+    view = AnyView(view.accessibilityLabel(Text(label)))
+  }
+  let hint = node.stringProp("accessibility-hint")
+  if !hint.isEmpty {
+    view = AnyView(view.accessibilityHint(Text(hint)))
+  }
+  return view
+}
+
+// MARK: - SwiftUI mirror renderer
+
+struct MirrorChildren: View {
+  let node: MirrorNode
+  let revision: Int
+
+  var body: some View {
+    ForEach(node.children) { child in
+      MirrorNodeView(node: child, revision: revision)
+    }
+  }
+}
+
+struct SemanticTextField: View {
+  let node: MirrorNode
+  let revision: Int
+  @State private var text = ""
+  @State private var pendingEchoes: [String] = []
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    TextField(node.stringProp("placeholder"), text: $text)
+      .textFieldStyle(.roundedBorder)
+      .font(.system(size: fontSize(node)))
+      .focused($focused)
+      .frame(height: 36)
+      .onAppear {
+        text = node.text
+        focused = node.boolProp("focused")
+      }
+      .onSubmit {
+        if let handler = node.on["submit"] { sendUIEvent(handler, "") }
+      }
+      .onChange(of: text) { _, value in
+        if value != node.text, let handler = node.on["input"] {
+          pendingEchoes.append(value)
+          sendUIEvent(handler, value)
+        }
+      }
+      .onChange(of: revision) { _, _ in
+        // node.text is mutable class state, so keying onChange directly to it
+        // is unreliable. Each applied op batch is the authoritative sync point.
+        let value = node.text
+        if let echoIndex = pendingEchoes.lastIndex(of: value) {
+          // Acknowledged echo: discard it and every older in-flight echo.
+          pendingEchoes.removeFirst(echoIndex + 1)
+        } else if value != text {
+          // Not an acknowledgement of local echo, so this is an authoritative
+          // reset/transform. Local typing is only echo until MoonBit accepts it.
+          pendingEchoes.removeAll()
+          text = value
+        }
+      }
+      .onChange(of: node.boolProp("focused")) { _, desired in
+        if desired != focused { focused = desired }
+      }
+      .onChange(of: focused) { _, isFocused in
+        if isFocused { sendInputFocused() }
+      }
+  }
+}
+
+struct MirrorNodeView: View {
+  let node: MirrorNode
+  let revision: Int
+
+  private var content: AnyView {
+    switch node.kind {
+    case "column":
+      return AnyView(VStack(alignment: .leading, spacing: CGFloat(node.numberProp("gap"))) {
+        MirrorChildren(node: node, revision: revision)
+      })
+    case "row":
+      return AnyView(HStack(alignment: .center, spacing: CGFloat(node.numberProp("gap"))) {
+        MirrorChildren(node: node, revision: revision)
+      })
+    case "overlay":
+      return AnyView(ZStack {
+        MirrorChildren(node: node, revision: revision)
+      })
+    case "scroll":
+      let scroll = ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          MirrorChildren(node: node, revision: revision)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if node.boolProp("anchor-bottom") {
+        return AnyView(scroll.defaultScrollAnchor(.bottom))
+      }
+      return AnyView(scroll)
+    case "text":
+      return AnyView(
+        Text(node.text)
+          .font(.system(size: fontSize(node), weight: node.boolProp("bold") ? .semibold : .regular))
+          .foregroundStyle(node.colorProp("color").map(colorValue) ?? .primary)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      )
+    case "button":
+      let explicit = node.colorProp("background")
+      let transparent = explicit.map { colorAlpha($0) == 0 } ?? false
+      let background = explicit.flatMap { colorAlpha($0) > 0 ? colorValue($0) : nil } ?? Color.accentColor
+      return AnyView(
+        Button(node.text) {
+          if let handler = node.on["click"] { sendUIEvent(handler, "") }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 14))
+        .foregroundStyle(transparent ? Color.primary : Color.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(transparent ? Color.clear : background)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+      )
+    case "text-input":
+      return AnyView(SemanticTextField(node: node, revision: revision))
+    case "spacer":
+      return AnyView(Spacer())
+    case "image":
+      return AnyView(Image(systemName: "photo").frame(width: 40, height: 40))
+    default:
+      return AnyView(
+        Text(node.text.isEmpty ? node.kind : node.text)
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, minHeight: 40)
+      )
+    }
+  }
+
+  var body: some View {
+    commonView(content, node)
+  }
+}
+
+struct SemanticRootView: View {
+  @ObservedObject var store: MirrorStore
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(store.roots) { node in
+        MirrorNodeView(node: node, revision: store.revision)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .background(Color(uiColor: .systemBackground))
+    .onKeyPress(.escape) {
+      sendKey("escape")
+      return .handled
+    }
+    .onKeyPress(phases: .down) { press in
+      if press.key == KeyEquivalent("k") && press.modifiers.contains(.command) {
+        sendKey("cmd+k")
+        return .handled
+      }
+      return .ignored
+    }
+  }
+}
+
+
+// MARK: - Runtime-thread command bridge
+
+// UIKit owns the main thread on iOS, so the MoonBit runtime cannot borrow it
+// the way the macOS shell does. It runs on a dedicated thread instead. Every
+// FFI call that touches MoonBit state is marshalled through this queue and is
+// executed inside wei_shell_poll on that runtime thread. SwiftUI only posts
+// commands and applies copied JSON back on the main thread.
+enum ShellCommand {
+  case uiEvent(Int32, String)
+  case key(String)
+  case inputFocused
+  case pull((String) -> Void)
+  case ack(Int64)
+}
+
+final class MoonbitRuntime {
+  static let shared = MoonbitRuntime()
+
+  private let condition = NSCondition()
+  private var commands: [ShellCommand] = []
+  private var wakePending = false
+  private var pullPending = false
+  private var started = false
+  private var store: MirrorStore?
+
+  func start() {
+    condition.lock()
+    if started {
+      condition.unlock()
+      return
+    }
+    started = true
+    condition.unlock()
+
+    Thread.detachNewThread {
+      moonbit_init()
+      let code = wei_run()
+      NSLog("MoonBit runtime exited: \(code)")
+    }
+  }
+
+  func attach(_ store: MirrorStore) {
+    self.store = store
+    requestPull()
+  }
+
+  private func enqueueLocked(_ command: ShellCommand) {
+    commands.append(command)
+    wakePending = true
+    condition.signal()
+  }
+
+  func enqueue(_ command: ShellCommand) {
+    condition.lock()
+    enqueueLocked(command)
+    condition.unlock()
+  }
+
+  func signalWakeup() {
+    condition.lock()
+    wakePending = true
+    condition.signal()
+    condition.unlock()
+  }
+
+  func waitForCommands(timeoutMs: Int32) -> [ShellCommand] {
+    condition.lock()
+    if commands.isEmpty && !wakePending && timeoutMs != 0 {
+      if timeoutMs < 0 {
+        while commands.isEmpty && !wakePending {
+          condition.wait()
+        }
+      } else {
+        let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1000.0)
+        while commands.isEmpty && !wakePending {
+          if !condition.wait(until: deadline) { break }
+        }
+      }
+    }
+    wakePending = false
+    let pending = commands
+    commands.removeAll()
+    condition.unlock()
+    return pending
+  }
+
+  func requestPull() {
+    condition.lock()
+    guard !pullPending else {
+      condition.unlock()
+      return
+    }
+    pullPending = true
+    enqueueLocked(.pull { [weak self] json in
+      guard !json.isEmpty else { return }
+      DispatchQueue.main.async {
+        guard let self, let store = self.store else { return }
+        let seq = store.apply(json)
+        if seq > 0 { self.enqueue(.ack(seq)) }
+      }
+    })
+    condition.unlock()
+  }
+
+  private func clearPullPending() {
+    condition.lock()
+    pullPending = false
+    condition.unlock()
+  }
+
+  func execute(_ command: ShellCommand) {
+    switch command {
+    case .uiEvent(let handler, let payload):
+      guard let text = makeMoonbitString(payload) else { return }
+      deng_ui_event(handler, text)
+      moonbit_decref(text)
+    case .key(let name):
+      guard let text = makeMoonbitString(name) else { return }
+      deng_key(text)
+      moonbit_decref(text)
+    case .inputFocused:
+      deng_input_focused()
+    case .pull(let completion):
+      clearPullPending()
+      guard deng_dirty() != 0 else {
+        completion("")
+        return
+      }
+      completion(takeMoonbitString(deng_ops()))
+    case .ack(let seq):
+      deng_draw_ack(seq)
+    }
+  }
+}
+
+func sendUIEvent(_ handler: Int32, _ payload: String) {
+  MoonbitRuntime.shared.enqueue(.uiEvent(handler, payload))
+}
+
+func sendKey(_ name: String) {
+  MoonbitRuntime.shared.enqueue(.key(name))
+}
+
+func sendInputFocused() {
+  MoonbitRuntime.shared.enqueue(.inputFocused)
+}
+
+@_cdecl("wei_shell_init")
+public func wei_shell_init() -> Int32 { 0 }
+
+@_cdecl("wei_shell_poll")
+public func wei_shell_poll(_ timeoutMs: Int32) -> Int32 {
+  autoreleasepool {
+    for command in MoonbitRuntime.shared.waitForCommands(timeoutMs: timeoutMs) {
+      MoonbitRuntime.shared.execute(command)
+    }
+  }
+  return 0
+}
+
+@_cdecl("wei_shell_wakeup")
+public func wei_shell_wakeup() {
+  MoonbitRuntime.shared.signalWakeup()
+}
+
+@_cdecl("wei_shell_terminate")
+public func wei_shell_terminate() {
+  MoonbitRuntime.shared.signalWakeup()
+}
+
+// MARK: - iOS app
+
+@main
+struct WeiIOSShellApp: App {
+  @StateObject private var store = MirrorStore()
+  private let pullTimer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
+
+  init() {
+    MoonbitRuntime.shared.start()
+  }
+
+  var body: some Scene {
+    WindowGroup {
+      SemanticRootView(store: store)
+        .onAppear { MoonbitRuntime.shared.attach(store) }
+        .onReceive(pullTimer) { _ in MoonbitRuntime.shared.requestPull() }
+    }
+  }
+}

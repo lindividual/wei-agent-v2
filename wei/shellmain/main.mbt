@@ -114,7 +114,6 @@ async fn app_main() -> Unit {
         try {
           let port = @string.parse_int(port_text)
           group.spawn_bg(() => @shell.serve_debug(port))
-          println("debug bridge on 127.0.0.1:\{port}")
         } catch {
           _ => println("WEI_DEBUG_PORT is not a number: " + port_text)
         }

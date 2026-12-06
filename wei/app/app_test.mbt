@@ -35,7 +35,7 @@ test "composer refuses empty input and missing runtime completes failed send" {
   // the turn; otherwise semantic settle would wait forever.
   app.dispatch(@app.Msg::EditDraft("你好"))
   app.dispatch(@app.Msg::SubmitComposer)
-  assert_eq(app.get_model().draft, "")
+  assert_eq(app.get_model().draft, "你好")
   assert_false(app.get_model().sending)
   assert_true(app.get_model().dock_active)
   assert_eq(
@@ -628,7 +628,7 @@ test "automation click action submits through semantic id" {
   let _ = shell.ops()
   assert_true(shell.action("composer.send", "click", ""))
   let model = app.get_model()
-  assert_eq(model.draft, "")
+  assert_eq(model.draft, "整理一下")
   // The fixture has no conversation runtime. A failed send must still
   // complete the foreground turn instead of leaving settle blocked forever.
   assert_false(model.sending)

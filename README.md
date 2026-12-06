@@ -18,25 +18,43 @@ moon update
 moon fmt --check
 moon test --target native
 bash wei/shell/macos/build.sh
-python3 scripts/smoke-macos-automation.py
+python3 scripts/dengtest.py --backend macos
 ```
 
-The smoke launches the real macOS SwiftUI semantic shell with isolated `WEI_HOME`, then drives it through loopback debug JSON using only semantic automation:
+iOS Simulator validation:
+
+```bash
+bash wei/shell/ios/build.sh
+python3 scripts/dengtest.py --backend ios
+```
+
+Android compile validation:
+
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk"
+ABI=arm64-v8a bash wei/shell/android/build.sh build
+python3 scripts/dengtest.py --backend android
+```
+
+The Android runtime smoke uses a booted emulator or an already connected device. On macOS VMs without HVF (`kern.hv_support=0`) it automatically falls back to slow TCG emulation; first boot can take several minutes.
+
+The smoke launches the real semantic shell with isolated state, then drives it through loopback debug JSON using only semantic automation:
 
 - `ui_tree`
-- `ui_input` by `test_id`
-- `ui_tap` by `test_id`
-- `wait_settle`
+- `ui_input` / `ui_tap` / `ui_submit` by `test_id`
+- `wait_for` semantic conditions
+- `settle` / `wait_settle`
+- `trace_start` / `trace_stop` / `trace_replay`
 - versioned `state`
 
 No coordinates, screenshots, or live model credentials are required.
 
 ## Agent debugging
 
-Start the built macOS shell with a debug port:
+Start the built macOS shell with a debug port. Port `0` asks the OS for a free port and prints `WEI_DEBUG_ACTUAL_PORT=<port>` to stderr:
 
 ```bash
-WEI_HOME=/tmp/wei-home WEI_DEBUG_PORT=9877 \
+WEI_HOME=/tmp/wei-home WEI_DEBUG_PORT=0 \
   wei/shell/macos/WeiShell/Wei.app/Contents/MacOS/Wei
 ```
 
@@ -45,6 +63,7 @@ Example:
 ```bash
 printf '{"cmd":"ui_tree"}\n' | nc 127.0.0.1 9877
 printf '{"cmd":"ui_input","test_id":"composer.input","text":"整理一下"}\n' | nc 127.0.0.1 9877
+printf '{"cmd":"wait_for","test_id":"composer.input","text":"整理"}\n' | nc 127.0.0.1 9877
 printf '{"cmd":"wait_settle"}\n' | nc 127.0.0.1 9877
 ```
 
