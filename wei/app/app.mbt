@@ -19,6 +19,7 @@ pub(all) struct WeiApp {
   brief_latest_semantic : Ref[@kernel.BriefSurface?]
   search : @kernel.SearchService?
   provider_config : @kernel.ProviderConfig?
+  task_group : @async.TaskGroup[Unit]?
 }
 
 ///|
@@ -30,6 +31,7 @@ pub fn WeiApp::new(
   brief_agent~ : @kernel.BriefAgent? = None,
   search~ : @kernel.SearchService? = None,
   provider_config~ : @kernel.ProviderConfig? = None,
+  task_group~ : @async.TaskGroup[Unit]? = None,
 ) -> WeiApp {
   {
     canvas: @core.CanvasApp::new(AppModel::new(), update, view),
@@ -44,6 +46,7 @@ pub fn WeiApp::new(
     brief_latest_semantic: { val: None, },
     search,
     provider_config,
+    task_group,
   }
 }
 

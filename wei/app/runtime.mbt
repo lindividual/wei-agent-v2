@@ -18,6 +18,17 @@ pub fn install_root_group(group : @async.TaskGroup[Unit]) -> Unit {
 }
 
 ///|
+/// Prefer the app-owned group in tests and embedded harnesses. The process-wide
+/// fallback remains for the production shell, whose composition root predates
+/// the app value but whose lifetime is the process itself.
+fn app_task_group(app : WeiApp) -> @async.TaskGroup[Unit]? {
+  match app.task_group {
+    Some(group) => Some(group)
+    None => root_group.val
+  }
+}
+
+///|
 /// The foreground assistant may create/cancel/steer durable tasks, but only
 /// through the validated tool surface. The prompt intentionally keeps ordinary
 /// questions out of the task board.
@@ -114,7 +125,7 @@ pub fn spawn_turn(
   app : WeiApp,
   metadata~ : String = "{}",
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(() => {
         let turn_item_ids : Array[String] = []
@@ -206,7 +217,7 @@ fn spawn_brief_agent_patch(
       )
       match validation.message {
         Some(@kernel.A2uiMessage::CreateSurface(base)) =>
-          match root_group.val {
+          match app_task_group(app) {
             Some(group) => {
               if app.brief_agent_running.val {
                 app.brief_agent_pending.val = true
@@ -330,7 +341,7 @@ fn spawn_output_load(
   output : @kernel.Output,
   app : WeiApp,
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(no_wait=true, () => {
         let path = runner.root + "/" + output.path
@@ -362,7 +373,7 @@ fn spawn_workspace_load(
   rel_path : String,
   app : WeiApp,
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(no_wait=true, () => {
         let task = runner.board.storage.get_task(task_id) catch { _ => None }
@@ -405,7 +416,7 @@ fn spawn_task_detail_load(
   task_id : String,
   app : WeiApp,
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(no_wait=true, () => {
         match
@@ -433,7 +444,7 @@ fn spawn_topic_load(
   topic_id : String,
   app : WeiApp,
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(no_wait=true, () => {
         match (Some(topics.items(topic_id)) catch { _ => None }) {
@@ -460,7 +471,7 @@ fn spawn_topic_refine(
   topic_id : String,
   app : WeiApp,
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(no_wait=true, () => {
         let result = @kernel.refine_topic_tool_result(
@@ -494,7 +505,7 @@ fn spawn_topic_refine(
 /// it counts persisted Running rows, so a crashed/restarted app cannot
 /// exceed the max merely because an in-memory counter was lost.
 pub fn pump_tasks(runner : @kernel.TaskRunner, app : WeiApp) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(no_wait=true, () => {
         for ;; {
@@ -563,7 +574,7 @@ pub fn spawn_task(
   text : String,
   app : WeiApp,
 ) -> Bool {
-  match root_group.val {
+  match app_task_group(app) {
     Some(group) => {
       group.spawn_bg(() => {
         try {
