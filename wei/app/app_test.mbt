@@ -597,3 +597,18 @@ test "semantic events resolve handlers through effect-aware dispatch" {
     "任务运行时未配置，任务未创建。",
   )
 }
+
+///|
+test "semantic focus and key intents preserve modal input context" {
+  let app = make_app()
+  let shell = @app.SemanticShell::new(app)
+  shell.input_focused()
+  assert_true(app.get_model().dock_active)
+  shell.key("escape")
+  assert_false(app.get_model().dock_active)
+  app.dispatch(@app.Msg::ActivateSearch)
+  shell.input_focused()
+  assert_false(app.get_model().dock_active)
+  shell.key("cmd+k")
+  assert_true(app.get_model().search_active)
+}

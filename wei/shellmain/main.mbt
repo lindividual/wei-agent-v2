@@ -196,13 +196,13 @@ pub fn exp_submit() -> Unit {
 ///|
 #export_name("deng_key")
 pub fn exp_key(name : String) -> Unit {
-  @shell.handle_key(name)
+  @app.semantic_key(name)
 }
 
 ///|
 #export_name("deng_input_focused")
 pub fn exp_input_focused() -> Unit {
-  @shell.handle_input_focused()
+  @app.semantic_input_focused()
 }
 
 ///|
