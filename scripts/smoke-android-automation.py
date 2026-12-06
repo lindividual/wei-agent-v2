@@ -88,7 +88,7 @@ def ensure_device():
         args += ["-accel", "off", "-feature", "-HVF"]
         env["ANDROID_I_WANT_MY_TCG"] = "yes"
     proc = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    deadline = time.time() + 30
+    deadline = time.time() + (180 if tcg else 30)
     while not devices() and time.time() < deadline:
         if proc.poll() is not None:
             raise RuntimeError("emulator exited before adb device appeared")
