@@ -136,7 +136,7 @@ fn runner_tool_payload(
   name +
   "\",\"arguments\":\"" +
   arguments +
-  "\"}}]}}]}"
+  "\"}}]}}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}"
 }
 
 ///|
@@ -295,6 +295,197 @@ async test "task runner cancellation during in-flight round prevents completion"
     _ => fail("missing cancellation marker")
   }
   assert_true(marker.contains("取消"))
+}
+
+///|
+async test "task runner injects meter with cumulative usage" {
+  let root = "/tmp/wei-task-meter-test-" + @sysposix.now_ms().to_string()
+  ignore(@fs.create_dir(root)) catch {
+    _ => ()
+  }
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="计量", goal="检查 runtime meter")
+  let second_body : Ref[String] = { val: "", }
+  @async.with_task_group(group => {
+    let server = @http.Server::new(@socket.Addr::parse("127.0.0.1:0"))
+    let port = server.addr().port()
+    group.spawn_bg(no_wait=true, () => {
+      defer server.close()
+      let (conn1, _addr1) = server.accept()
+      ignore(conn1.read_request())
+      ignore(conn1.read_all().text())
+      conn1.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn1.write(runner_tool_payload("workspace_list", "{}", "call_list"))
+      conn1.end_response()
+      conn1.close()
+      let (conn2, _addr2) = server.accept()
+      ignore(conn2.read_request())
+      second_body.val = conn2.read_all().text()
+      conn2.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn2.write(
+        runner_tool_payload(
+          "finish", "{\\\"result\\\":\\\"完成\\\"}", "call_finish",
+        ),
+      )
+      conn2.end_response()
+      conn2.close()
+    })
+    let config = @kernel.ProviderConfig::new(
+      endpoint="http://127.0.0.1:" + port.to_string(),
+      api_key="test-key",
+      model="test-model",
+    )
+    let runner = @kernel.TaskRunner::new(board, config, root~, clock=fn() {
+      1000L
+    })
+    runner.run(task) catch {
+      e => fail("runner failed: " + Show::to_string(e))
+    }
+  })
+  assert_true(second_body.val.contains("[runtime] round 2"))
+  assert_true(second_body.val.contains("context 1 tokens"))
+  assert_true(second_body.val.contains("total input 1 output 1"))
+  assert_true(
+    second_body.val.contains("remaining budget input 99999 output 15999"),
+  )
+  assert_eq(board.list()[0].status, @kernel.TaskStatus::Completed)
+}
+
+///|
+async test "context reset keeps goal and memory but drops old tool details" {
+  let root = "/tmp/wei-task-reset-test-" + @sysposix.now_ms().to_string()
+  ignore(@fs.create_dir(root)) catch {
+    _ => ()
+  }
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="重置", goal="GOAL_KEEP_ME")
+  let third_body : Ref[String] = { val: "", }
+  @async.with_task_group(group => {
+    let server = @http.Server::new(@socket.Addr::parse("127.0.0.1:0"))
+    let port = server.addr().port()
+    group.spawn_bg(no_wait=true, () => {
+      defer server.close()
+      let (conn1, _addr1) = server.accept()
+      ignore(conn1.read_request())
+      ignore(conn1.read_all().text())
+      conn1.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn1.write(
+        runner_tool_payload(
+          "workspace_write", "{\\\"path\\\":\\\"notes.md\\\",\\\"content\\\":\\\"SHOULD_DROP\\\"}",
+          "call_write",
+        ),
+      )
+      conn1.end_response()
+      conn1.close()
+      let (conn2, _addr2) = server.accept()
+      ignore(conn2.read_request())
+      ignore(conn2.read_all().text())
+      conn2.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn2.write(
+        runner_tool_payload(
+          "context_reset", "{\\\"memory\\\":\\\"KEEP_MEMORY\\\"}", "call_reset",
+        ),
+      )
+      conn2.end_response()
+      conn2.close()
+      let (conn3, _addr3) = server.accept()
+      ignore(conn3.read_request())
+      third_body.val = conn3.read_all().text()
+      conn3.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn3.write(
+        runner_tool_payload(
+          "finish", "{\\\"result\\\":\\\"完成\\\"}", "call_finish",
+        ),
+      )
+      conn3.end_response()
+      conn3.close()
+    })
+    let config = @kernel.ProviderConfig::new(
+      endpoint="http://127.0.0.1:" + port.to_string(),
+      api_key="test-key",
+      model="test-model",
+    )
+    let runner = @kernel.TaskRunner::new(board, config, root~, clock=fn() {
+      1000L
+    })
+    runner.run(task) catch {
+      e => fail("runner failed: " + Show::to_string(e))
+    }
+  })
+  assert_true(third_body.val.contains("GOAL_KEEP_ME"))
+  assert_true(third_body.val.contains("KEEP_MEMORY"))
+  assert_false(third_body.val.contains("SHOULD_DROP"))
+  assert_false(third_body.val.contains("call_write"))
+  assert_false(third_body.val.contains("call_reset"))
+  assert_eq(board.list()[0].status, @kernel.TaskStatus::Completed)
+}
+
+///|
+async test "task runner stops at input token budget" {
+  let root = "/tmp/wei-task-budget-test-" + @sysposix.now_ms().to_string()
+  ignore(@fs.create_dir(root)) catch {
+    _ => ()
+  }
+  let storage = @kernel.Storage::open(":memory:")
+  let board = @kernel.TaskBoard::new(storage, clock=fn() { 1000L })
+  let task = board.create(title="预算", goal="触发预算上限")
+  @async.with_task_group(group => {
+    let server = @http.Server::new(@socket.Addr::parse("127.0.0.1:0"))
+    let port = server.addr().port()
+    group.spawn_bg(no_wait=true, () => {
+      defer server.close()
+      let (conn1, _addr1) = server.accept()
+      ignore(conn1.read_request())
+      ignore(conn1.read_all().text())
+      conn1.send_response(200, "OK", extra_headers={
+        "Content-Type": "application/json",
+      })
+      conn1.write(runner_tool_payload("workspace_list", "{}", "call_list"))
+      conn1.end_response()
+      conn1.close()
+    })
+    let config = @kernel.ProviderConfig::new(
+      endpoint="http://127.0.0.1:" + port.to_string(),
+      api_key="test-key",
+      model="test-model",
+    )
+    let budget = @kernel.TaskBudget::new(
+      max_rounds=0,
+      max_input_tokens=1L,
+      max_output_tokens=0L,
+      max_elapsed_ms=0L,
+    )
+    let runner = @kernel.TaskRunner::new(
+      board,
+      config,
+      root~,
+      clock=fn() { 1000L },
+      budget~,
+    )
+    runner.run(task) catch {
+      e => fail("runner failed: " + Show::to_string(e))
+    }
+  })
+  assert_eq(board.list()[0].status, @kernel.TaskStatus::Failed)
+  let error = @fs.read_file_to_string(
+    root + "/" + task.workspace_path + "/ERROR.txt",
+    encoding="utf8",
+  ) catch {
+    _ => fail("missing budget error")
+  }
+  assert_true(error.contains("input tokens"))
 }
 
 ///|

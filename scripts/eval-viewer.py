@@ -64,23 +64,61 @@ def render_scenario(name, d, live):
 def usage_section():
     path = os.path.join(EV, "live-last", "_usage.jsonl")
     if not os.path.exists(path): return ""
-    rows, tp, tc, tcomp = [], 0, 0, 0
+
+    # Mirrors Sources/WeiKernel/ModelPricing.swift. Values are USD per million tokens.
+    def pricing(model):
+        m = str(model or "deepseek-chat").strip().lower()
+        if m in {"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp",
+                 "deepseek-chat", "deepseek-reasoner"}:
+            return 0.30, 0.006, 1.20
+        if m == "deepseek-v4-pro":
+            return 1.32, 0.044, 3.96
+        return None
+
+    def cost(u):
+        price = pricing(u.get("model"))
+        if not price: return None
+        input_price, cached_price, output_price = price
+        prompt = max(0, u.get("prompt", 0))
+        cached = min(max(0, u.get("cached", 0)), prompt)
+        fresh = prompt - cached
+        output = max(0, u.get("completion", 0))
+        return (fresh * input_price + cached * cached_price + output * output_price) / 1_000_000
+
+    def usd(value):
+        if value is None: return "-"
+        if value <= 0: return "$0.00"
+        return f"${value:.4f}" if value < 0.01 else f"${value:.2f}"
+
+    rows, tp, tc, tcomp, total_elapsed, total_cost = [], 0, 0, 0, 0, 0.0
+    unknown_pricing = False
     for line in open(path):
         line = line.strip()
         if not line: continue
         try: u = json.loads(line)
         except Exception: continue
         p, c, comp = u.get("prompt",0), u.get("cached",0), u.get("completion",0)
+        elapsed = u.get("elapsed_ms")
+        item_cost = cost(u)
+        if item_cost is None:
+            unknown_pricing = True
+        else:
+            total_cost += item_cost
+        if isinstance(elapsed, (int, float)):
+            total_elapsed += elapsed
+            elapsed_text = f"{elapsed/1000:.1f}s"
+        else:
+            elapsed_text = "-"
         tp += p; tc += c; tcomp += comp
         rate = f"{100*c/p:.0f}%" if p else "-"
-        rows.append(f"<tr><td>{len(rows)+1}</td><td>{p:,}</td><td>{c:,}</td><td>{comp:,}</td><td>{rate}</td></tr>")
+        rows.append(f"<tr><td>{len(rows)+1}</td><td>{p:,}</td><td>{c:,}</td><td>{comp:,}</td>"
+                    f"<td>{rate}</td><td>{elapsed_text}</td><td>{usd(item_cost)}</td></tr>")
     overall = f"{100*tc/tp:.1f}%" if tp else "-"
-    money = ""
-    # DeepSeek 价目：命中 0.014/百万？—— 只展示 token 比，价格换算留给看的人
-    return f'''<div class="card"><h2>🧊 缓存命中率（本轮全部模型调用）</h2>
-<p class="big">总体：<b>{overall}</b> 命中（{tc:,} / {tp:,} prompt tokens，completion 共 {tcomp:,}）</p>
+    cost_note = "（含未知模型的未计价调用）" if unknown_pricing else ""
+    return f'''<div class="card"><h2>🧊 成本、耗时与缓存（本轮全部模型调用）</h2>
+<p class="big">估算成本：<b>{usd(total_cost)}</b>{cost_note} · 模型耗时：<b>{total_elapsed/1000:.1f}s</b> · 缓存命中：<b>{overall}</b>（{tc:,} / {tp:,} prompt tokens，completion 共 {tcomp:,}）</p>
 <details open><summary>逐次调用</summary><table class="usage">
-<tr><th>#</th><th>prompt</th><th>其中命中缓存</th><th>completion</th><th>命中率</th></tr>{"".join(rows)}
+<tr><th>#</th><th>prompt</th><th>其中命中缓存</th><th>completion</th><th>命中率</th><th>耗时</th><th>估算成本</th></tr>{"".join(rows)}
 </table></details></div>'''
 
 def main():
