@@ -83,14 +83,31 @@ def configure_avd(name):
     config = os.path.expanduser(os.path.join("~/.android/avd", name + ".avd", "config.ini"))
     if not os.path.exists(config):
         return
+    # Keep the contract device small. Semantic and native-editor behavior do
+    # not need a high-resolution Pixel 6 panel, and the smaller raster/input
+    # workload makes unaccelerated emulator validation substantially cheaper.
+    overrides = {
+        "hw.keyboard": "no",
+        "hw.lcd.width": "720",
+        "hw.lcd.height": "1280",
+        "hw.lcd.density": "320",
+        "hw.ramSize": "1024M",
+        "hw.cpu.ncore": "4",
+    }
     with open(config) as handle:
         lines = handle.readlines()
+    seen = set()
     with open(config, "w") as handle:
         for line in lines:
-            if line.startswith("hw.keyboard="):
-                handle.write("hw.keyboard=no\n")
+            key = line.split("=", 1)[0].strip()
+            if key in overrides:
+                handle.write(key + "=" + overrides[key] + "\n")
+                seen.add(key)
             else:
                 handle.write(line)
+        for key, value in overrides.items():
+            if key not in seen:
+                handle.write(key + "=" + value + "\n")
 
 
 def ensure_avd():
@@ -239,8 +256,13 @@ def node_matches(node, pattern):
 
 def wait_ui(serial, pattern, timeout=5):
     deadline = time.time() + test_timeout(timeout)
+    visible = ""
     while time.time() < deadline:
         nodes = ui_nodes(serial)
+        visible = ", ".join(
+            (node.attrib.get("text") or node.attrib.get("resource-id") or node.attrib.get("class", ""))
+            for node in nodes[:20]
+        )[:600]
         anr_wait = next((node for node in nodes if node.attrib.get("resource-id") == "android:id/aerr_wait"), None)
         if anr_wait is not None:
             tap_node(serial, anr_wait)
@@ -250,7 +272,7 @@ def wait_ui(serial, pattern, timeout=5):
             if node_matches(node, pattern):
                 return node
         time.sleep(0.3)
-    raise RuntimeError("UI element not found: " + pattern)
+    raise RuntimeError("UI element not found: " + pattern + "; visible: " + visible)
 
 
 def tap_node(serial, node):
