@@ -44,15 +44,28 @@ IOS_DEVICE_COMPILE_ONLY=1 bash wei/shell/ios/build-device.sh
 APPLE_DEVELOPMENT_TEAM=<team-id> bash wei/shell/ios/build-device.sh
 ```
 
-Android compile validation:
+Android compile and deterministic runtime validation:
 
 ```bash
 export ANDROID_HOME="$HOME/Android/Sdk"
 ABI=arm64-v8a bash wei/shell/android/build.sh build
 python3 scripts/dengtest.py --backend android
+ABI=arm64-v8a bash wei/shell/android/build.sh release
 ```
 
-The Android runtime smoke uses a booted emulator or an already connected device. On macOS VMs without HVF (`kern.hv_support=0`) it automatically falls back to slow TCG emulation; first boot can take several minutes.
+The Android runtime smoke uses a booted emulator or an already connected device selected explicitly by serial. It creates/configures a deterministic API 28 AVD when needed, disables the hardware keyboard, dismisses the keyguard, retries package installation while the emulator finishes booting, and restores the original font scale and input method. On macOS VMs without HVF (`kern.hv_support=0`) it automatically falls back to slow TCG emulation; first boot can take tens of minutes.
+
+Unsigned release compilation is part of the build gate. Signed release APKs use environment-only credentials and are never committed:
+
+```bash
+export WEI_ANDROID_KEYSTORE=/path/to/upload.keystore
+export WEI_ANDROID_KEYSTORE_PASSWORD=...
+export WEI_ANDROID_KEY_ALIAS=...
+export WEI_ANDROID_KEY_PASSWORD=...
+ABI=arm64-v8a bash wei/shell/android/build.sh release
+```
+
+The debug APK includes a test-only input method (`dev.wei.android/.TestInputMethodService`) so the smoke can drive real IME composition without depending on a Chinese keyboard bundled in the emulator image. Compose semantic test tags are exposed as uiautomator resource IDs only for automation lookup; user-facing accessibility labels are unchanged.
 
 The smoke launches the real semantic shell with isolated state, then drives it through loopback debug JSON using only semantic automation:
 
@@ -62,7 +75,7 @@ The smoke launches the real semantic shell with isolated state, then drives it t
 - `settle` / `wait_settle`
 - `trace_start` / `trace_stop` / `trace_replay`
 - versioned `state`
-- shell-owned `platform` diagnostics on iOS: safe area, keyboard inset, scene lifecycle, Dynamic Type category
+- shell-owned `platform` diagnostics on iOS and Android: safe/system-bar insets, keyboard inset and visibility, scene lifecycle, font scaling
 
 No coordinates or screenshots are required. The deterministic path needs no live model credentials; for iOS, setting `WEI_LIVE_API_KEY` additionally performs one real provider TLS roundtrip without logging or persisting the key.
 

@@ -1,6 +1,7 @@
 package dev.wei.android
 
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -12,11 +13,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.util.Locale
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private lateinit var core: WeiCore
     private lateinit var store: MirrorStore
+    private var latestInsets: WindowInsetsCompat? = null
+    private var scenePhase = "inactive"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,6 +37,12 @@ class MainActivity : ComponentActivity() {
         if (!home.exists()) home.mkdirs()
         val debugPort = if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) 9879 else -1
         core.start(home.absolutePath, debugPort)
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
+            latestInsets = insets
+            publishPlatformInfo()
+            insets
+        }
+        window.decorView.post { ViewCompat.requestApplyInsets(window.decorView) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (store.consumesBack()) {
@@ -40,6 +53,68 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        scenePhase = "active"
+        publishPlatformInfo()
+    }
+
+    override fun onPause() {
+        scenePhase = "inactive"
+        publishPlatformInfo()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        scenePhase = "background"
+        publishPlatformInfo()
+        super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        publishPlatformInfo()
+    }
+
+    private fun publishPlatformInfo() {
+        if (!::core.isInitialized) return
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        val fontScale = resources.configuration.fontScale
+        val systemBarsType = WindowInsetsCompat.Type.systemBars()
+        val imeType = WindowInsetsCompat.Type.ime()
+        val systemBars = latestInsets?.getInsets(systemBarsType)
+        val ime = latestInsets?.getInsets(imeType)
+        val keyboardVisible = latestInsets?.isVisible(imeType) == true
+
+        fun dp(px: Int): Double = px / density.toDouble()
+        val screen = JSONObject()
+            .put("width", dp(metrics.widthPixels))
+            .put("height", dp(metrics.heightPixels))
+            .put("scale", density.toDouble())
+        val safeArea = JSONObject()
+            .put("top", dp(systemBars?.top ?: 0))
+            .put("right", dp(systemBars?.right ?: 0))
+            .put("bottom", dp(systemBars?.bottom ?: 0))
+            .put("left", dp(systemBars?.left ?: 0))
+        val keyboard = JSONObject()
+            .put("visible", keyboardVisible)
+            .put("bottom_inset", if (keyboardVisible) dp(ime?.bottom ?: 0) else 0.0)
+        val root = JSONObject()
+            .put("version", 1)
+            .put("os", "android")
+            .put("scene_phase", scenePhase)
+            .put("screen", screen)
+            .put("safe_area", safeArea)
+            .put("keyboard", keyboard)
+            .put("font_scale", fontScale.toDouble())
+            .put(
+                "content_size_category",
+                "font-scale-" + String.format(Locale.US, "%.2f", fontScale),
+            )
+        core.postPlatformInfo(root.toString())
     }
 }
 

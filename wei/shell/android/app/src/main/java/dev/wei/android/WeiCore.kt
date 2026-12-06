@@ -39,6 +39,10 @@ class WeiCore(private val store: MirrorStore) {
         events.offer(Event(2, 0, "", 0))
     }
 
+    fun postPlatformInfo(json: String) {
+        events.offer(Event(5, 0, json, 0))
+    }
+
     private fun postDrawAck(seq: Long) {
         events.offer(Event(3, 0, "", seq))
     }

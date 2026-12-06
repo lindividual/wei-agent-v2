@@ -4,6 +4,9 @@ plugins {
     kotlin("plugin.compose")
 }
 
+val releaseKeystore = System.getenv("WEI_ANDROID_KEYSTORE")
+val hasReleaseSigning = !releaseKeystore.isNullOrEmpty()
+
 android {
     namespace = "dev.wei.android"
     compileSdk = 36
@@ -18,6 +21,32 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(requireNotNull(releaseKeystore))
+                storePassword = requireNotNull(System.getenv("WEI_ANDROID_KEYSTORE_PASSWORD")) {
+                    "WEI_ANDROID_KEYSTORE_PASSWORD is required when WEI_ANDROID_KEYSTORE is set"
+                }
+                keyAlias = requireNotNull(System.getenv("WEI_ANDROID_KEY_ALIAS")) {
+                    "WEI_ANDROID_KEY_ALIAS is required when WEI_ANDROID_KEYSTORE is set"
+                }
+                keyPassword = requireNotNull(System.getenv("WEI_ANDROID_KEY_PASSWORD")) {
+                    "WEI_ANDROID_KEY_PASSWORD is required when WEI_ANDROID_KEYSTORE is set"
+                }
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     compileOptions {

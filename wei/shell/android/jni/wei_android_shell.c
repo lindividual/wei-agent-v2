@@ -23,6 +23,7 @@ void deng_draw_ack(int64_t frame_seq);
 void deng_ui_event(int32_t handler_id, const uint16_t *payload);
 void deng_key(const uint16_t *name);
 void deng_input_focused(void);
+void deng_platform_info(const uint16_t *json);
 
 static JavaVM *g_vm;
 static jobject g_host;
@@ -102,6 +103,10 @@ static void dispatch_event_array(JNIEnv *env, jobjectArray arr) {
     deng_input_focused();
   } else if (type == 3) {
     deng_draw_ack((int64_t)seq);
+  } else if (type == 5) {
+    moonbit_string_t json = copy_jstring(env, payload);
+    deng_platform_info(json);
+    moonbit_decref(json);
   }
   delete_local(env, (jobject)payload);
   delete_local(env, (jobject)arr);

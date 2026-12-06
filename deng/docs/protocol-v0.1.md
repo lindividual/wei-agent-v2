@@ -88,7 +88,7 @@ debug bridge 是 loopback-only newline-delimited JSON。除底层坐标/帧命�
 
 `state` 是 versioned introspection schema，目前 `version:1`，包含 active view、dock/search/sending、draft/items/tasks/topics/outputs 计数、selection 与 output loading 状态。
 
-`platform` 是 shell-owned diagnostics schema，不从 MoonBit layout/model 推断。iOS v1 包含 `os`、`scene_phase`、`content_size_category`、`screen`（width/height/scale）、`safe_area`（top/bottom/left/right）与 `keyboard`（visible/bottom_inset）。safe area、软件键盘、生命周期和 Dynamic Type 是平台事实；backend 必须原样上报，产品逻辑不得反向猜这些值。
+`platform` 是 shell-owned diagnostics schema，不从 MoonBit layout/model 推断。v1 包含 `os`、`scene_phase`、`screen`（width/height/scale）、`safe_area`（top/bottom/left/right）与 `keyboard`（visible/bottom_inset）；iOS 用 `content_size_category` 上报 Dynamic Type category，Android 用 `font_scale` 上报系统字体比例并保留派生的 category 诊断。safe/system-bar insets、软件键盘、生命周期和字体缩放是平台事实；backend 必须原样上报，产品逻辑不得反向猜这些值。
 
 ## Controlled text input contract v1
 

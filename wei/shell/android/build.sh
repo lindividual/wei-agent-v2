@@ -78,10 +78,16 @@ exec "$TOOLCHAIN/bin/clang" --target="$TRIPLE$API" -fPIC -I"$ROOT/$SQLITE_DIR" "
 EOF
 chmod +x "$CCWRAP"
 
+MOON_BUILD_TYPE=debug
+MOON_RELEASE_ARGS=()
+if [ "$MODE" = release ]; then
+  MOON_BUILD_TYPE=release
+  MOON_RELEASE_ARGS+=(--release)
+fi
 PATH="$HOME/.moon/bin:$HOME/.local/bin:$PATH" \
 MOON_CC="$CCWRAP" \
 MOON_AR="$AR" \
-moon build -q --target native --target-dir "$OUT/moon" wei/shellmain
+moon build -q --target native --target-dir "$OUT/moon" "${MOON_RELEASE_ARGS[@]}" wei/shellmain
 
 "$CLANG" -fPIC -O2 \
   -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS5 -DSQLITE_OMIT_LOAD_EXTENSION \
@@ -90,7 +96,7 @@ moon build -q --target native --target-dir "$OUT/moon" wei/shellmain
   -c wei/shell/android/jni/wei_android_shell.c -o "$OUT/obj/wei_android_shell.o"
 "$CLANG" -shared -O2 -o "$OUT/lib/$ABI/libwei_core.so" \
   "$OUT/obj/wei_android_shell.o" \
-  "$OUT/moon/native/debug/build/wei/agent/shellmain/shellmain.a" \
+  "$OUT/moon/native/$MOON_BUILD_TYPE/build/wei/agent/shellmain/shellmain.a" \
   "$OUT/obj/sqlite3.o" \
   -llog -ldl -lm
 
@@ -127,12 +133,28 @@ EOF
   GRADLE_ARGS+=(--init-script "$ROOT/$OUT/gradle-mirror.init.gradle")
 fi
 
-"$GRADLE" -p wei/shell/android --no-daemon "${GRADLE_ARGS[@]}" :app:assembleDebug
-cp wei/shell/android/app/build/outputs/apk/debug/app-debug.apk "$APK"
+GRADLE_TASK=":app:assembleDebug"
+APK_SOURCE="wei/shell/android/app/build/outputs/apk/debug/app-debug.apk"
+if [ "$MODE" = release ]; then
+  GRADLE_TASK=":app:assembleRelease"
+  APK="$OUT/wei-android-release.apk"
+  if [ -n "${WEI_ANDROID_KEYSTORE:-}" ]; then
+    APK_SOURCE="wei/shell/android/app/build/outputs/apk/release/app-release.apk"
+  else
+    APK_SOURCE="wei/shell/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+  fi
+fi
+
+"$GRADLE" -p wei/shell/android --no-daemon "${GRADLE_ARGS[@]}" "$GRADLE_TASK"
+if [ ! -f "$APK_SOURCE" ]; then
+  echo "error: expected APK missing: $APK_SOURCE" >&2
+  exit 1
+fi
+cp "$APK_SOURCE" "$APK"
 echo "built: $APK"
 
 case "$MODE" in
-  build) ;;
+  build|release) ;;
   install|launch)
     "$ANDROID_HOME/platform-tools/adb" wait-for-device
     for _ in $(seq 1 60); do
