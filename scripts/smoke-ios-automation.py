@@ -53,12 +53,12 @@ def ensure_booted_device():
     for runtime_devices in devices.values():
         for device in runtime_devices:
             if device.get("state") == "Booted":
-                return
+                return device["udid"]
     for runtime_devices in devices.values():
         for device in runtime_devices:
             if device.get("isAvailable") and "iPhone" in device.get("name", ""):
                 run(["xcrun", "simctl", "boot", device["udid"]])
-                return
+                return device["udid"]
     raise RuntimeError("no available iPhone simulator")
 
 
@@ -81,16 +81,16 @@ def main():
         if not cond:
             failures.append(name)
 
-    ensure_booted_device()
-    run(["xcrun", "simctl", "ui", "booted", "content_size", "large"], check=False)
-    run(["xcrun", "simctl", "uninstall", "booted", BUNDLE], check=False)
-    run(["xcrun", "simctl", "install", "booted", APP])
+    device = ensure_booted_device()
+    run(["xcrun", "simctl", "ui", device, "content_size", "large"], check=False)
+    run(["xcrun", "simctl", "uninstall", device, BUNDLE], check=False)
+    run(["xcrun", "simctl", "install", device, APP])
     live_key = os.environ.get("WEI_LIVE_API_KEY", "")
     env = dict(os.environ)
     env[f"SIMCTL_CHILD_WEI_DEBUG_PORT"] = str(PORT)
     if live_key:
         env["SIMCTL_CHILD_WEI_API_KEY"] = live_key
-    launched = run(["xcrun", "simctl", "launch", "booted", BUNDLE], env=env, check=False)
+    launched = run(["xcrun", "simctl", "launch", device, BUNDLE], env=env, check=False)
     try:
         check("simulator app launch", launched.returncode == 0, launched.stdout)
         bridge = Bridge(connect())
@@ -178,7 +178,7 @@ def main():
                 time.sleep(0.2)
             check("missing-runtime send completes", not final_state.get("sending", True), repr(final_state))
             check("unsent draft restored", final_state.get("draft_len") == len(text), repr(final_state))
-        run(["xcrun", "simctl", "ui", "booted", "content_size", "accessibility-extra-extra-extra-large"], check=False)
+        run(["xcrun", "simctl", "ui", device, "content_size", "accessibility-extra-extra-extra-large"], check=False)
         dynamic_platform = {}
         dynamic_deadline = time.time() + 4
         while time.time() < dynamic_deadline:
@@ -188,11 +188,11 @@ def main():
             time.sleep(0.1)
         check("dynamic type category reaches shell", dynamic_platform.get("content_size_category") == "accessibility-extra-extra-extra-large", repr(dynamic_platform))
         check("app survives accessibility text size", bridge.cmd(cmd="ui_tree").get("ok") is True)
-        run(["xcrun", "simctl", "ui", "booted", "content_size", "large"], check=False)
-        safari = run(["xcrun", "simctl", "launch", "booted", "com.apple.mobilesafari"], check=False)
+        run(["xcrun", "simctl", "ui", device, "content_size", "large"], check=False)
+        safari = run(["xcrun", "simctl", "launch", device, "com.apple.mobilesafari"], check=False)
         check("lifecycle backgrounding app", safari.returncode == 0, safari.stdout)
         time.sleep(0.5)
-        relaunch = run(["xcrun", "simctl", "launch", "booted", BUNDLE], env=env, check=False)
+        relaunch = run(["xcrun", "simctl", "launch", device, BUNDLE], env=env, check=False)
         check("lifecycle foreground relaunch", relaunch.returncode == 0, relaunch.stdout)
         lifecycle_platform = {}
         lifecycle_deadline = time.time() + 5
@@ -202,13 +202,13 @@ def main():
                 break
             time.sleep(0.1)
         check("lifecycle resume publishes active scene", lifecycle_platform.get("scene_phase") == "active", repr(lifecycle_platform))
-        run(["xcrun", "simctl", "terminate", "booted", "com.apple.mobilesafari"], check=False)
+        run(["xcrun", "simctl", "terminate", device, "com.apple.mobilesafari"], check=False)
         missing = bridge.cmd(cmd="ui_input", test_id="missing.input", text="x")
         check("missing test_id rejected", missing.get("ok") is False)
     finally:
-        run(["xcrun", "simctl", "ui", "booted", "content_size", "large"], check=False)
-        run(["xcrun", "simctl", "terminate", "booted", "com.apple.mobilesafari"], check=False)
-        run(["xcrun", "simctl", "terminate", "booted", BUNDLE], check=False)
+        run(["xcrun", "simctl", "ui", device, "content_size", "large"], check=False)
+        run(["xcrun", "simctl", "terminate", device, "com.apple.mobilesafari"], check=False)
+        run(["xcrun", "simctl", "terminate", device, BUNDLE], check=False)
 
     if failures:
         print("FAILED: " + ", ".join(failures))
