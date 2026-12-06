@@ -268,7 +268,9 @@ private fun SemanticInput(store: MirrorStore, node: MirrorStore.MirrorNode, modi
             repeat(echoIndex + 1) { pendingEchoes.removeAt(0) }
         } else if (localValue.text != node.text) {
             pendingEchoes.clear()
-            localValue = TextFieldValue(node.text, selection = TextRange(node.text.length))
+            if (localValue.composition == null) {
+                localValue = TextFieldValue(node.text, selection = TextRange(node.text.length))
+            }
         }
     }
     val focusRequester = remember(node.id) { FocusRequester() }
