@@ -84,8 +84,21 @@ def avd_name():
     return "wei-test-api28-" + ABI
 
 
-def configure_avd(name):
-    config = os.path.expanduser(os.path.join("~/.android/avd", name + ".avd", "config.ini"))
+def avd_entries():
+    result = run([AVDMANAGER, "list", "avd"], check=False)
+    entries = {}
+    current_name = None
+    for line in result.stdout.splitlines():
+        text = line.strip()
+        if text.startswith("Name: "):
+            current_name = text.split(": ", 1)[1]
+        elif current_name and text.startswith("Path: "):
+            entries[current_name] = text.split(": ", 1)[1]
+    return result.stdout, entries
+
+
+def configure_avd(name, avd_path):
+    config = os.path.join(avd_path, "config.ini")
     if not os.path.exists(config):
         return
     # Keep the contract device small. Semantic and native-editor behavior do
@@ -116,11 +129,10 @@ def configure_avd(name):
 
 
 def ensure_avd():
-    result = run([AVDMANAGER, "list", "avd"], check=False)
     name = avd_name()
-    avd_ini = os.path.expanduser(os.path.join("~/.android/avd", name + ".ini"))
-    if ("Name: " + name) in result.stdout and os.path.exists(avd_ini):
-        configure_avd(name)
+    _listing, entries = avd_entries()
+    if name in entries and os.path.isdir(entries[name]):
+        configure_avd(name, entries[name])
         return name
     image_abi = "arm64-v8a" if ABI == "arm64-v8a" else "x86_64"
     image = f"system-images;android-28;default;{image_abi}"
@@ -128,19 +140,20 @@ def ensure_avd():
         [AVDMANAGER, "create", "avd", "-f", "-n", name, "-k", image, "-d", "pixel"],
         input="no\n", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
-    avd_ini = os.path.expanduser(os.path.join("~/.android/avd", name + ".ini"))
-    created = run([AVDMANAGER, "list", "avd"], check=False)
-    avd_dir = os.path.dirname(avd_ini)
+    created_listing, created_entries = avd_entries()
+    avd_path = created_entries.get(name)
+    avd_dir = avd_path or os.path.expanduser(os.path.join("~/.android/avd", name + ".avd"))
     files = "missing"
     if os.path.isdir(avd_dir):
         files = "\n".join(sorted(os.listdir(avd_dir)))
-    if create.returncode != 0 or not os.path.exists(avd_ini):
+    valid = bool(avd_path) and os.path.exists(os.path.join(avd_path, "config.ini"))
+    if not valid:
         raise RuntimeError(
             "avdmanager create failed; install emulator system image " + image + ": "
-            + create.stdout + "\navdmanager list: " + created.stdout[-2000:]
+            + create.stdout + "\navdmanager list: " + created_listing[-2000:]
             + "\n" + avd_dir + ":\n" + files
         )
-    configure_avd(name)
+    configure_avd(name, avd_path)
     return name
 
 
@@ -216,9 +229,11 @@ def prepare_booted_device(serial, timeout=180, proc=None):
 
 
 def snapshot_path(name):
-    return os.path.expanduser(os.path.join(
-        "~/.android/avd", name + ".avd", "snapshots", "default_boot", "ram.bin",
-    ))
+    _listing, entries = avd_entries()
+    avd_path = entries.get(name)
+    if not avd_path:
+        return ""
+    return os.path.join(avd_path, "snapshots", "default_boot", "ram.bin")
 
 
 def ensure_device():
