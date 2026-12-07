@@ -3,11 +3,41 @@
 /// model may inspect and edit only that workspace through explicit tools.
 /// RESULT.md is written by the runtime, not merely claimed by the model,
 /// and then promoted into the outputs projection.
+
+///|
+/// Host-enforced outer bounds for one task execution. They are resource
+/// budgets, not a prescribed workflow: the model sees what remains and
+/// decides how to allocate it. A non-positive limit means unlimited.
+#derive(Eq, Debug)
+pub(all) struct TaskBudget {
+  max_rounds : Int32
+  max_input_tokens : Int64
+  max_output_tokens : Int64
+  max_elapsed_ms : Int64
+}
+
+///|
+pub fn TaskBudget::new(
+  max_rounds~ : Int32 = 100,
+  max_input_tokens~ : Int64 = 100000L,
+  max_output_tokens~ : Int64 = 16000L,
+  max_elapsed_ms~ : Int64 = 1200000L,
+) -> TaskBudget {
+  { max_rounds, max_input_tokens, max_output_tokens, max_elapsed_ms, }
+}
+
+///|
+pub fn TaskBudget::default() -> TaskBudget {
+  TaskBudget::new()
+}
+
+///|
 pub(all) struct TaskRunner {
   board : TaskBoard
   config : ProviderConfig
   root : String
   clock : () -> Int64
+  budget : TaskBudget
 }
 
 ///|
@@ -16,8 +46,9 @@ pub fn TaskRunner::new(
   config : ProviderConfig,
   root~ : String,
   clock~ : () -> Int64,
+  budget~ : TaskBudget = TaskBudget::default(),
 ) -> TaskRunner {
-  { board, config, root, clock, }
+  { board, config, root, clock, budget, }
 }
 
 ///|
@@ -139,6 +170,18 @@ fn tool_schema() -> Array[Json] {
         "parameters": Json::object({
           "type": "object",
           "properties": Json::object({}),
+        }),
+      }),
+    }),
+    Json::object({
+      "type": "function",
+      "function": Json::object({
+        "name": "context_reset",
+        "description": "Replace the task's working context with the memory you provide. Use only as the sole tool call in a round; the original goal and future runtime meter/budget lines are kept, but all prior tool results and conversation details are dropped, so preserve every still-relevant fact in memory.",
+        "parameters": Json::object({
+          "type": "object",
+          "properties": Json::object({ "memory": string_schema }),
+          "required": Json::array(["memory"]),
         }),
       }),
     }),
@@ -285,6 +328,14 @@ fn execute_workspace_tool(
       index_output(storage, output, body)
       ("ok output_id=" + output.id, false, "")
     }
+    "context_reset" => {
+      let memory = json_field(args, "memory")
+      if memory.trim(chars=" \t\r\n") == "" {
+        ("error: memory must not be empty", false, "")
+      } else {
+        ("ok", false, "")
+      }
+    }
     "finish" => {
       let result = json_field(args, "result")
       if result.trim(chars=" \t\r\n") == "" {
@@ -370,26 +421,146 @@ fn steer_steps(storage : Storage, task_id : String) -> Array[TaskStep] noraise {
 }
 
 ///|
+fn positive_remaining(limit : Int64, used : Int64) -> String {
+  if limit <= 0L {
+    return "unlimited"
+  }
+  let left = limit - used
+  if left <= 0L {
+    "0"
+  } else {
+    left.to_string()
+  }
+}
+
+///|
+fn positive_remaining_rounds(limit : Int32, round : Int32) -> String {
+  if limit <= 0 {
+    return "unlimited"
+  }
+  let left = limit - round + 1
+  if left <= 0 {
+    "0"
+  } else {
+    left.to_string()
+  }
+}
+
+///|
+/// Model-visible meter. It reports facts only; what to do about them is
+/// deliberately left to the model, while the runtime enforces the hard cap.
+fn runtime_meter_line(
+  round : Int32,
+  last_context_tokens : Int64,
+  total_input_tokens : Int64,
+  total_output_tokens : Int64,
+  started_at_ms : Int64,
+  now_ms : Int64,
+  budget : TaskBudget,
+) -> String {
+  let elapsed_ms = if now_ms > started_at_ms {
+    now_ms - started_at_ms
+  } else {
+    0L
+  }
+  let elapsed_s = elapsed_ms / 1000L
+  let remaining_time = if budget.max_elapsed_ms <= 0L {
+    "unlimited"
+  } else {
+    positive_remaining(budget.max_elapsed_ms / 1000L, elapsed_s) + "s"
+  }
+  "[runtime] round " +
+  round.to_string() +
+  " | context " +
+  last_context_tokens.to_string() +
+  " tokens | total input " +
+  total_input_tokens.to_string() +
+  " output " +
+  total_output_tokens.to_string() +
+  " | elapsed " +
+  elapsed_s.to_string() +
+  "s | remaining budget input " +
+  positive_remaining(budget.max_input_tokens, total_input_tokens) +
+  " output " +
+  positive_remaining(budget.max_output_tokens, total_output_tokens) +
+  " time " +
+  remaining_time +
+  " rounds " +
+  positive_remaining_rounds(budget.max_rounds, round)
+}
+
+///|
+fn budget_stop_reason(
+  round : Int32,
+  total_input_tokens : Int64,
+  total_output_tokens : Int64,
+  started_at_ms : Int64,
+  now_ms : Int64,
+  budget : TaskBudget,
+) -> String {
+  if budget.max_rounds > 0 && round > budget.max_rounds {
+    return "task budget exhausted: rounds"
+  }
+  if budget.max_input_tokens > 0L &&
+    total_input_tokens >= budget.max_input_tokens {
+    return "task budget exhausted: input tokens"
+  }
+  if budget.max_output_tokens > 0L &&
+    total_output_tokens >= budget.max_output_tokens {
+    return "task budget exhausted: output tokens"
+  }
+  if budget.max_elapsed_ms > 0L &&
+    now_ms - started_at_ms >= budget.max_elapsed_ms {
+    return "task budget exhausted: elapsed time"
+  }
+  ""
+}
+
+///|
+fn initial_workspace_messages(goal : String) -> Array[Json] {
+  [
+    Json::object({
+      "role": "system",
+      "content": "你是一个任务执行代理。只能使用提供的 workspace 工具读写任务目录。先检查 BRIEF.md；需要中间文件时写入 workspace；交付给用户的重要附属文件必须用 workspace_promote 显式提升；完成后必须调用 finish，result 是最终 Markdown。不要声称已写入未实际写入的文件。用户可能在执行中插话；新的用户插话必须纳入后续工作。执行中每轮会出现 [runtime] 行：它只报告上下文、token、耗时和剩余预算，不规定工作方式；如何分配这些预算由你决定。context_reset 可以把旧执行上下文替换为你选择保留的工作记忆；是否以及何时使用由你决定。",
+    }),
+    Json::object({ "role": "user", "content": goal }),
+  ]
+}
+
+///|
 async fn run_workspace_agent(
   config : ProviderConfig,
   storage : Storage,
   clock : () -> Int64,
+  budget : TaskBudget,
   task : Task,
   workspace : String,
 ) -> AgentOutcome noraise {
-  let messages : Array[Json] = [
-    Json::object({
-      "role": "system",
-      "content": "你是一个任务执行代理。只能使用提供的 workspace 工具读写任务目录。先检查 BRIEF.md；需要中间文件时写入 workspace；交付给用户的重要附属文件必须用 workspace_promote 显式提升；完成后必须调用 finish，result 是最终 Markdown。不要声称已写入未实际写入的文件。用户可能在执行中插话；新的用户插话必须纳入后续工作。",
-    }),
-    Json::object({ "role": "user", "content": task.goal }),
-  ]
+  let mut messages = initial_workspace_messages(task.goal)
   let tools = tool_schema()
+  let started_at_ms = clock()
   let mut final_result = ""
   let mut seen_steers = 0
-  for round = 1; round <= 8 && final_result == ""; round = round + 1 {
+  let mut round = 0
+  let mut last_context_tokens = 0L
+  let mut total_input_tokens = 0L
+  let mut total_output_tokens = 0L
+  let mut stopped_reason = ""
+  while final_result == "" && stopped_reason == "" {
+    round = round + 1
     if task_is_cancelled(storage, task.id) {
       return { result: "", error: "", cancelled: true, }
+    }
+    stopped_reason = budget_stop_reason(
+      round,
+      total_input_tokens,
+      total_output_tokens,
+      started_at_ms,
+      clock(),
+      budget,
+    )
+    if stopped_reason != "" {
+      break
     }
     let steers = steer_steps(storage, task.id)
     if steers.length() > seen_steers {
@@ -403,9 +574,27 @@ async fn run_workspace_agent(
       }
       seen_steers = steers.length()
     }
+    messages.push(
+      Json::object({
+        "role": "user",
+        "content": runtime_meter_line(
+          round,
+          last_context_tokens,
+          total_input_tokens,
+          total_output_tokens,
+          started_at_ms,
+          clock(),
+          budget,
+        ),
+      }),
+    )
     let completion = chat_completion(config, messages, tools) catch {
       e => return { result: "", error: Show::to_string(e), cancelled: false, }
     }
+    last_context_tokens = completion.input_tokens.to_int64()
+    total_input_tokens = total_input_tokens + completion.input_tokens.to_int64()
+    total_output_tokens = total_output_tokens +
+      completion.output_tokens.to_int64()
     if completion.tool_calls.length() == 0 {
       final_result = completion.content
       break
@@ -422,22 +611,40 @@ async fn run_workspace_agent(
         "tool",
         call.name + " " + call.arguments + " → " + tool_result,
       )
-      messages.push(
-        Json::object({
-          "role": "tool",
-          "tool_call_id": call.id,
-          "content": tool_result,
-        }),
-      )
+      let reset_context = completion.tool_calls.length() == 1 &&
+        call.name == "context_reset" &&
+        tool_result == "ok"
+      if reset_context {
+        let memory = json_field(parse_tool_arguments(call.arguments), "memory")
+        messages = initial_workspace_messages(task.goal)
+        messages.push(
+          Json::object({
+            "role": "user",
+            "content": "你已选择重置执行上下文。以下是你保留的工作记忆；原始任务目标仍在上方。\n" +
+            memory,
+          }),
+        )
+      } else {
+        messages.push(
+          Json::object({
+            "role": "tool",
+            "tool_call_id": call.id,
+            "content": tool_result,
+          }),
+        )
+      }
       if finished {
         final_result = final
       }
     }
   }
+  if stopped_reason != "" {
+    return { result: "", error: stopped_reason, cancelled: false, }
+  }
   if final_result.trim(chars=" \t\r\n") == "" {
     return {
       result: "",
-      error: "task agent did not finish within 8 rounds",
+      error: "task agent did not finish before its budget was exhausted",
       cancelled: false,
     }
   }
@@ -468,6 +675,7 @@ pub async fn TaskRunner::run(
     self.config,
     storage,
     self.clock,
+    self.budget,
     task,
     workspace,
   )
