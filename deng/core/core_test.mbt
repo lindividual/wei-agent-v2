@@ -157,6 +157,16 @@ test "handler registrations disappear with removed instances" {
 }
 
 ///|
+test "visual presentation props serialize" {
+  let blur = @core.prop_json(@core.Prop::BackdropBlur(18.0)).stringify()
+  let fade = @core.prop_json(@core.Prop::FadeTransition(true)).stringify()
+  assert_true(blur.contains("\"backdrop-blur\""))
+  assert_true(blur.contains("18"))
+  assert_true(fade.contains("\"fade-transition\""))
+  assert_true(fade.contains("true"))
+}
+
+///|
 test "keyed siblings reorder with move instead of recreate" {
   let reconciler : @core.Reconciler[TestMsg] = @core.Reconciler::new()
   let a = @core.button("A", TestMsg::Inc).keyed("a")

@@ -116,6 +116,8 @@ fn dock_layer(model : AppModel) -> @core.Node[Msg] {
       @core.Prop::Width(@core.Size::Fill),
       @core.Prop::Height(@core.Size::Fill),
       @core.Prop::Background(mask_color),
+      @core.Prop::BackdropBlur(18.0),
+      @core.Prop::FadeTransition(true),
     ],
   )
   |> with_mask_tap

@@ -20,7 +20,7 @@ Deng 的权威 UI 模型是 **semantic tree**。平台 shell 只镜像这棵树�
 - `role`：语义角色，供 agent 与 accessibility 共用
 - `accessibility-label` / `accessibility-hint`：面向 assistive tooling 与自动化
 - `semantic-state`：业务状态投影，如 `selected`、`disabled`、`loading`
-- `props`：尺寸、颜色、placeholder、value、focused 等渲染/编辑属性
+- `props`：尺寸、颜色、placeholder、value、focused 等渲染/编辑属性；`backdrop-blur` 与 `fade-transition` 是呈现提示，backend 可用平台材质/原生 transition 实现，不能改变语义状态
 - `events`：`click`、`input`、`submit`
 
 `key` 与 `test_id` 不得混用：`key` 可随局部列表结构调整，`test_id` 必须跨重构稳定。

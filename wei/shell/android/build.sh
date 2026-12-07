@@ -79,15 +79,15 @@ EOF
 chmod +x "$CCWRAP"
 
 MOON_BUILD_TYPE=debug
-MOON_RELEASE_ARGS=()
+set -- wei/shellmain
 if [ "$MODE" = release ]; then
   MOON_BUILD_TYPE=release
-  MOON_RELEASE_ARGS+=(--release)
+  set -- --release "$@"
 fi
 PATH="$HOME/.moon/bin:$HOME/.local/bin:$PATH" \
 MOON_CC="$CCWRAP" \
 MOON_AR="$AR" \
-moon build -q --target native --target-dir "$OUT/moon" "${MOON_RELEASE_ARGS[@]}" wei/shellmain
+moon build -q --target native --target-dir "$OUT/moon" "$@"
 
 "$CLANG" -fPIC -O2 \
   -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS5 -DSQLITE_OMIT_LOAD_EXTENSION \
@@ -114,7 +114,6 @@ if [ ! -x "$GRADLE" ]; then
   unzip -q -o "$GRADLE_DIR/gradle.zip" -d "$GRADLE_DIR"
 fi
 
-GRADLE_ARGS=()
 if [ -n "${MAVEN_MIRROR_URL:-}" ]; then
   cat > "$ROOT/$OUT/gradle-mirror.init.gradle" <<'EOF'
 settingsEvaluated { settings ->
@@ -130,7 +129,6 @@ settingsEvaluated { settings ->
     settings.dependencyResolutionManagement.repositories.mavenCentral()
 }
 EOF
-  GRADLE_ARGS+=(--init-script "$ROOT/$OUT/gradle-mirror.init.gradle")
 fi
 
 GRADLE_TASK=":app:assembleDebug"
@@ -145,7 +143,12 @@ if [ "$MODE" = release ]; then
   fi
 fi
 
-"$GRADLE" -p wei/shell/android --no-daemon "${GRADLE_ARGS[@]}" "$GRADLE_TASK"
+if [ -n "${MAVEN_MIRROR_URL:-}" ]; then
+  "$GRADLE" -p wei/shell/android --no-daemon \
+    --init-script "$ROOT/$OUT/gradle-mirror.init.gradle" "$GRADLE_TASK"
+else
+  "$GRADLE" -p wei/shell/android --no-daemon "$GRADLE_TASK"
+fi
 if [ ! -f "$APK_SOURCE" ]; then
   echo "error: expected APK missing: $APK_SOURCE" >&2
   exit 1

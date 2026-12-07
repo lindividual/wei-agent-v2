@@ -45,6 +45,13 @@ pub(all) enum Prop {
   Placeholder(String)
   Value(String)
   CornerRadius(Double)
+  /// Strength hint for blurring content behind this node's background.
+  /// Backends may map the continuous value to a platform material when
+  /// exact radius control is not available.
+  BackdropBlur(Double)
+  /// Opts insertion and removal of this node into a short opacity fade.
+  /// This is presentation metadata, not model state.
+  FadeTransition(Bool)
   /// Declarative focus: the view derives it from the model, the shell
   /// applies it to the native overlay. Idempotent by construction.
   Focused(Bool)
