@@ -53,7 +53,7 @@ python3 scripts/dengtest.py --backend android
 ABI=arm64-v8a bash wei/shell/android/build.sh release
 ```
 
-The Android runtime smoke uses a booted emulator or an already connected device selected explicitly by serial. It creates/configures a deterministic API 28 AVD when needed, disables the hardware keyboard, dismisses the keyguard, retries package installation while the emulator finishes booting, and restores the original font scale and input method. On macOS VMs without HVF (`kern.hv_support=0`) it automatically falls back to slow TCG emulation; first boot can take tens of minutes.
+The Android runtime smoke uses a booted emulator or an already connected device selected explicitly by serial. It creates/configures a deterministic low-resolution API 28 AVD when needed, disables the hardware keyboard/cameras, lowers emulator vsync, batches device setup, skips unchanged APK installation by hash, dismisses the keyguard, retries package installation while the emulator finishes booting, and restores the original font scale and input method. On macOS VMs without HVF (`kern.hv_support=0`) it falls back to slow TCG emulation and automatically reuses a quick-boot snapshot after the first boot; first boot can still take tens of minutes. CI runs the same runtime smoke on a KVM-backed x86_64 Linux emulator; Linux is only the emulator host here, not a product-platform priority. `WEI_ANDROID_SNAPSHOT=off` disables quick-boot snapshot use, `WEI_ANDROID_SNAPSHOT=save` refreshes it at shutdown, and `WEI_ANDROID_GPU=<mode>` overrides the emulator GPU backend for local performance debugging.
 
 Unsigned release compilation is part of the build gate. Signed release APKs use environment-only credentials and are never committed:
 

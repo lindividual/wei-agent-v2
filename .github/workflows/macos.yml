@@ -101,6 +101,7 @@ jobs:
 
       - name: Install pinned Android build inputs
         run: |
+          ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"; fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
