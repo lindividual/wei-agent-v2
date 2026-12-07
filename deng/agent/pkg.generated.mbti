@@ -1,0 +1,208 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "wei/deng/agent"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn assemble(Array[Section]) -> Assembled
+
+pub fn encode_request(model~ : String, Array[Message], tools? : Array[@json.Json], stream? : Bool, max_tokens? : Int32, temperature? : Double?) -> @json.Json
+
+pub fn estimate_messages(Array[Message]) -> Int32
+
+pub fn estimate_tokens(String) -> Int32
+
+pub fn fit_history(Array[Message], Int32) -> Array[Message]
+
+pub fn history_window(Int32, Int32) -> Int32
+
+pub fn message_json(Message) -> @json.Json
+
+pub fn parse_completion(@json.Json) -> Result[ModelTurn, String]
+
+pub async fn run(Engine, Array[Action], Toolset, async (Array[Message], Array[@json.Json]) -> ModelTurn, async (ToolCall) -> (Bool, String)) -> Outcome
+
+pub fn truncate_chars(String, Int32) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Action {
+  CallModel
+  RunTool(ToolCall)
+  End(Outcome)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Assembled {
+  system : String
+  context : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Completion {
+  TextIsFinal
+  ReplyTool(String)
+  FinishTool(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EndReason {
+  Answered
+  Silent
+  MaxTurns
+  Failed(String)
+  Rejected(String)
+}
+
+pub(all) struct Engine {
+  policy : Policy
+  messages : Array[Message]
+  pending : Array[ToolCall]
+  mut turn : Int32
+  mut nudged : Bool
+  mut final_text : String
+  mut answered : Bool
+  mut usage : Usage
+  executed : Array[String]
+  mut ended : Bool
+  mut round_ok : Int32
+  inbox : Array[String]
+}
+pub fn Engine::begin(Policy, system~ : String, history? : Array[Message], context? : String, input? : String) -> (Self, Array[Action])
+pub fn Engine::fail(Self, String) -> Array[Action]
+pub fn Engine::on_model(Self, ModelTurn, Toolset) -> Array[Action]
+pub fn Engine::on_tool_result(Self, String, Bool, String) -> Array[Action]
+pub fn Engine::outcome(Self, EndReason) -> Outcome
+pub fn Engine::steer(Self, String) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Idempotency {
+  Pure
+  ContentAddressed
+  Once
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Message {
+  role : Role
+  content : String
+  tool_calls : Array[ToolCall]
+  tool_call_id : String
+  reasoning : String
+}
+pub fn Message::text(Role, String) -> Self
+pub fn Message::tool_result(String, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ModelTurn {
+  text : String
+  reasoning : String
+  calls : Array[ToolCall]
+  usage : Usage
+  finish_reason : String
+}
+pub fn ModelTurn::text_only(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Outcome {
+  reason : EndReason
+  text : String
+  usage : Usage
+  executed : Array[String]
+  turns : Int32
+}
+
+pub(all) struct Policy {
+  completion : Completion
+  max_turns : Int32
+  nudge_text : String
+  max_risk : Risk
+  steer_prefix : String
+}
+pub fn Policy::new(completion? : Completion, max_turns? : Int32, nudge_text? : String, max_risk? : Risk, steer_prefix? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Risk {
+  Read
+  Draft
+  Effect
+  Fund
+}
+pub fn Risk::rank(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  System
+  User
+  Assistant
+  Tool
+}
+pub fn Role::of_wire(String) -> Self?
+pub fn Role::wire(Self) -> String
+
+pub(all) struct Section {
+  title : String
+  body : String
+  stable : Bool
+  max_chars : Int32
+}
+pub fn Section::dynamic(String, String, max_chars? : Int32) -> Self
+pub fn Section::stable(String, String, max_chars? : Int32) -> Self
+
+pub struct StreamAccumulator {
+  mut text : String
+  mut reasoning : String
+  ids : Array[String]
+  names : Array[String]
+  args : Array[String]
+  mut usage : Usage
+  mut finish_reason : String
+  mut error : String
+}
+pub fn StreamAccumulator::feed(Self, @json.Json) -> String
+pub fn StreamAccumulator::finish(Self) -> Result[ModelTurn, String]
+pub fn StreamAccumulator::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToolCall {
+  id : String
+  name : String
+  arguments : String
+}
+pub fn ToolCall::arg_string(Self, String) -> String
+
+pub(all) struct ToolSpec {
+  name : String
+  description : String
+  params : @json.Json
+  risk : Risk
+  idempotency : Idempotency
+}
+
+pub(all) struct Toolset {
+  specs : Array[ToolSpec]
+}
+pub fn Toolset::empty() -> Self
+pub fn Toolset::find(Self, String) -> ToolSpec?
+pub fn Toolset::manual(Self) -> String
+pub fn Toolset::new(Array[ToolSpec]) -> Self
+pub fn Toolset::schemas(Self) -> Array[@json.Json]
+pub fn Toolset::validate(Self, ToolCall) -> String?
+pub fn Toolset::visible(Self, max_risk? : Risk, disabled? : Array[String]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Usage {
+  input : Int64
+  output : Int64
+}
+pub fn Usage::add(Self, Self) -> Self
+pub fn Usage::zero() -> Self
+
+// Type aliases
+
+// Traits
