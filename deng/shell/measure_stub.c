@@ -5,7 +5,13 @@
 #include <stdint.h>
 #include <stdio.h>
 
-__attribute__((weak)) int64_t deng_measure_text(uint16_t *text, double size,
+#if defined(_WIN32)
+#define WEI_WEAK_SYMBOL
+#else
+#define WEI_WEAK_SYMBOL __attribute__((weak))
+#endif
+
+WEI_WEAK_SYMBOL int64_t deng_measure_text(uint16_t *text, double size,
                                                 int bold, double max_w) {
   (void)bold;
   int len = 0;

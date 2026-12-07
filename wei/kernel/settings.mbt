@@ -55,7 +55,12 @@ pub fn runtime_root() -> String raise SettingsError {
 fn home_root() -> String raise SettingsError {
   match @sys.get_env_var("HOME") {
     Some(home) => home + "/.wei"
-    None => raise IoFailed("HOME is not set")
+    None =>
+      // Windows processes normally have USERPROFILE, not HOME.
+      match @sys.get_env_var("USERPROFILE") {
+        Some(home) => home + "/.wei"
+        None => raise IoFailed("HOME is not set")
+      }
   }
 }
 
