@@ -274,6 +274,10 @@ def ensure_device():
     if snapshot_mode != "off" and snapshot_available:
         args += ["-snapshot", "default_boot"]
     env = dict(os.environ)
+    _listing, entries = avd_entries()
+    avd_path = entries.get(name)
+    if avd_path:
+        env["ANDROID_AVD_HOME"] = os.path.dirname(avd_path)
     if tcg:
         # Nested HVF is unavailable in some macOS VMs. TCG is slow but still
         # provides a deterministic contract-test device; disabling the HVF
