@@ -127,7 +127,7 @@ struct BriefPage: View {
           .buttonStyle(.bordered)
           .controlSize(.small)
         Button("编辑代码") { showCode = true }
-          .buttonStyle(.link)
+          .platformLinkButtonStyle()
           .font(.caption)
       }
     }
@@ -205,11 +205,11 @@ struct BriefNodeView: View {
       }
       .padding(16)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color(nsColor: .controlBackgroundColor))
+      .background(Color(platformColor: .weiControlBackgroundColor))
       .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
       .overlay(
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-          .stroke(Color(nsColor: .separatorColor))
+          .stroke(Color(platformColor: .weiSeparatorColor))
       )
     case "lede":
       Text(node.text ?? "")
@@ -368,7 +368,7 @@ struct BriefCodeSheet: View {
             cells = BriefEngine.defaultCells
             selectedID = cells.first?.id
           }
-          .buttonStyle(.link)
+          .platformLinkButtonStyle()
           .font(.caption)
         }
         .padding(8)
@@ -393,11 +393,11 @@ struct BriefCodeSheet: View {
           .font(.system(.body, design: .monospaced))
           .scrollContentBackground(.hidden)
           .padding(8)
-          .background(Color(nsColor: .textBackgroundColor))
+          .background(Color(platformColor: .weiTextBackgroundColor))
           .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
           .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .stroke(Color(nsColor: .separatorColor))
+              .stroke(Color(platformColor: .weiSeparatorColor))
           )
 
         HStack {

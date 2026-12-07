@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -256,21 +260,40 @@ extension Wei {
     /// 四种情形**一次问清**：`bestMatch` 在给定的一组候选里挑最接近当前外观的那个，
     /// 所以「深色 + 增强对比度」是一个查询，而不是两个 `if` 叠起来。
     private static func dynamic(_ brand: Appearance) -> Color {
-      Color(nsColor: NSColor(name: nil) { current in
+      #if os(macOS)
+      return Color(platformColor: NSColor(name: nil) { current in
         switch current.bestMatch(from: [.aqua, .darkAqua,
                                         .accessibilityHighContrastAqua,
                                         .accessibilityHighContrastDarkAqua]) {
-        case .accessibilityHighContrastDarkAqua?: return nsColor(brand.highDark)
-        case .accessibilityHighContrastAqua?: return nsColor(brand.highLight)
-        case .darkAqua?: return nsColor(brand.dark)
-        default: return nsColor(brand.light)
+        case .accessibilityHighContrastDarkAqua?: return platformColor(brand.highDark)
+        case .accessibilityHighContrastAqua?: return platformColor(brand.highLight)
+        case .darkAqua?: return platformColor(brand.dark)
+        default: return platformColor(brand.light)
         }
       })
+      #else
+      return Color(uiColor: UIColor { traits in
+        let dark = traits.userInterfaceStyle == .dark
+        let highContrast = traits.accessibilityContrast == .high
+        switch (dark, highContrast) {
+        case (true, true): return platformColor(brand.highDark)
+        case (false, true): return platformColor(brand.highLight)
+        case (true, false): return platformColor(brand.dark)
+        case (false, false): return platformColor(brand.light)
+        }
+      })
+      #endif
     }
 
-    private static func nsColor(_ rgb: RGB) -> NSColor {
+    #if os(macOS)
+    private static func platformColor(_ rgb: RGB) -> NSColor {
       NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
     }
+    #else
+    private static func platformColor(_ rgb: RGB) -> UIColor {
+      UIColor(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+    }
+    #endif
   }
 
   /// 标志的形状。绝对命令，在 SVG 的坐标空间里，**这里不翻 y** ——

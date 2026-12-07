@@ -154,11 +154,11 @@ struct TopicsPage: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(Color(platformColor: .weiControlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
           RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(Color(nsColor: .separatorColor))
+            .stroke(Color(platformColor: .weiSeparatorColor))
         )
         }
       .buttonStyle(.plain)
@@ -177,7 +177,7 @@ struct TopicsPage: View {
           .frame(width: 28, height: 28)
           .contentShape(Rectangle())
       }
-      .menuStyle(.borderlessButton)
+      .platformBorderlessMenuStyle()
       .disabled(model.topicsBusy)
       .accessibilityLabel("话题操作")
       .padding(.trailing, 4)
@@ -278,7 +278,7 @@ struct TopicDetailSheet: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(Color(platformColor: .weiControlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
               RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -301,7 +301,7 @@ struct TopicDetailSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(Color(platformColor: .weiControlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
           }
           if !outputs.isEmpty {
@@ -314,7 +314,7 @@ struct TopicDetailSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(Color(platformColor: .weiControlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
           }
           ForEach(messages, id: \.0) { _, item in
@@ -329,7 +329,7 @@ struct TopicDetailSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(item.kind == .user ? Wei.Palette.selection : Color(nsColor: .controlBackgroundColor))
+            .background(item.kind == .user ? Wei.Palette.selection : Color(platformColor: .weiControlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
           }
         }

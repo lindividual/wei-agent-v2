@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import CoreGraphics
 import Foundation
 
@@ -93,6 +95,7 @@ extension Wei {
       return context.makeImage()
     }
 
+    #if os(macOS)
     /// 运行时 Dock 用的图。逻辑尺寸是 size 点，位图是 size 像素 —— Dock 要的就是这个尺寸。
     public static func image(size: CGFloat) -> NSImage {
       let side = max(1, size.rounded())
@@ -109,6 +112,7 @@ extension Wei {
       guard let image = cgImage(pixels: pixels) else { return nil }
       return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
+    #endif
   }
 }
 
