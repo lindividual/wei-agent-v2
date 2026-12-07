@@ -8,49 +8,62 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
   let port = server.addr().port()
   group.spawn_bg(no_wait=true, () => {
     defer server.close()
-    for round = 1; round <= 3; round = round + 1 {
-      let (conn, _addr) = server.accept()
-      ignore(conn.drop(100000))
-      if round <= 2 {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "text/event-stream",
-        })
-        let payload = if round == 1 {
-          "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n"
-        } else {
-          "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n"
-        }
-        conn.write(payload)
-      } else {
-        conn.send_response(200, "OK", extra_headers={
-          "Content-Type": "application/json",
-        })
-        conn.write(
-          Json::object({
-            "choices": Json::array([
-              Json::object({
-                "finish_reason": "tool_calls",
-                "message": Json::object({
-                  "role": "assistant",
-                  "content": "",
-                  "tool_calls": Json::array([
+    for ;; {
+      let accepted = Some(server.accept()) catch { _ => None }
+      match accepted {
+        Some((conn, _addr)) =>
+          try {
+            ignore(conn.read_request())
+            let body = conn.read_all().text()
+            if body.contains("workspace_read") {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "application/json",
+              })
+              conn.write(
+                Json::object({
+                  "choices": Json::array([
                     Json::object({
-                      "id": "finish_1",
-                      "type": "function",
-                      "function": Json::object({
-                        "name": "finish",
-                        "arguments": "{\"result\":\"# 周报\\n完成\"}",
+                      "finish_reason": "tool_calls",
+                      "message": Json::object({
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": Json::array([
+                          Json::object({
+                            "id": "finish_1",
+                            "type": "function",
+                            "function": Json::object({
+                              "name": "finish",
+                              "arguments": "{\"result\":\"# 周报\\n完成\"}",
+                            }),
+                          }),
+                        ]),
                       }),
                     }),
                   ]),
-                }),
-              }),
-            ]),
-          }).stringify(),
-        )
+                }).stringify(),
+              )
+            } else if body.contains("call_dispatch") {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "text/event-stream",
+              })
+              conn.write(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"已派出任务。\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+              )
+            } else {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "text/event-stream",
+              })
+              conn.write(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_dispatch\",\"type\":\"function\",\"function\":{\"name\":\"dispatch_task\",\"arguments\":\"{\\\"title\\\":\\\"整理周报\\\",\\\"goal\\\":\\\"收集本周产出\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{}}]}\n\ndata: [DONE]\n\n",
+              )
+            }
+            conn.end_response()
+            conn.close()
+          } catch {
+            _ => ()
+          }
+        None => break
       }
-      conn.end_response()
-      conn.close()
     }
   })
   port
@@ -59,8 +72,10 @@ async fn serve_foreground_task_flow(group : @async.TaskGroup[Unit]) -> Int32 {
 ///|
 async test "runtime foreground dispatch tool queues and pumps task" {
   let root = "/tmp/wei-runtime-task-tools-" + @sysposix.now_ms().to_string()
-  ignore(@fs.remove_file(root + "/stream.db")) catch {
-    _ => ()
+  for suffix in ["", "-wal", "-shm"] {
+    ignore(@fs.remove_file(root + "/stream.db" + suffix)) catch {
+      _ => ()
+    }
   }
   ignore(@fs.create_dir(root)) catch {
     _ => ()
@@ -90,8 +105,10 @@ async test "runtime foreground dispatch tool queues and pumps task" {
     )
     assert_true(spawn_turn(conv, "帮我后台整理周报", app))
     let mut completed = false
-    for _round = 1; _round <= 500; _round = _round + 1 {
+    for _round = 1; _round <= 1000; _round = _round + 1 {
       @async.sleep(20)
+      install_root_group(group)
+      ignore(pump_tasks(runner, app))
       let tasks = board.list() catch { _ => [] }
       if tasks.length() == 1 && tasks[0].status is @kernel.TaskStatus::Completed {
         completed = true

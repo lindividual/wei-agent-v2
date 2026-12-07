@@ -600,6 +600,21 @@ test "semantic events resolve handlers through effect-aware dispatch" {
 }
 
 ///|
+test "semantic focus and key intents preserve modal input context" {
+  let app = make_app()
+  let shell = @app.SemanticShell::new(app)
+  shell.input_focused()
+  assert_true(app.get_model().dock_active)
+  shell.key("escape")
+  assert_false(app.get_model().dock_active)
+  app.dispatch(@app.Msg::ActivateSearch)
+  shell.input_focused()
+  assert_false(app.get_model().dock_active)
+  shell.key("cmd+k")
+  assert_true(app.get_model().search_active)
+}
+
+///|
 test "automation tree exposes stable composer test ids" {
   let app = make_app()
   let shell = @app.SemanticShell::new(app)
